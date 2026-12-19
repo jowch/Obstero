@@ -106,6 +106,8 @@ export class ZoteroClient {
    * starts, its first formatted request can hang for a minute, so those go to the web meanwhile.
    */
   private localWarm = true;
+  /** A warm-up request is out */
+  private warming = false;
 
   constructor(private options: ClientOptions) {}
 
@@ -222,10 +224,13 @@ export class ZoteroClient {
   /** Sends one formatted request to the app in the background, so it is warm before Zite relies on it. */
   private warmUp(): void {
     this.localWarm = false;
+    if (this.warming) return;
+    this.warming = true;
     const params = { limit: "1", include: "bib", style: this.getStyle() };
     void this.sendLocal("/users/0/items/top", params, {}, true)
-      .catch(() => this.sendLocal("/users/0/items/top", params, {}, true))
-      .finally(() => {
+      .finally(() => (this.warming = false))
+      .then(() => {
+        // Still cold if it timed out: the next ping tries again, and the web serves meanwhile.
         if (this.localWarm || this.target() !== "local") return;
         this.localWarm = true;
         // Entries formatted by the web meanwhile, and items the web didn't have yet, come from the
@@ -406,7 +411,7 @@ export class ZoteroClient {
     // In auto mode, try the Zotero app first even while on the web, so Zite goes back once it opens.
     try {
       await this.sendLocal("/users/0/items/top", params, {}, false);
-      if (this.active === "web" && this.canUseWeb()) this.warmUp();
+      if ((this.active === "web" || !this.localWarm) && this.canUseWeb()) this.warmUp();
       this.setActive("local");
     } catch (e) {
       if (!this.canFallBack(e)) throw e;
@@ -658,8 +663,10 @@ export class ZoteroClient {
   private styleIsNote(style: string): Promise<boolean | null> {
     let answer = this.noteStyles.get(style);
     if (!answer) {
+      const url = styleUrl(style);
+      if (!url) return Promise.resolve(null);
       const read = () =>
-        withTimeout(requestUrl({ url: styleUrl(style), throw: false }), REQUEST_TIMEOUT_MS)
+        withTimeout(requestUrl({ url, throw: false }), REQUEST_TIMEOUT_MS)
           .then((res) => (res.status === 200 ? cslIsNote(res.text) : null))
           .catch(() => null);
       // One retry: without an answer, note styles read from the web show as in-text citations.

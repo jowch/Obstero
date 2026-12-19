@@ -5,9 +5,15 @@ export const WEB_BASE = "https://api.zotero.org";
 /** Where Zotero's style repository serves each style's CSL file */
 export const STYLES_BASE = "https://www.zotero.org/styles/";
 
-/** The CSL file for a style ID or URL, as the web API's style parameter takes either. */
-export function styleUrl(style: string): string {
-  return /^https?:\/\//.test(style) ? style : `${STYLES_BASE}${encodeURIComponent(style)}`;
+/**
+ * The CSL file for a style ID, or for a URL of a style in Zotero's repository (always over https).
+ * Null for a URL anywhere else, which Zite doesn't contact.
+ */
+export function styleUrl(style: string): string | null {
+  const m = /^https?:\/\/www\.zotero\.org\/styles\/([^/?#]+)$/.exec(style);
+  if (m) return `${STYLES_BASE}${m[1]}`;
+  if (/^[a-z]+:/i.test(style)) return null;
+  return `${STYLES_BASE}${encodeURIComponent(style)}`;
 }
 
 /**

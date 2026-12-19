@@ -68,5 +68,6 @@ test("cslIsNote reads the style's citation format", () => {
 
 test("styleUrl takes a style ID or a URL", () => {
   assert.equal(styleUrl("apa"), "https://www.zotero.org/styles/apa");
-  assert.equal(styleUrl("https://example.org/my.csl"), "https://example.org/my.csl");
+  assert.equal(styleUrl("http://www.zotero.org/styles/apa"), "https://www.zotero.org/styles/apa");
+  assert.equal(styleUrl("https://example.org/my.csl"), null);
 });
