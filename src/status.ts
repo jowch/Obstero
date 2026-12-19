@@ -79,11 +79,11 @@ export class ZoteroStatus {
   reportFailure(e: ZoteroError): void {
     if (this.destroyed) return;
     this.message = e.message;
-    // The backoff starts over only after a quiet spell. A failure soon after the last one, even
-    // with a recovery in between (pings fine, one item keeps failing), carries it on, so the
-    // indicator cannot flap every 5 s.
+    // The backoff starts over only after a quiet spell of twice the longest wait. A failure soon
+    // after the last one, even with a recovery in between (pings fine, one item keeps failing),
+    // carries it on, so the indicator cannot flap every 5 s.
     const now = Date.now();
-    if (now - this.lastFailureAt > this.maxDelayMs) this.delayMs = this.minDelayMs;
+    if (now - this.lastFailureAt > 2 * this.maxDelayMs) this.delayMs = this.minDelayMs;
     this.lastFailureAt = now;
     this.set("offline");
     this.scheduleRetry();

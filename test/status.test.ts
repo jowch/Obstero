@@ -75,11 +75,11 @@ test("recovery notifies once and stops pinging; the backoff starts over only aft
   assert.equal(ping.calls, 4);
 
   status.reportSuccess();
-  mock.timers.tick(5 * 60 * 1000 + 1);
+  mock.timers.tick(10 * 60 * 1000 + 1);
   offline();
   mock.timers.tick(5000);
   await flushMicrotasks();
-  assert.equal(ping.calls, 5, "after five quiet minutes, the backoff starts over at 5 s");
+  assert.equal(ping.calls, 5, "after ten quiet minutes, the backoff starts over at 5 s");
   status.destroy();
 });
 

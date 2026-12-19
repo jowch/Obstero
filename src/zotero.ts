@@ -33,9 +33,8 @@ export class ZoteroClient {
         "unreachable",
       );
     }
-    // The local API answers 403 to everything when it is turned off. A group library has no
-    // separate permissions locally, but a 403 there is not proof the whole API is off.
-    if (res.status === 403 && path.startsWith("/users/0")) {
+    // The local API answers 403 to everything when it is turned off; it has no per-library permissions.
+    if (res.status === 403) {
       throw new ZoteroError(
         "Zotero's local API is off. Turn it on in Zotero: Settings → Advanced → Allow other applications on this computer to communicate with Zotero.",
         "api-off",

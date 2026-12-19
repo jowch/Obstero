@@ -1,5 +1,5 @@
 import { type ItemRef, itemId } from "./citations.ts";
-import { ZoteroError, type ZoteroItem } from "./csl.ts";
+import { ZoteroError, type ZoteroItem, isUnavailable } from "./csl.ts";
 
 export interface ItemSource {
   fetch(refs: ItemRef[]): Promise<Map<string, ZoteroItem>>;
@@ -147,7 +147,8 @@ export class ItemCache {
       if (item) this.items.set(id, item);
       else this.missing.add(id);
     }
-    this.lastError = null;
+    // Another library's fetch may still have failed; keep its error until those items load.
+    if (!this.failed.size) this.lastError = null;
     this.notify(ids);
   }
 
@@ -173,8 +174,9 @@ export class ItemCache {
     } catch (e) {
       if (generation === this.generation) {
         this.lastError = e instanceof ZoteroError ? e.message : String(e);
-        // Only a request Zotero refused (such as an unknown style) would fail the same way again.
-        const retryable = !(e instanceof ZoteroError && e.kind === "http");
+        // Retry only failures from Zotero being away; a refused request (such as an unknown style)
+        // or a bad answer would fail the same way again, so those wait for Reload or a style change.
+        const retryable = isUnavailable(e);
         const ids = new Set<string>();
         for (const ref of batch) {
           const id = itemId(ref);
