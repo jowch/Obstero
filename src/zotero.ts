@@ -673,7 +673,8 @@ export class ZoteroClient {
 
   /** How far the first download of annotations from the web has got, or null if none is under way. */
   annotationLoading(): { loaded: number; total: number | null } | null {
-    return this.webAnnotations.loading();
+    // Back on the app, searches go there: a download that is finishing doesn't concern the picker.
+    return this.target() === "web" ? this.webAnnotations.loading() : null;
   }
 
   /** The web API doesn't search annotation text, so search a copy of every annotation here. */
