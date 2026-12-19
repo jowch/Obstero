@@ -33,8 +33,7 @@ Nothing has been released yet. `manifest.json` says 0.1.0, which is the version 
 
 These matter only if you installed a development build.
 
-- The plugin is now called Simple Zotero, with plugin ID `simple-zotero`, because Obsidian's directory doesn't allow names with parts of "Obsidian" in them. Move it to `.obsidian/plugins/simple-zotero/`, and copy `data.json` from the old `zotsidian` folder to keep your settings. CSS classes now start with `simple-zotero-` instead of `zotsidian-`, so update any CSS snippet that styles them. ([#21])
-- The plugin is now called Zotsidian (formerly Obstero), with plugin ID `zotsidian`. Move it to `.obsidian/plugins/zotsidian/`. Settings from the old folder don't carry over unless you copy `data.json` across. ([#2])
+- The plugin is now called Simple Zotero (formerly Obstero, then Zotsidian), with plugin ID `simple-zotero`, because Obsidian's directory doesn't allow names with parts of "Obsidian" in them. Move it to `.obsidian/plugins/simple-zotero/`, and copy `data.json` from the old plugin folder to keep your settings. CSS classes now start with `simple-zotero-` instead of `zotsidian-`, so update any CSS snippet that styles them. ([#2], [#21])
 - The transfer-format commands are renamed **Copy for a new Google Doc (Zotero transfer format)** and **Export to Google Docs (file for a new Doc)**, and the copy's command ID changed, so re-assign any hotkey you gave it. ([#14])
 - **Insert citation** is renamed **Cite (insert citation)**, so typing `/cite` finds it when Obsidian's Slash commands core plugin is on. Its command ID is unchanged, so hotkeys keep working. ([#17])
 - **Copy for Google Docs** is now **Copy with citations**. Its command ID is unchanged, so hotkeys keep working. ([#18])

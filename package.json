@@ -1,7 +1,7 @@
 {
   "name": "simple-zotero",
   "version": "0.1.0",
-  "description": "Cite Zotero items in your notes, then paste them into Google Docs or Word as working Zotero citations.",
+  "description": "Zotero citations you can copy into Google Docs or Word.",
   "type": "module",
   "main": "dist/main.js",
   "engines": {
