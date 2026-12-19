@@ -69,6 +69,8 @@ const DEFAULT_SETTINGS: ZiteSettings = {
 
 /** How often auto mode checks for the Zotero app while it reads from the web */
 const LOCAL_PROBE_MS = 60 * 1000;
+/** How often it retries warming the app up, once back on it */
+const WARM_RETRY_MS = 15 * 1000;
 
 export default class ZitePlugin extends Plugin {
   settings: ZiteSettings = DEFAULT_SETTINGS;
@@ -251,6 +253,13 @@ export default class ZitePlugin extends Plugin {
       window.setInterval(() => {
         if (this.settings.source === "auto" && this.client.target() === "web") void this.checkZotero();
       }, LOCAL_PROBE_MS),
+    );
+    // Back on the app but its first formatted request timed out (Zotero still starting): try again
+    // soon, so formatting moves back from the web without waiting for a focus or a note to open.
+    this.registerInterval(
+      window.setInterval(() => {
+        if (this.client.isWarming()) void this.checkZotero();
+      }, WARM_RETRY_MS),
     );
     this.registerDomEvent(window, "focus", () => void this.checkZotero());
     this.registerEvent(this.app.workspace.on("file-open", () => void this.checkZotero()));

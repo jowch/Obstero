@@ -122,6 +122,11 @@ export class ZoteroClient {
     return source;
   }
 
+  /** Back on the app after the web, but it hasn't formatted anything yet (formatted entries still come from the web). */
+  isWarming(): boolean {
+    return this.target() === "local" && !this.localWarm;
+  }
+
   /** Hears when the app, back in use after the web, has warmed up, so items can come from it again. */
   onWarm(listener: () => void): () => void {
     this.warmListeners.add(listener);
