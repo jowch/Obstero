@@ -68,7 +68,9 @@ export class ItemCache<T = ZoteroItem> {
 
   /** Why the item's fetch failed, if it did. */
   error(ref: ItemRef): string | undefined {
-    return this.failed.get(itemId(ref))?.error;
+    const id = itemId(ref);
+    // A failed refetch leaves the old entry on screen, which is better shown without an error.
+    return this.items.has(id) ? undefined : this.failed.get(id)?.error;
   }
 
   state(ref: ItemRef): ItemState {
@@ -95,6 +97,7 @@ export class ItemCache<T = ZoteroItem> {
 
   /** Fetches refs now and waits for them. */
   async load(refs: ItemRef[]): Promise<void> {
+    for (const ref of refs) this.known.set(itemId(ref), ref);
     const need = refs.filter((r) => !this.items.has(itemId(r)));
     if (!need.length) return;
     const generation = this.generation;
