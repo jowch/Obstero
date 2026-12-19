@@ -51,6 +51,8 @@ export class LibraryIndex {
    * the web API, which count versions differently, fetches only what changed since the last visit.
    */
   private snapshots = new Map<string, Map<string, Library>>();
+  /** Set by sourceChanged() during a refresh, so another runs after it */
+  private again = false;
   private destroyed = false;
 
   private source: LibrarySource;
@@ -114,7 +116,23 @@ export class LibraryIndex {
     this.flat = null;
   }
 
+  /**
+   * The source moved to another server. A refresh under way may have finished reading the old one
+   * already, so run another after it.
+   */
+  sourceChanged(): Promise<void> {
+    if (this.running) this.again = true;
+    return this.refresh();
+  }
+
   private async run(): Promise<void> {
+    do {
+      this.again = false;
+      await this.runWithRetries();
+    } while (this.again && !this.destroyed);
+  }
+
+  private async runWithRetries(): Promise<void> {
     for (let attempt = 0; ; attempt++) {
       try {
         return await this.runOnce();

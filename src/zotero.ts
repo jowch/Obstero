@@ -394,7 +394,8 @@ export class ZoteroClient {
   server(): { id: string | null; localVersions: boolean } {
     // The web API's versions move on every synced change. Its own ID keeps the picker from reusing
     // versions from the Zotero app, which count differently.
-    if (this.target() === "web") return { id: `web:${this.webUserId ?? ""}`, localVersions: true };
+    // Unknown (null) until the key's user is known, so the ID never changes from a placeholder.
+    if (this.target() === "web") return { id: this.webUserId === null ? null : `web:${this.webUserId}`, localVersions: true };
     // Zotero before 10 sends no ID; "local" still tells it apart from the web.
     return { id: this.serverId ?? "local", localVersions: parseInt(this.zoteroVersion, 10) >= 10 };
   }

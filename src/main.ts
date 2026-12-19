@@ -230,8 +230,13 @@ export default class ZitePlugin extends Plugin {
     this.register(
       this.client.onSwitch(() => {
         this.updateStatusBar();
-        // The web API and the Zotero app count versions differently, so the picker's index reloads.
-        this.library.refresh().catch(() => {});
+        // The app may have items the web hasn't synced yet, and the web formats with its own copy
+        // of a style, so fetch the cited items again from the new source.
+        this.cache.clear();
+        this.annotations.clear();
+        // The web API and the Zotero app count versions differently, so the picker's index refreshes
+        // from the new source's own snapshot.
+        this.library.sourceChanged().catch(() => {});
       }),
     );
     // While auto mode reads from the web, look for the Zotero app now and then, and go back to it.

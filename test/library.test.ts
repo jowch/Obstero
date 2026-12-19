@@ -438,3 +438,13 @@ test("a switch of server mid-refresh starts the refresh over on the new server",
   await index.refresh();
   assert.deepEqual(keys(index, "macrophages"), ["/BBBBBBBB"]);
 });
+
+test("sourceChanged() during a refresh runs another one after it", async () => {
+  const z = new FakeZotero();
+  z.put("", "AAAAAAAA", "Gut macrophages");
+  const index = new LibraryIndex(z);
+  const first = index.refresh();
+  const second = index.sourceChanged();
+  await Promise.all([first, second]);
+  assert.equal(z.calls.filter((c) => c === "groups").length, 2);
+});
