@@ -128,6 +128,12 @@ export class AnnotationIndex {
     this.progressListeners.forEach((l) => l());
   }
 
+  /** Stops any load under way (at its next page) and forgets everything, listeners too. */
+  destroy(): void {
+    this.clear();
+    this.progressListeners.clear();
+  }
+
   clear(): void {
     this.generation++;
     this.libraries.clear();
@@ -146,9 +152,12 @@ export class AnnotationIndex {
     try {
       await this.load(groupId, id, lib, generation);
     } finally {
-      if (generation === this.generation) this.totals.delete(id);
+      if (generation === this.generation) {
+        this.totals.delete(id);
+        // Done or failed: either way, what was searched part-way should be searched again.
+        if (first) this.progressed();
+      }
     }
-    if (first && generation === this.generation && this.libraries.get(id)?.loaded) this.progressed();
   }
 
   private async load(groupId: string | null, id: string, lib: Library, generation: number): Promise<void> {

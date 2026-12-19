@@ -127,6 +127,8 @@ export class CitationModal extends SuggestModal<Suggestion> {
 
   /** Highlights downloaded further (or all): search partial results again, once per short while. */
   private searchAfterProgress(): void {
+    // The count moves on even before the first results are in.
+    if (this.mode === "annotations") this.showInstructions(this.zotero.annotationLoading?.() ?? null);
     if (this.progressTimer !== null) return;
     this.progressTimer = window.setTimeout(() => {
       this.progressTimer = null;

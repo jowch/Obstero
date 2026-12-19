@@ -192,7 +192,9 @@ export default class ZitePlugin extends Plugin {
     const key = this.readApiKey();
     // The secret's value can change under the same name (another account, other rights): start over
     // as for a settings change, after this call returns.
-    if (this.lastApiKey !== undefined && key !== this.lastApiKey) window.setTimeout(() => this.reconnect(), 0);
+    if (this.lastApiKey !== undefined && key !== this.lastApiKey) window.setTimeout(() => {
+        if (!this.unloaded) this.reconnect();
+      }, 0);
     this.lastApiKey = key;
     return key;
   }
@@ -204,6 +206,7 @@ export default class ZitePlugin extends Plugin {
 
   /** Set while reconnect() resets the client, whose switch back to the app needs no refresh of its own */
   private reconnecting = false;
+  private unloaded = false;
 
   /** The key apiKey() last returned; undefined before the first call */
   private lastApiKey: string | null | undefined = undefined;
@@ -224,6 +227,8 @@ export default class ZitePlugin extends Plugin {
   }
 
   onunload(): void {
+    this.unloaded = true;
+    this.client.destroy();
     closeHoverCards();
     this.status.destroy();
     this.cache.destroy();

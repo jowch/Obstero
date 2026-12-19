@@ -81,6 +81,9 @@ function waitSeconds(res: RequestUrlResponse): number {
   return Math.max(Number.isFinite(backoff) ? backoff : 0, Number.isFinite(retry) ? retry : 0);
 }
 
+/** How long a formatted request waits on a warm-up before asking the web instead */
+const WARM_WAIT_MS = 2000;
+
 export class ZoteroClient {
   zoteroVersion = "";
   /** Identifies the Zotero instance (Zotero 10+), so cached versions from another profile are not trusted */
@@ -111,12 +114,15 @@ export class ZoteroClient {
   /** Whether each style is a note style, read from its CSL file, by style ID */
   private noteStyles = new Map<string, Promise<boolean | null>>();
   /**
-   * False from auto mode's return to the app until the app formats something: just after Zotero
-   * starts, its first formatted request can hang for a minute, so those go to the web meanwhile.
+   * False at start and from auto mode's return to the app until the app formats something: just
+   * after Zotero starts, its first formatted request can hang for a minute, so those go to the web
+   * meanwhile (in auto mode with a key).
    */
-  private localWarm = true;
-  /** A warm-up request is out */
-  private warming = false;
+  private localWarm = false;
+  /** The web formatted something in the app's stead, so warm-up listeners should fetch from the app again */
+  private webStoodIn = false;
+  /** The warm-up request out, settling when it does */
+  private warming: Promise<void> | null = null;
   /** When the app last counted as warm, and how long to wait before warming it again after it stuck once more */
   private warmedAt = 0;
   private warmBackoff = 0;
@@ -139,7 +145,7 @@ export class ZoteroClient {
 
   /** Back on the app after the web, but it hasn't formatted anything yet (formatted entries still come from the web). */
   isWarming(): boolean {
-    return this.target() === "local" && !this.localWarm;
+    return this.target() === "local" && !this.localWarm && this.canUseWeb();
   }
 
   /** Hears when the app, back in use after the web, has warmed up, so items can come from it again. */
@@ -171,6 +177,7 @@ export class ZoteroClient {
     if (target === this.active) return;
     this.active = target;
     this.switches++;
+    if (target === "web") this.webStoodIn = true;
     // Zotero away: when it comes back, it is a new start, so its warm-up starts afresh.
     if (target === "web") {
       this.warmBackoff = 0;
@@ -201,8 +208,18 @@ export class ZoteroClient {
     const formatted = params.include?.includes("bib") ?? false;
     if (formatted) this.formattedLibrary = libraryOf(path);
     if (formatted && !this.localWarm && this.canUseWeb()) {
+      // A warm app answers the warm-up in milliseconds: give it a moment before asking the web,
+      // so a start with Zotero already running doesn't fetch everything twice.
+      this.warmUp();
+      if (this.warming) {
+        await Promise.race([this.warming, new Promise((resolve) => window.setTimeout(resolve, WARM_WAIT_MS))]);
+      }
+    }
+    if (formatted && !this.localWarm && this.canUseWeb()) {
       try {
-        return await this.sendWeb(path, params, withoutVersion(headers), slow);
+        const res = await this.sendWeb(path, params, withoutVersion(headers), slow);
+        this.webStoodIn = true;
+        return res;
       } catch {
         // The web is no help: ask the app after all.
       }
@@ -221,6 +238,7 @@ export class ZoteroClient {
       } catch (web) {
         throw away ? bothFailed(web) : e;
       }
+      if (formatted) this.webStoodIn = true;
       if (away) this.setActive("web");
       // Stuck on a formatted request while answering pings: send the next ones to the web too,
       // until the app formats again.
@@ -267,7 +285,6 @@ export class ZoteroClient {
   private warmUp(): void {
     this.localWarm = false;
     if (this.warming || Date.now() < this.warmNotBefore) return;
-    this.warming = true;
     // The same formatting a real fetch asks for: Zotero can answer bib alone at once and still hang
     // on its first citation.
     // In a library Zite formats items from: an empty personal library would answer at once, cold or not.
@@ -276,12 +293,14 @@ export class ZoteroClient {
       if (this.localWarm || this.target() !== "local") return;
       this.localWarm = true;
       this.warmedAt = Date.now();
+      if (!this.webStoodIn) return;
+      this.webStoodIn = false;
       // Entries formatted by the web meanwhile, and items the web didn't have yet, come from the
       // app now: tell listeners so they fetch again.
       this.warmListeners.forEach((l) => l());
     };
-    void this.sendLocal(`${this.formattedLibrary}/items/top`, params, {}, true)
-      .finally(() => (this.warming = false))
+    this.warming = this.sendLocal(`${this.formattedLibrary}/items/top`, params, {}, true)
+      .finally(() => (this.warming = null))
       .then(warmed, (e: unknown) => {
         // Still cold if it timed out: the next ping tries again, and the web serves meanwhile. An error
         // answer means the app is up, and its errors are better seen than hidden by the web.
@@ -682,6 +701,14 @@ export class ZoteroClient {
       return found;
     }
     return this.withParents(groupId, res.json as ApiItem[]);
+  }
+
+  /** Stops background work (a highlight download) and drops listeners, when the plugin unloads. */
+  destroy(): void {
+    this.webAnnotations.destroy();
+    this.webParents.clear();
+    this.switchListeners.clear();
+    this.warmListeners.clear();
   }
 
   /** Hears when a download of annotations from the web gets further or ends. */
