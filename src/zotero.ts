@@ -91,6 +91,8 @@ export class ZoteroClient {
   /** What the current API key can read, looked up once per key */
   private keyAccess: { key: string; access: Promise<KeyAccess> } | null = null;
   /** Highlights searched through the web API, which can't search annotation text itself */
+  /** Each web attachment's parent item ("<library>:<key>"), so searches while highlights download ask once */
+  private webParents = new Map<string, string | null>();
   private webAnnotations = new AnnotationIndex({
     annotationVersions: (groupId, since) => this.annotationVersions(groupId, since),
     annotationPage: (groupId, start, limit) => this.annotationPage(groupId, start, limit),
@@ -161,7 +163,7 @@ export class ZoteroClient {
     this.warmNotBefore = 0;
     this.webUserId = null;
     this.webPausedUntil = 0;
-    this.webAnnotations.clear();
+    this.clearWebAnnotations();
     this.setActive("local");
   }
 
@@ -252,7 +254,8 @@ export class ZoteroClient {
   }
 
   private canFallBack(e: unknown): boolean {
-    return this.canUseWeb() && e instanceof ZoteroError && e.kind !== "http";
+    // Only Zotero not answering: an app with its local API off or too old says so instead.
+    return this.canUseWeb() && e instanceof ZoteroError && e.kind === "unreachable";
   }
 
   /** Auto mode with a key: the web can stand in for the app. */
@@ -405,7 +408,7 @@ export class ZoteroClient {
   private access(key: string): Promise<KeyAccess> {
     if (this.keyAccess?.key !== key) {
       // Another key may be another user: what was read with the old one doesn't carry over.
-      if (this.keyAccess) this.webAnnotations.clear();
+      if (this.keyAccess) this.clearWebAnnotations();
       const access = this.waitForWeb()
         .then(() => this.sendWebRaw("/keys/current", {}, {}, key, false))
         .then((res) => {
@@ -415,7 +418,7 @@ export class ZoteroClient {
         // A lookup overtaken by reset() or a newer key changes nothing here.
         if (this.keyAccess?.access !== access) return parsed;
         // Only a different known user: the first lookup must not throw away the load that asked for it.
-        if (this.webUserId !== null && this.webUserId !== parsed.userId) this.webAnnotations.clear();
+        if (this.webUserId !== null && this.webUserId !== parsed.userId) this.clearWebAnnotations();
         this.webUserId = parsed.userId;
         return parsed;
       });
@@ -736,10 +739,22 @@ export class ZoteroClient {
 
   /** An annotation's parentItem is its file; that file's parentItem is the item it belongs to. */
   /** viaWeb sends the lookups to the web API whatever the target, as for annotations found there. */
+  private clearWebAnnotations(): void {
+    this.webAnnotations.clear();
+    this.webParents.clear();
+  }
+
   private async withParents(groupId: string | null, api: RawAnnotation[], viaWeb = false): Promise<AnnotationInfo[]> {
     const annotations = api.filter((a) => a.data.itemType === "annotation" && a.data.parentItem);
-    const files = [...new Set(annotations.map((a) => a.data.parentItem!))];
+    const lib = groupId ?? "user";
     const parents = new Map<string, string | null>();
+    if (viaWeb) {
+      for (const a of annotations) {
+        const known = this.webParents.get(`${lib}:${a.data.parentItem!}`);
+        if (known !== undefined) parents.set(a.data.parentItem!, known);
+      }
+    }
+    const files = [...new Set(annotations.map((a) => a.data.parentItem!))].filter((f) => !parents.has(f));
     for (let i = 0; i < files.length; i += 50) {
       const chunk = files.slice(i, i + 50);
       const params = {
@@ -752,7 +767,10 @@ export class ZoteroClient {
       };
       const path = `${this.libraryPath(groupId)}/items`;
       const res = viaWeb ? ((await this.sendWeb(path, params, {}, false)).json as ApiItem[]) : await this.get(path, params);
-      for (const f of res) parents.set(f.key, f.data.parentItem ?? null);
+      for (const f of res) {
+        parents.set(f.key, f.data.parentItem ?? null);
+        if (viaWeb) this.webParents.set(`${lib}:${f.key}`, f.data.parentItem ?? null);
+      }
     }
     return toAnnotations(groupId, annotations, parents);
   }
