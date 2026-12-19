@@ -187,6 +187,8 @@ export class CitationModal extends SuggestModal<Suggestion> {
   }
 
   private async searchAnnotations(query: string, seq: number): Promise<void> {
+    // Read before searching: a download that ends during the search still needs one more search.
+    const loadingBefore = this.zotero.annotationLoading?.() ?? null;
     let results: Suggestion[] = [];
     let error: string | null = null;
     try {
@@ -214,17 +216,17 @@ export class CitationModal extends SuggestModal<Suggestion> {
     }
     if (seq !== this.annotationSeq) return;
     this.annotationPending = null;
-    const before = this.annotationResults?.query === query ? this.annotationResults.results : null;
+    const before = this.annotationResults?.query === query ? this.annotationResults : null;
     this.annotationResults = { query, results, error };
     const loading = this.zotero.annotationLoading?.() ?? null;
     if (this.mode === "annotations") this.showInstructions(loading);
     // Redraw only if something changed, so a search again while loading doesn't move the selection
     // for nothing.
-    const same = before !== null && sameAnnotations(before, results);
+    const same = before !== null && before.error === error && sameAnnotations(before.results, results);
     if (!same && this.mode === "annotations" && this.inputEl.value.trim() === query) {
       this.inputEl.dispatchEvent(new Event("input"));
     }
-    if (loading) {
+    if (loading || loadingBefore) {
       this.annotationTimer = window.setTimeout(() => {
         this.annotationTimer = null;
         if (this.mode !== "annotations" || this.inputEl.value.trim() !== query) return;
