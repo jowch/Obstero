@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { ZoteroError } from "../src/csl.ts";
 import { ZoteroStatus, type ZoteroState } from "../src/status.ts";
 
-mock.timers.enable({ apis: ["setTimeout"] });
+mock.timers.enable({ apis: ["setTimeout", "Date"] });
 
 const flushMicrotasks = () => new Promise<void>((r) => setImmediate(r));
 
@@ -43,7 +43,7 @@ test("backs off 5 s, 10 s, 20 s… while offline, capped", async () => {
   status.destroy();
 });
 
-test("recovery notifies once and stops pinging; only a real fetch resets the backoff", async () => {
+test("recovery notifies once and stops pinging; the backoff starts over only after a quiet spell", async () => {
   const ping = fakePing();
   const status = new ZoteroStatus(ping.fn, { minDelayMs: 5000 });
   const changes: [ZoteroState, ZoteroState][] = [];
@@ -60,12 +60,12 @@ test("recovery notifies once and stops pinging; only a real fetch resets the bac
     ["online", "offline"],
   ]);
   assert.equal(status.message, null);
-  mock.timers.tick(600000);
+  mock.timers.tick(60000);
   await flushMicrotasks();
   assert.equal(ping.calls, 3, "no background pings while online");
 
-  // A fetch fails again right after a ping-only recovery: the backoff carries on (20 s), so a
-  // library that pings fine but refuses fetches cannot make the indicator flap every 5 s.
+  // A fetch fails again soon after recovering: the backoff carries on (20 s), so an item that
+  // keeps failing while pings succeed cannot make the indicator flap every 5 s.
   offline();
   mock.timers.tick(19999);
   await flushMicrotasks();
@@ -75,10 +75,11 @@ test("recovery notifies once and stops pinging; only a real fetch resets the bac
   assert.equal(ping.calls, 4);
 
   status.reportSuccess();
+  mock.timers.tick(5 * 60 * 1000 + 1);
   offline();
   mock.timers.tick(5000);
   await flushMicrotasks();
-  assert.equal(ping.calls, 5, "after a successful fetch, the backoff starts over at 5 s");
+  assert.equal(ping.calls, 5, "after five quiet minutes, the backoff starts over at 5 s");
   status.destroy();
 });
 

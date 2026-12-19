@@ -27,6 +27,7 @@ export class ZoteroStatus {
   private inFlight: Promise<boolean> | null = null;
   /** Set by destroy(), so a ping still under way cannot start the backoff again */
   private destroyed = false;
+  private lastFailureAt = -Infinity;
   private listeners = new Set<(state: ZoteroState, previous: ZoteroState) => void>();
 
   constructor(ping: () => Promise<void>, options: StatusOptions = {}) {
@@ -46,13 +47,13 @@ export class ZoteroStatus {
     this.inFlight ??= this.ping()
       .then(
         () => {
-          this.reportSuccess(false);
+          this.reportSuccess();
           return true;
         },
         (e: unknown) => {
           if (!isUnavailable(e)) {
             // Zotero answered, just not happily: it is running.
-            this.reportSuccess(false);
+            this.reportSuccess();
             return true;
           }
           this.reportFailure(e);
@@ -65,16 +66,11 @@ export class ZoteroStatus {
     return this.inFlight;
   }
 
-  /**
-   * A request reached Zotero, so it is up. Only a real fetch (full) resets the backoff: if pings
-   * succeed while fetches keep failing (say, one group library refuses), going offline again
-   * continues the backoff instead of flapping every 5 s.
-   */
-  reportSuccess(full = true): void {
+  /** A request reached Zotero, so it is up. */
+  reportSuccess(): void {
     if (this.destroyed) return;
     if (this.timer !== null) clearTimeout(this.timer);
     this.timer = null;
-    if (full) this.delayMs = this.minDelayMs;
     this.message = null;
     this.set("online");
   }
@@ -83,6 +79,12 @@ export class ZoteroStatus {
   reportFailure(e: ZoteroError): void {
     if (this.destroyed) return;
     this.message = e.message;
+    // The backoff starts over only after a quiet spell. A failure soon after the last one, even
+    // with a recovery in between (pings fine, one item keeps failing), carries it on, so the
+    // indicator cannot flap every 5 s.
+    const now = Date.now();
+    if (now - this.lastFailureAt > this.maxDelayMs) this.delayMs = this.minDelayMs;
+    this.lastFailureAt = now;
     this.set("offline");
     this.scheduleRetry();
   }

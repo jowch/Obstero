@@ -140,3 +140,17 @@ test("a passing server error (busy) is retried like an outage", async () => {
   mock.timers.tick(30);
   assert.equal(src.calls.length, 2);
 });
+
+test("each library is fetched separately, so one failing library does not fail the others", async () => {
+  const src = new FakeSource();
+  const cache = new ItemCache(src, 30);
+  const group: ItemRef = { groupId: "42", key: "GGGGGGGG" };
+  cache.request([ref("AAAAAAAA"), group]);
+  mock.timers.tick(30);
+  assert.equal(src.calls.length, 2);
+  src.calls[0].resolve(answer(["AAAAAAAA"]));
+  src.calls[1].reject(new ZoteroError("Zotero returned 404", "http"));
+  await flushMicrotasks();
+  assert.equal(cache.state(ref("AAAAAAAA")), "loaded");
+  assert.equal(cache.state(group), "failed");
+});
