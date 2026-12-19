@@ -15,6 +15,7 @@ test("numeric styles keep the style's wrapper around the note's numbers", () => 
   assert.deepEqual(numericWrapper(plain("[1]")), { prefix: "[", suffix: "]", superscript: false });
   assert.equal(numericWrapper(plain("(Lee et al., 2019)")), null);
   assert.equal(numericWrapper(plain("Lee 2011")), null);
+  assert.deepEqual(numericWrapper(plain("[12]")), { prefix: "[", suffix: "]", superscript: false });
   assert.deepEqual(displayCitation("style", [4, 2], [plain("[1]"), plain("[1]")]), { text: "[2, 4]", superscript: false });
   assert.deepEqual(displayCitation("style", [3], [sup("1")]), { text: "3", superscript: true });
   assert.deepEqual(displayCitation("style", [3], [plain("(1)")]), { text: "(3)", superscript: false });

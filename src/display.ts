@@ -46,7 +46,8 @@ interface NumericWrapper {
  */
 export function numericWrapper(c: StyleCitation): NumericWrapper | null {
   if (c.note) return { prefix: "", suffix: "", superscript: true };
-  const m = /^([^\p{L}\p{N}]*)1([^\p{L}\p{N}]*)$/u.exec(c.text.trim());
+  // Any number, though Zotero formats each item alone and so returns 1 (server_localAPI.js, toResponseJSON).
+  const m = /^([^\p{L}\p{N}]*)\p{N}+([^\p{L}\p{N}]*)$/u.exec(c.text.trim());
   return m ? { prefix: m[1], suffix: m[2], superscript: c.superscript } : null;
 }
 
