@@ -202,13 +202,21 @@ export default class ZitePlugin extends Plugin {
     return name ? this.app.secretStorage.getSecret(name)?.trim() || null : null;
   }
 
+  /** Set while reconnect() resets the client, whose switch back to the app needs no refresh of its own */
+  private reconnecting = false;
+
   /** The key apiKey() last returned; undefined before the first call */
   private lastApiKey: string | null | undefined = undefined;
 
   /** After the source or the API key changes: forget what came from the old one and load again. */
   reconnect(): void {
     this.lastApiKey = this.readApiKey();
-    this.client.reset();
+    this.reconnecting = true;
+    try {
+      this.client.reset();
+    } finally {
+      this.reconnecting = false;
+    }
     this.cache.clear();
     this.annotations.clear();
     this.library.reload().catch(() => {});
@@ -247,8 +255,8 @@ export default class ZitePlugin extends Plugin {
         this.updateStatusBar();
         // The web API and the Zotero app count versions differently, so the picker's index refreshes
         // from the new source's own snapshot. Cited items stay: the request that switched is still
-        // filling the cache, and the web has the same synced items.
-        this.library.sourceChanged().catch(() => {});
+        // filling the cache, and the web has the same synced items. (A reconnect reloads it all anyway.)
+        if (!this.reconnecting) this.library.sourceChanged().catch(() => {});
       }),
     );
     this.register(

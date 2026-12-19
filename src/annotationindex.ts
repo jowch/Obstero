@@ -49,6 +49,7 @@ export class AnnotationIndex {
   private totals = new Map<string, number | null>();
   /** Bumped by clear(), so a refresh started before it does not store its answer */
   private generation = 0;
+  private progressListeners = new Set<() => void>();
 
   private source: AnnotationIndexSource;
 
@@ -117,6 +118,16 @@ export class AnnotationIndex {
     return run;
   }
 
+  /** Hears when a first load gets a page further or ends, so partial results can be searched again. */
+  onProgress(listener: () => void): () => void {
+    this.progressListeners.add(listener);
+    return () => this.progressListeners.delete(listener);
+  }
+
+  private progressed(): void {
+    this.progressListeners.forEach((l) => l());
+  }
+
   clear(): void {
     this.generation++;
     this.libraries.clear();
@@ -131,11 +142,13 @@ export class AnnotationIndex {
     const lib = this.libraries.get(id) ?? { version: null, loaded: false, versions: new Map(), items: new Map() };
     // A first load counts as under way from the start, before the API says how many there are.
     if (!lib.loaded) this.totals.set(id, null);
+    const first = !lib.loaded;
     try {
       await this.load(groupId, id, lib, generation);
     } finally {
       if (generation === this.generation) this.totals.delete(id);
     }
+    if (first && generation === this.generation && this.libraries.get(id)?.loaded) this.progressed();
   }
 
   private async load(groupId: string | null, id: string, lib: Library, generation: number): Promise<void> {
@@ -161,7 +174,10 @@ export class AnnotationIndex {
         const lengths = await Promise.all(
           starts.map((s) =>
             this.source.annotationPage(groupId, s, PAGE_SIZE).then((page) => {
-              if (generation === this.generation) for (const a of page) items.set(a.key, a);
+              if (generation === this.generation) {
+                for (const a of page) items.set(a.key, a);
+                this.progressed();
+              }
               return page.length;
             }),
           ),

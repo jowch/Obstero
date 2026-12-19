@@ -684,6 +684,11 @@ export class ZoteroClient {
     return this.withParents(groupId, res.json as ApiItem[]);
   }
 
+  /** Hears when a download of annotations from the web gets further or ends. */
+  onAnnotationProgress(listener: () => void): () => void {
+    return this.webAnnotations.onProgress(listener);
+  }
+
   /** How far the first download of annotations from the web has got, or null if none is under way. */
   annotationLoading(): { loaded: number; total: number | null } | null {
     // Back on the app, searches go there: a download that is finishing doesn't concern the picker.
