@@ -132,7 +132,7 @@ test("headings, bold, italic, code and links carry Docs text and paragraph style
     { runs: [{ text: "a " }, { text: "bold", bold: true }, { text: " " }, { text: "it", italic: true }, { text: " " }, { text: "x()", mono: true }] },
     { runs: [{ text: "site", link: "https://example.org/" }, { label: "(X)", code: "ITEM CSL_CITATION {}" }] },
   ]);
-  assert.equal(text, "Title\na bold it x()\nsite (X)\n");
+  assert.equal(text, "Title\na bold it x()\nsite(X)\n");
   const { slice } = resolvedOf(json);
   const ts = slice("text").stsl_styles;
   assert.equal(ts[0].ts_fs, 20);
@@ -142,7 +142,7 @@ test("headings, bold, italic, code and links carry Docs text and paragraph style
   assert.equal(ts[13].ts_it, true);
   assert.equal(ts[16].ts_ff, "Courier New");
   assert.equal(ts[20].ts_un, true);
-  assert.equal(ts[25].ts_un, false);
+  assert.equal(ts[24].ts_un, false);
   const para = slice("paragraph").stsl_styles;
   assert.equal(para[5].ps_hd, 1);
   assert.match(para[5].ps_hdid, /^h\.[a-z0-9]{12}$/);
@@ -150,8 +150,8 @@ test("headings, bold, italic, code and links carry Docs text and paragraph style
   assert.equal(para[19].ps_hd, 0);
   const links = slice("link").stsl_styles;
   assert.equal(links[20].lnks_link.ulnk_url, "https://example.org/");
-  assert.deepEqual(links[24], { lnks_link: null });
-  // The space between the link and the citation keeps the citation separate for the Connector.
+  // The citation's link replaces the web link's break where they touch.
+  assert.equal(links[24].lnks_link.ulnk_url.startsWith(FIELD_URL), true);
   assert.deepEqual(Object.values(connectorLinks(json)).map((v) => v.text), ["(X)"]);
 });
 
@@ -206,4 +206,29 @@ test("each nesting level keeps its own list kind, and an empty note still ends i
   const empty = buildSlice([]);
   assert.equal(empty.text, "\n");
   for (const s of resolvedOf(empty.json).resolved.dsl_styleslices) assert.ok(s.stsl_styles.length <= 1, s.stsl_type);
+});
+
+test("a link right after a citation gets a space; runs of one web link stay one link", () => {
+  const cite = { label: "(X)", code: "ITEM CSL_CITATION {}" };
+  const { text, json } = buildSlice([
+    [cite, { text: "site", link: "https://a.org" }, " and ", { text: "Bo", bold: true, link: "https://b.org" }, { text: "ld", link: "https://b.org" }],
+  ]);
+  assert.equal(text, "(X) site and Bold\n");
+  assert.deepEqual(Object.values(connectorLinks(json)).map((v) => v.text), ["(X)"]);
+  const links = resolvedOf(json).slice("link").stsl_styles;
+  assert.deepEqual(links[3], { lnks_link: null });
+  assert.equal(links[13].lnks_link.ulnk_url, "https://b.org");
+  assert.equal(links[15].lnks_link.ulnk_url, "https://b.org");
+  assert.deepEqual(links[17], { lnks_link: null });
+});
+
+test("code block lines stay together; indented item paragraphs keep their indent", () => {
+  const { json } = buildSlice([
+    { runs: ["a"], codeLine: true },
+    { runs: ["b"], codeLine: true },
+    { runs: ["c"], indent: 1 },
+  ]);
+  const para = resolvedOf(json).slice("paragraph").stsl_styles;
+  assert.deepEqual([para[1].ps_sa, para[3].ps_sa], [0, 8]);
+  assert.deepEqual([para[5].ps_il, para[5].ps_ifl], [36, 36]);
 });

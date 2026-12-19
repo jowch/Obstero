@@ -52,6 +52,10 @@ export interface ClipBlock {
   list?: ClipList;
   /** Inside a blockquote */
   quote?: boolean;
+  /** Indent in list levels, for a list item's later paragraphs */
+  indent?: number;
+  /** A line of a code block */
+  codeLine?: boolean;
 }
 
 /** A paragraph: a block, or just its runs. */
@@ -243,6 +247,7 @@ export function buildSlice(paragraphs: ClipParagraph[], options: SliceOptions = 
     const together =
       next &&
       ((block.list && next.list?.group === block.list.group) ||
+        (block.codeLine && next.codeLine) ||
         (block.quote && next.quote && !block.list && !next.list && !next.heading));
     const style: Record<string, unknown> = { ...PARAGRAPH_STYLE, ps_sa: together ? 0 : PARAGRAPH_SPACE };
     const h = block.heading && HEADINGS[block.heading] ? block.heading : 0;
@@ -252,7 +257,7 @@ export function buildSlice(paragraphs: ClipParagraph[], options: SliceOptions = 
         ps_sb: HEADINGS[h].before, ps_sa: HEADINGS[h].after,
       });
     }
-    let indent = block.quote ? INDENT : 0;
+    let indent = (block.quote ? INDENT : 0) + INDENT * (block.indent ?? 0);
     let first = indent;
     if (block.list) {
       indent += INDENT * (block.list.nest + 1);
@@ -290,11 +295,13 @@ export function buildSlice(paragraphs: ClipParagraph[], options: SliceOptions = 
     lastParagraph = paragraphStyle(block, blocks[p + 1]);
     lastList = listStyle(block);
     textStyles.set(text.length, textStyle("", block.heading));
-    // The Connector reads a link up to the next link break, so a link that directly follows
-    // another would be swallowed by it. A space keeps them apart.
-    let linkEnd = -1;
+    // The Connector reads a citation up to the next link break, so a link that starts right
+    // where a citation ends would be swallowed into it. A space keeps them apart. Other links
+    // can touch: a new link at an offset replaces the break there, and runs of one web link
+    // with different formatting join back into one link.
+    let citationEnd = -1;
     const startLink = () => {
-      if (text.length === linkEnd) text += " ";
+      if (text.length === citationEnd) text += " ";
     };
     for (const run of block.runs) {
       if (!runText(run)) continue;
@@ -306,7 +313,6 @@ export function buildSlice(paragraphs: ClipParagraph[], options: SliceOptions = 
         text += runText(run);
         if (link) {
           links.set(text.length, { lnks_link: null });
-          linkEnd = text.length;
         }
         continue;
       }
@@ -328,7 +334,7 @@ export function buildSlice(paragraphs: ClipParagraph[], options: SliceOptions = 
       ranges.set(start, { nrs_ei: set(ids) });
       links.set(text.length, { lnks_link: null });
       ranges.set(text.length, { nrs_ei: set([]) });
-      linkEnd = text.length;
+      citationEnd = text.length;
     }
   });
   // A slice copied from Docs ends with a newline. That also keeps every style entry

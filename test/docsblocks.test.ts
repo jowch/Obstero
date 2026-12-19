@@ -59,3 +59,16 @@ test("buttons, inputs and empty blocks leave nothing behind", () => {
   const root = el("div", null, el("p", null, " "), el("li", null, el("input", null), "task"), el("button", null, "Copy"));
   assert.deepEqual(noteBlocks(root, []), [{ runs: [{ text: "task" }], list: { group: 0, ordered: false, nest: 0 } }]);
 });
+
+test("a list item's later paragraphs are indented under it, not new items", () => {
+  const root = el(
+    "ol", null,
+    el("li", null, el("p", null, "First item"), el("p", null, "More about it"), el("pre", null, "x = 1\n")),
+    el("li", null, el("p", null, "Second")),
+  );
+  const blocks = noteBlocks(root, []);
+  assert.deepEqual(
+    blocks.map((b) => [b.list?.nest, b.indent, b.codeLine]),
+    [[0, undefined, undefined], [undefined, 1, undefined], [undefined, 1, true], [0, undefined, undefined]],
+  );
+});

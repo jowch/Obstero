@@ -33,6 +33,8 @@ interface Context {
   heading?: number;
   list?: ClipList;
   quote?: boolean;
+  /** The list item being read; only its first paragraph is the item, later ones are indented */
+  item?: { started: boolean };
 }
 
 /**
@@ -50,7 +52,9 @@ export function noteBlocks(root: DomNode, citations: (ClipCitation | undefined)[
     if (!cleaned.length) return;
     const block: ClipBlock = { runs: cleaned };
     if (ctx.heading) block.heading = ctx.heading;
-    if (ctx.list) block.list = ctx.list;
+    if (ctx.list && ctx.item?.started) block.indent = ctx.list.nest + 1;
+    else if (ctx.list) block.list = ctx.list;
+    if (ctx.item) ctx.item.started = true;
     if (ctx.quote) block.quote = true;
     out.push(block);
   };
@@ -104,8 +108,12 @@ export function noteBlocks(root: DomNode, citations: (ClipCitation | undefined)[
     if (tag === "HR") return;
     if (tag === "PRE") {
       for (const line of (node.textContent ?? "").replace(/\n$/, "").split("\n")) {
-        out.push({ runs: line ? [{ text: line, mono: true }] : [], ...(outer.quote ? { quote: true } : {}) });
+        const b: ClipBlock = { runs: line ? [{ text: line, mono: true }] : [], codeLine: true };
+        if (outer.quote) b.quote = true;
+        if (outer.list) b.indent = outer.list.nest + 1;
+        out.push(b);
       }
+      if (outer.item) outer.item.started = true;
       return;
     }
     const ctx: Context = { ...outer };
@@ -116,6 +124,7 @@ export function noteBlocks(root: DomNode, citations: (ClipCitation | undefined)[
       ctx.list = outer.list
         ? { group: outer.list.group, ordered: tag === "OL", nest: outer.list.nest + 1 }
         : { group: groups++, ordered: tag === "OL", nest: 0 };
+      ctx.item = undefined;
       // Text directly in the list (not in an item) isn't a list item.
       for (let i = 0; i < node.childNodes.length; i++) {
         const child = node.childNodes[i];
@@ -124,7 +133,10 @@ export function noteBlocks(root: DomNode, citations: (ClipCitation | undefined)[
       flush(ctx);
       return;
     }
-    else if (tag === "LI" && !outer.list) ctx.list = { group: groups++, ordered: false, nest: 0 };
+    if (tag === "LI") {
+      if (!outer.list) ctx.list = { group: groups++, ordered: false, nest: 0 };
+      ctx.item = { started: false };
+    }
     children(node, {}, ctx);
     flush(ctx);
   };
