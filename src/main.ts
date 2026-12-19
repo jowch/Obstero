@@ -1,10 +1,22 @@
-import { App, type MarkdownPostProcessorContext, MarkdownView, Notice, Plugin, PluginSettingTab, Setting, TFile } from "obsidian";
+import {
+  App,
+  type MarkdownPostProcessorContext,
+  MarkdownView,
+  Notice,
+  Plugin,
+  PluginSettingTab,
+  Setting,
+  TFile,
+  setTooltip,
+} from "obsidian";
 import type { EditorView } from "@codemirror/view";
 import { type CitationIndex, indexCitations, itemId } from "./citations.ts";
-import { ItemCache } from "./cache.ts";
+import { ItemCache, type ItemSource } from "./cache.ts";
+import { isUnavailable } from "./csl.ts";
 import { EXPORT_CLASS, exportToGoogleDocs } from "./export.ts";
 import { CitationModal } from "./modal.ts";
 import { livePreviewExtension, processReadingSection, refreshCitations, renderBibliography } from "./render.ts";
+import { ZoteroStatus } from "./status.ts";
 import { ZoteroClient } from "./zotero.ts";
 
 interface ZotsidianSettings {
@@ -21,6 +33,8 @@ export default class ZotsidianPlugin extends Plugin {
   settings: ZotsidianSettings = DEFAULT_SETTINGS;
   client!: ZoteroClient;
   cache!: ItemCache;
+  status!: ZoteroStatus;
+  private statusEl!: HTMLElement;
   /** Citation order last used in reading view, per file, to spot sections numbered with a stale order */
   private readingOrder = new Map<string, string>();
   private rerenderTimer: number | null = null;
@@ -30,11 +44,13 @@ export default class ZotsidianPlugin extends Plugin {
   async onload(): Promise<void> {
     await this.loadSettings();
     this.client = new ZoteroClient(() => this.settings.style);
-    this.cache = new ItemCache(this.client);
+    this.status = new ZoteroStatus(() => this.client.ping());
+    this.cache = new ItemCache(this.reportingSource());
 
     this.registerEditorExtension(livePreviewExtension(this.cache, () => this.settings.bibliographyHeading));
     this.registerMarkdownPostProcessor((el, ctx) => this.postProcess(el, ctx));
     this.register(this.cache.onUpdate((ids) => this.refreshViews(ids)));
+    this.setUpStatus();
 
     this.addCommand({
       id: "insert-citation",
@@ -61,8 +77,52 @@ export default class ZotsidianPlugin extends Plugin {
   }
 
   onunload(): void {
+    this.status.destroy();
     this.cache.destroy();
     if (this.rerenderTimer !== null) window.clearTimeout(this.rerenderTimer);
+  }
+
+  /** The Zotero client, reporting each fetch's outcome to the status tracker. */
+  private reportingSource(): ItemSource {
+    return {
+      fetch: async (refs) => {
+        try {
+          const got = await this.client.fetch(refs);
+          this.status.reportSuccess();
+          return got;
+        } catch (e) {
+          if (isUnavailable(e)) this.status.reportFailure(e);
+          else this.status.reportSuccess();
+          throw e;
+        }
+      },
+    };
+  }
+
+  /** A status-bar item that appears only while Zotero is offline, and pings on focus or note open. */
+  private setUpStatus(): void {
+    this.statusEl = this.addStatusBarItem();
+    this.statusEl.addClass("zotsidian-status", "mod-clickable");
+    this.statusEl.setText("Zotero offline");
+    this.updateStatusBar();
+    this.registerDomEvent(this.statusEl, "click", async () => {
+      if (!(await this.status.check()) && this.status.message) new Notice(this.status.message, 8000);
+    });
+    this.register(
+      this.status.onChange((state, previous) => {
+        this.updateStatusBar();
+        if (state === "online" && previous === "offline") this.cache.retryFailed();
+      }),
+    );
+    this.registerDomEvent(window, "focus", () => void this.status.check());
+    this.registerEvent(this.app.workspace.on("file-open", () => void this.status.check()));
+    this.app.workspace.onLayoutReady(() => void this.status.check());
+  }
+
+  private updateStatusBar(): void {
+    const offline = this.status.state === "offline";
+    this.statusEl.toggle(offline);
+    if (offline) setTooltip(this.statusEl, `${this.status.message ?? "Zotero is not reachable."} Click to retry.`, { placement: "top" });
   }
 
   private indexFor(text: string): CitationIndex {

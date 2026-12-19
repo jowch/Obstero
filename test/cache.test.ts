@@ -48,27 +48,35 @@ test("batches requests, then marks unreturned items missing", async () => {
   assert.equal(src.calls.length, 1, "loaded and missing items are not refetched");
 });
 
-test("a failed fetch is labelled failed, not missing, and retried later", async () => {
+test("a failed fetch is labelled failed, not missing, and held until retryFailed()", async () => {
   const src = new FakeSource();
   const cache = new ItemCache(src, 30);
-  cache.request([ref("AAAAAAAA")]);
+  let updates = 0;
+  cache.onUpdate(() => updates++);
+  cache.request([ref("AAAAAAAA"), ref("BBBBBBBB")]);
   mock.timers.tick(30);
-  src.calls[0].reject(new ZoteroError("Could not reach Zotero."));
+  src.calls[0].reject(new ZoteroError("Could not reach Zotero.", "unreachable"));
   await flushMicrotasks();
   assert.equal(cache.state(ref("AAAAAAAA")), "failed");
   assert.equal(cache.lastError, "Could not reach Zotero.");
+  assert.equal(updates, 1);
   cache.request([ref("AAAAAAAA")]);
-  mock.timers.tick(30);
-  assert.equal(src.calls.length, 1, "held back while failed");
-  mock.timers.tick(15000);
-  assert.equal(cache.state(ref("AAAAAAAA")), "loading");
-  cache.request([ref("AAAAAAAA")]);
+  mock.timers.tick(60000);
+  assert.equal(src.calls.length, 1, "no request and no timer while failed");
+  assert.equal(updates, 1, "nothing re-renders while waiting");
+  cache.retryFailed();
   mock.timers.tick(30);
   assert.equal(src.calls.length, 2);
-  src.calls[1].resolve(answer(["AAAAAAAA"]));
+  assert.deepEqual(src.calls[1].refs.map((r) => r.key), ["AAAAAAAA", "BBBBBBBB"]);
+  assert.equal(updates, 1, "no re-render until the answer arrives");
+  src.calls[1].resolve(answer(["AAAAAAAA", "BBBBBBBB"]));
   await flushMicrotasks();
   assert.equal(cache.state(ref("AAAAAAAA")), "loaded");
   assert.equal(cache.lastError, null);
+  assert.equal(updates, 2);
+  cache.retryFailed();
+  mock.timers.tick(30);
+  assert.equal(src.calls.length, 2, "nothing left to retry");
 });
 
 test("clear() drops answers to requests made before it", async () => {

@@ -1,8 +1,6 @@
 import { type ItemRef, itemId } from "./citations.ts";
 import { ZoteroError, type ZoteroItem } from "./csl.ts";
 
-const RETRY_MS = 15000;
-
 export interface ItemSource {
   fetch(refs: ItemRef[]): Promise<Map<string, ZoteroItem>>;
 }
@@ -14,12 +12,11 @@ export class ItemCache {
   private items = new Map<string, ZoteroItem>();
   /** Items Zotero answered for but did not return */
   private missing = new Set<string>();
-  /** Items whose fetch failed (Zotero closed, bad style); retried after RETRY_MS */
-  private failed = new Set<string>();
+  /** Items whose fetch failed (Zotero closed, bad style), held until retryFailed() */
+  private failed = new Map<string, ItemRef>();
   private pending = new Set<string>();
   private queue: ItemRef[] = [];
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
-  private retryTimers = new Set<ReturnType<typeof setTimeout>>();
   private listeners = new Set<(ids: Set<string>) => void>();
   /** Bumped by clear(), so answers to requests made before it are dropped */
   private generation = 0;
@@ -83,10 +80,19 @@ export class ItemCache {
     this.queue = [];
     if (this.flushTimer !== null) clearTimeout(this.flushTimer);
     this.flushTimer = null;
-    this.retryTimers.forEach(clearTimeout);
-    this.retryTimers.clear();
     this.lastError = null;
     this.notify(null);
+  }
+
+  /**
+   * Fetches failed items again, for example once Zotero is back. Their views keep showing the
+   * failure until the answer arrives, so only notes citing them re-render, and only once.
+   */
+  retryFailed(): void {
+    if (!this.failed.size) return;
+    const refs = [...this.failed.values()];
+    this.failed.clear();
+    this.request(refs);
   }
 
   /** Re-renders without refetching, for display-only setting changes. */
@@ -131,17 +137,13 @@ export class ItemCache {
     } catch (e) {
       if (generation !== this.generation) return;
       this.lastError = e instanceof ZoteroError ? e.message : String(e);
-      const ids = new Set(batch.map(itemId));
-      for (const id of ids) {
+      const ids = new Set<string>();
+      for (const ref of batch) {
+        const id = itemId(ref);
+        ids.add(id);
         this.pending.delete(id);
-        this.failed.add(id);
+        this.failed.set(id, ref);
       }
-      const timer = setTimeout(() => {
-        this.retryTimers.delete(timer);
-        for (const id of ids) this.failed.delete(id);
-        this.notify(ids);
-      }, RETRY_MS);
-      this.retryTimers.add(timer);
       this.notify(ids);
       return;
     }
