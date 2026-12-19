@@ -176,6 +176,9 @@ export default class ZitePlugin extends Plugin {
     this.annotations.destroy();
     this.library.destroy();
     if (this.rerenderTimer !== null) window.clearTimeout(this.rerenderTimer);
+    // Reading view would otherwise keep what this copy drew, and an update or reload then adds
+    // a second bibliography next to the old one.
+    this.forEachCitingView(new Set(["*"]), (view) => view.previewMode.rerender(true));
   }
 
   /** A status-bar item that appears only while Zotero is offline, and pings on focus or note open. */
@@ -238,9 +241,19 @@ export default class ZitePlugin extends Plugin {
 
     if (index.items.length && isLastSection(info)) {
       this.cache.request(index.items);
-      el.appendChild(
-        renderBibliography(index, this.cache, this.settings.bibliographyHeading, this.settings.citationFormat),
+      const bibliography = renderBibliography(
+        index,
+        this.cache,
+        this.settings.bibliographyHeading,
+        this.settings.citationFormat,
       );
+      el.appendChild(bibliography);
+      // Reading view keeps unchanged sections from its last render. One that was the last section
+      // then, or that was drawn before a display change or plugin reload, still holds its
+      // bibliography: drop it.
+      container.querySelectorAll(".zite-bibliography").forEach((b) => {
+        if (b !== bibliography) b.remove();
+      });
     }
   }
 
@@ -270,8 +283,12 @@ export default class ZitePlugin extends Plugin {
 
   private refreshViews(ids: Set<string>): void {
     this.forEachCitingView(ids, (view) => {
-      if (view.getMode() === "preview") view.previewMode.rerender(true);
-      else (view.editor as unknown as { cm?: EditorView }).cm?.dispatch({ effects: refreshCitations.of(null) });
+      // Rerender reading view even when it's hidden: switching back to it shows what it last drew,
+      // which would keep an old bibliography or "(loading…)".
+      view.previewMode.rerender(true);
+      if (view.getMode() !== "preview") {
+        (view.editor as unknown as { cm?: EditorView }).cm?.dispatch({ effects: refreshCitations.of(null) });
+      }
     });
   }
 
