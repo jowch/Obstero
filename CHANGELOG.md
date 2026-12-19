@@ -33,7 +33,7 @@ These matter only if you installed a development build.
 
 - The plugin is now called Zotsidian (formerly Obstero), with plugin ID `zotsidian`. Move it to `.obsidian/plugins/zotsidian/`. Settings from the old folder don't carry over unless you copy `data.json` across. ([#2])
 - The transfer-format commands are renamed **Copy for a new Google Doc (Zotero transfer format)** and **Export to Google Docs (file for a new Doc)**, and the copy's command ID changed, so re-assign any hotkey you gave it. ([#14])
-- **Insert citation** is renamed **Cite (insert citation)**, so typing `/cite` finds it when Obsidian's Slash commands core plugin is on. Its command ID is unchanged, so hotkeys keep working. ([#PR])
+- **Insert citation** is renamed **Cite (insert citation)**, so typing `/cite` finds it when Obsidian's Slash commands core plugin is on. Its command ID is unchanged, so hotkeys keep working. ([#17])
 - The build writes a complete plugin folder to `dist/`. Copy or link that folder, not the repository root. ([#5])
 
 [Unreleased]: https://github.com/jowch/zotsidian/commits/main
@@ -50,3 +50,4 @@ These matter only if you installed a development build.
 [#12]: https://github.com/jowch/zotsidian/pull/12
 [#13]: https://github.com/jowch/zotsidian/pull/13
 [#14]: https://github.com/jowch/zotsidian/pull/14
+[#17]: https://github.com/jowch/zotsidian/pull/17
