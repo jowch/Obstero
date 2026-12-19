@@ -232,17 +232,20 @@ export class ZoteroClient {
     if (this.warming) return;
     this.warming = true;
     const params = { limit: "1", include: "bib", style: this.getStyle() };
+    const warmed = () => {
+      if (this.localWarm || this.target() !== "local") return;
+      this.localWarm = true;
+      // Entries formatted by the web meanwhile, and items the web didn't have yet, come from the
+      // app now: tell listeners so they fetch again.
+      this.warmListeners.forEach((l) => l());
+    };
     void this.sendLocal("/users/0/items/top", params, {}, true)
       .finally(() => (this.warming = false))
-      .then(() => {
-        // Still cold if it timed out: the next ping tries again, and the web serves meanwhile.
-        if (this.localWarm || this.target() !== "local") return;
-        this.localWarm = true;
-        // Entries formatted by the web meanwhile, and items the web didn't have yet, come from the
-        // app now: tell listeners so they fetch again.
-        this.warmListeners.forEach((l) => l());
-      })
-      .catch(() => {});
+      .then(warmed, (e: unknown) => {
+        // Still cold only if it timed out: the next ping tries again, and the web serves meanwhile.
+        // Any other answer means the app is up, and its errors are better seen than hidden by the web.
+        if (!(e instanceof LocalTimeout)) warmed();
+      });
   }
 
   private async sendLocal(
