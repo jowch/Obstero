@@ -12,11 +12,10 @@ export class ItemCache {
   private items = new Map<string, ZoteroItem>();
   /** Items Zotero answered for but did not return */
   private missing = new Set<string>();
-  /**
-   * Items whose fetch failed, held until retryFailed() (Zotero unavailable) or clear() (an HTTP
-   * error, such as a bad style, which a retry would only repeat)
-   */
-  private failed = new Map<string, { ref: ItemRef; retryable: boolean }>();
+  /** Items whose fetch failed, with the error, held until retryFailed() or clear() */
+  private failed = new Map<string, { ref: ItemRef; error: string; unavailable: boolean }>();
+  /** Refused items (not Zotero being away) already retried once; they wait for clear() now */
+  private retriedRefused = new Set<string>();
   private pending = new Set<string>();
   private queue: ItemRef[] = [];
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
@@ -24,7 +23,6 @@ export class ItemCache {
   private outcomeListeners = new Set<(error: unknown) => void>();
   /** Bumped by clear(), so answers to requests made before it are dropped */
   private generation = 0;
-  lastError: string | null = null;
   version = 0;
 
   private client: ItemSource;
@@ -48,6 +46,11 @@ export class ItemCache {
 
   get(ref: ItemRef): ZoteroItem | undefined {
     return this.items.get(itemId(ref));
+  }
+
+  /** Why the item's fetch failed, if it did. */
+  error(ref: ItemRef): string | undefined {
+    return this.failed.get(itemId(ref))?.error;
   }
 
   state(ref: ItemRef): ItemState {
@@ -93,22 +96,27 @@ export class ItemCache {
     this.items.clear();
     this.missing.clear();
     this.failed.clear();
+    this.retriedRefused.clear();
     this.pending.clear();
     this.queue = [];
     if (this.flushTimer !== null) clearTimeout(this.flushTimer);
     this.flushTimer = null;
-    this.lastError = null;
     this.notify(null);
   }
 
   /**
-   * Fetches failed items again, for example once Zotero is back. Their views keep showing the
-   * failure until the answer arrives, so only notes citing them re-render, and only once.
+   * Fetches failed items again, once Zotero is known to be usable. Items that failed because Zotero
+   * was away are retried every time; items Zotero refused (a bad style, a passing 500) get one
+   * retry, since a lasting refusal would only repeat. Views keep showing the failure until the
+   * answer arrives, so only notes citing these items re-render, and only once.
    */
   retryFailed(): void {
     const refs: ItemRef[] = [];
-    for (const [id, { ref, retryable }] of this.failed) {
-      if (!retryable) continue;
+    for (const [id, { ref, unavailable }] of this.failed) {
+      if (!unavailable) {
+        if (this.retriedRefused.has(id)) continue;
+        this.retriedRefused.add(id);
+      }
       this.failed.delete(id);
       refs.push(ref);
     }
@@ -143,12 +151,11 @@ export class ItemCache {
       ids.add(id);
       this.pending.delete(id);
       this.failed.delete(id);
+      this.retriedRefused.delete(id);
       const item = got.get(id);
       if (item) this.items.set(id, item);
       else this.missing.add(id);
     }
-    // Another library's fetch may still have failed; keep its error until those items load.
-    if (!this.failed.size) this.lastError = null;
     this.notify(ids);
   }
 
@@ -187,17 +194,14 @@ export class ItemCache {
   }
 
   private markFailed(batch: ItemRef[], e: unknown): void {
-    this.lastError = e instanceof ZoteroError ? e.message : String(e);
-    // Retry only failures from Zotero being away, which the status ping also sees. A refused
-    // request (such as an unknown style) or a bad answer would fail the same way again, so those
-    // wait for Reload or a style change.
-    const retryable = isUnavailable(e);
+    const error = e instanceof ZoteroError ? e.message : String(e);
+    const unavailable = isUnavailable(e);
     const ids = new Set<string>();
     for (const ref of batch) {
       const id = itemId(ref);
       ids.add(id);
       this.pending.delete(id);
-      this.failed.set(id, { ref, retryable });
+      this.failed.set(id, { ref, error, unavailable });
     }
     this.notify(ids);
   }

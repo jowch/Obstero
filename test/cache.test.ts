@@ -58,7 +58,7 @@ test("a failed fetch is labelled failed, not missing, and held until retryFailed
   src.calls[0].reject(new ZoteroError("Could not reach Zotero.", "unreachable"));
   await flushMicrotasks();
   assert.equal(cache.state(ref("AAAAAAAA")), "failed");
-  assert.equal(cache.lastError, "Could not reach Zotero.");
+  assert.equal(cache.error(ref("AAAAAAAA")), "Could not reach Zotero.");
   assert.equal(updates, 1);
   cache.request([ref("AAAAAAAA")]);
   mock.timers.tick(60000);
@@ -72,14 +72,14 @@ test("a failed fetch is labelled failed, not missing, and held until retryFailed
   src.calls[1].resolve(answer(["AAAAAAAA", "BBBBBBBB"]));
   await flushMicrotasks();
   assert.equal(cache.state(ref("AAAAAAAA")), "loaded");
-  assert.equal(cache.lastError, null);
+  assert.equal(cache.error(ref("AAAAAAAA")), undefined);
   assert.equal(updates, 2);
   cache.retryFailed();
   mock.timers.tick(30);
   assert.equal(src.calls.length, 2, "nothing left to retry");
 });
 
-test("an HTTP error is not retried by retryFailed(); outcomes are reported after they are recorded", async () => {
+test("a refused request is retried once, not again; outcomes are reported after they are recorded", async () => {
   const src = new FakeSource();
   const cache = new ItemCache(src, 30);
   const seen: [unknown, string][] = [];
@@ -92,14 +92,19 @@ test("an HTTP error is not retried by retryFailed(); outcomes are reported after
   assert.deepEqual(seen, [[err, "failed"]], "the listener sees the item already marked failed");
   cache.retryFailed();
   mock.timers.tick(30);
-  assert.equal(src.calls.length, 1, "a bad style would only fail again");
+  assert.equal(src.calls.length, 2, "one retry, in case the refusal was passing");
+  src.calls[1].reject(err);
+  await flushMicrotasks();
+  cache.retryFailed();
+  mock.timers.tick(30);
+  assert.equal(src.calls.length, 2, "a lasting refusal, such as a bad style, is not retried again");
   assert.equal(cache.state(ref("AAAAAAAA")), "failed");
   cache.clear();
   cache.request([ref("AAAAAAAA")]);
   mock.timers.tick(30);
-  src.calls[1].resolve(answer(["AAAAAAAA"]));
+  src.calls[2].resolve(answer(["AAAAAAAA"]));
   await flushMicrotasks();
-  assert.deepEqual(seen[1], [null, "loaded"]);
+  assert.deepEqual(seen[2], [null, "loaded"]);
 });
 
 test("clear() drops answers to requests made before it", async () => {
@@ -126,7 +131,7 @@ test("clear() also discards a stale failure", async () => {
   src.calls[0].reject(new Error("400 unknown style"));
   await flushMicrotasks();
   assert.equal(cache.state(ref("AAAAAAAA")), "loading");
-  assert.equal(cache.lastError, null);
+  assert.equal(cache.error(ref("AAAAAAAA")), undefined);
 });
 
 test("each library is fetched separately, so one failing library does not fail the others", async () => {
