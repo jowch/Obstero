@@ -40,9 +40,12 @@ test("drops layout whitespace next to sub and superscripts, and collapses the re
   // Layout next to a tag never glues words together.
   const lay = (s: string) => s.replace(/\|/g, "\n                  ");
   assert.equal(plainRichText(lay("Elevated CO|<sub>2</sub>|alters growth")), "Elevated CO2 alters growth");
-  assert.equal(plainRichText(lay("Using|<sup>13</sup>|C NMR")), "Using 13C NMR");
-  assert.equal(plainRichText(lay("Ca|<sup>2+</sup>|signals")), "Ca2+ signals");
-  assert.equal(plainRichText(lay("Ca|<sup>2+</sup>|-dependent")), "Ca2+-dependent");
+  // Superscripts are ambiguous (Ca²⁺ vs ¹³C), so they keep a space rather than risk gluing words.
+  assert.equal(plainRichText(lay("Tracing By|<sup>13</sup>|C NMR")), "Tracing By 13 C NMR");
+  assert.equal(plainRichText(lay("Ca|<sup>2+</sup>|-dependent")), "Ca 2+-dependent");
+  assert.equal(plainRichText(lay("Effects of H|<sub>2</sub>|<i>in vivo</i>")), "Effects of H2 in vivo");
+  assert.equal(plainRichText(lay("Elevated CO|<sub>2</sub>|(700 ppm)")), "Elevated CO2 (700 ppm)");
+  assert.equal(plainRichText(lay("Growth of <i>E. coli</i>|<sup>13</sup>|C labelling")), "Growth of E. coli 13 C labelling");
   assert.equal(plainRichText(lay("the|<i>E. coli</i>|genome")), "the E. coli genome");
   // Spaces on one line are the author's, and stay.
   assert.equal(plainRichText("Ca <sup>2+</sup> signals"), "Ca 2+ signals");

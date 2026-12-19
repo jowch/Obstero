@@ -38,28 +38,19 @@ const PAIRED = new Set(["i", "em", "b", "strong", "sub", "sup", "span"]);
 
 /**
  * Whitespace that holds a line break and touches <sub> or <sup> is layout from the source: Crossref
- * titles arrive indented, one tag per line. Decide per side whether it was a word break:
- * - inside the tag, and before <sub>, it never is: "α\n  <sub>2</sub>" reads α₂;
- * - before <sup>, it isn't after a chemical symbol, a capital, a digit or a bracket (Ca²⁺, (x)²),
- *   and is after an ordinary word ("Using ¹³C");
- * - after the closing tag, it isn't before punctuation ("α₂-m") or after an isotope number before
- *   a capital ("¹³C"), and is before any other letter or digit ("CO₂ alters").
- * Every other whitespace run becomes one space later.
+ * titles arrive indented, one tag per line. It is dropped only where it can't be a word break: just
+ * inside the tag, before a <sub> that follows a character ("α₂", "CO₂"), and after the closing tag
+ * before joining punctuation ("α₂-macroglobulin"). Everywhere else it becomes one space, so the
+ * worst case is a stray space ("Ca ²⁺"), never two words run together.
  */
 const LAYOUT = String.raw`[ \t\r]*\n\s*`;
-const SUP_ATTACHES = /(?:^|[^\p{L}])\p{Lu}\p{Ll}?$|[\p{Lu}\d)\]]$/u;
 
 function tidy(raw: string): string {
   return raw
     .replace(new RegExp(`(<su[bp]\\b[^<>]*>)${LAYOUT}`, "gi"), "$1")
     .replace(new RegExp(`${LAYOUT}(</su[bp]>)`, "gi"), "$1")
-    .replace(new RegExp(`([^\\s<>]*)${LAYOUT}(?=<su([bp])\\b)`, "giu"), (_, word: string, kind: string) =>
-      kind.toLowerCase() === "b" || !word || SUP_ATTACHES.test(word) ? word : `${word} `,
-    )
-    .replace(new RegExp(`(<sup\\b[^<>]*>\\d+</sup>)${LAYOUT}(?=\\p{Lu})`, "giu"), "$1")
-    .replace(new RegExp(`(</su[bp]>)${LAYOUT}(?=(.))`, "giu"), (_, tag: string, next: string) =>
-      /[\p{L}\p{N}]/u.test(next) ? `${tag} ` : tag,
-    );
+    .replace(new RegExp(`(?<=[^\\s>])${LAYOUT}(?=<sub\\b)`, "gi"), "")
+    .replace(new RegExp(`(</su[bp]>)${LAYOUT}(?=[-–—,.;:!?)\\]])`, "gi"), "$1");
 }
 
 export function parseRichText(raw: string): Segment[] {
