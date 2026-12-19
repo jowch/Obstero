@@ -14,7 +14,7 @@ export interface LibrarySource {
   items(groupId: string | null, keys: string[]): Promise<LibraryItem[]>;
   recentItems(groupId: string | null, limit: number): Promise<LibraryItem[]>;
   /** Read after a request: which Zotero answered, and whether its versions move on local edits */
-  server(): { id: string | null; localVersions: boolean };
+  server(): { id: string | null; localVersions: boolean; switches?: number };
 }
 
 interface Library {
@@ -154,9 +154,13 @@ export class LibraryIndex {
     }
   }
 
-  /** The server answering now, if it differs from the one this index was reading. */
+  /** The source's switch count when this refresh began */
+  private switchesAtStart: number | undefined;
+
+  /** Whether the source moved to another server since this refresh began, even if it moved back. */
   private switched(): boolean {
-    const { id } = this.source.server();
+    const { id, switches } = this.source.server();
+    if (switches !== this.switchesAtStart) return true;
     return id !== null && this.serverId !== null && id !== this.serverId;
   }
 
@@ -165,6 +169,7 @@ export class LibraryIndex {
     let groups: { id: string; name: string }[] | null = null;
     let groupsError: unknown = null;
     const before = this.source.server().id;
+    this.switchesAtStart = this.source.server().switches;
     try {
       groups = await this.source.groups();
     } catch (e) {

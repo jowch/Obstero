@@ -52,6 +52,8 @@ export interface ClientOptions {
  */
 const REQUEST_TIMEOUT_MS = 15000;
 const SLOW_TIMEOUT_MS = 30000;
+/** How long a style whose CSL file couldn't be read waits before Zite tries it again */
+const STYLE_RETRY_MS = 5 * 60 * 1000;
 /** The longest Backoff or Retry-After a web request waits out before failing instead */
 const MAX_WAIT_MS = 30000;
 const SKIP_TYPES = new Set(["attachment", "note", "annotation"]);
@@ -95,6 +97,8 @@ export class ZoteroClient {
     annotationItems: (groupId, keys) => this.annotationItems(groupId, keys),
   });
   private switchListeners = new Set<(target: Target) => void>();
+  /** Counts moves between the app and the web, so a reader can tell one happened even if it moved back */
+  private switches = 0;
   private warmListeners = new Set<() => void>();
   /** Until when the web API asked Zite to send nothing (Backoff, Retry-After), as Date.now() */
   private webPausedUntil = 0;
@@ -155,6 +159,7 @@ export class ZoteroClient {
   private setActive(target: Target): void {
     if (target === this.active) return;
     this.active = target;
+    this.switches++;
     this.switchListeners.forEach((l) => l(target));
   }
 
@@ -496,14 +501,20 @@ export class ZoteroClient {
    * Whether item versions change on local edits. From Zotero 10 they do; before that they are
    * synced versions that only move when Zotero syncs.
    */
-  server(): { id: string | null; localVersions: boolean } {
+  server(): { id: string | null; localVersions: boolean; switches: number } {
     // The web API's versions move on every synced change. Its own ID keeps the picker from reusing
     // versions from the Zotero app, which count differently.
     // Unknown (null) until the key's user is known, so the ID never changes from a placeholder.
-    if (this.target() === "web") return { id: this.webUserId === null ? null : `web:${this.webUserId}`, localVersions: true };
+    if (this.target() === "web") {
+      return { id: this.webUserId === null ? null : `web:${this.webUserId}`, localVersions: true, switches: this.switches };
+    }
     // Zotero before 10 sends no ID; "local" still tells it apart from the web.
     // Until the app has answered, the ID is unknown (null), so it never changes from a placeholder.
-    return { id: this.serverId ?? (this.zoteroVersion ? "local" : null), localVersions: parseInt(this.zoteroVersion, 10) >= 10 };
+    return {
+      id: this.serverId ?? (this.zoteroVersion ? "local" : null),
+      localVersions: parseInt(this.zoteroVersion, 10) >= 10,
+      switches: this.switches,
+    };
   }
 
   /** The most recently modified top-level items, newest first. */
@@ -699,9 +710,9 @@ export class ZoteroClient {
           .catch(() => null);
       // One retry: without an answer, note styles read from the web show as in-text citations.
       answer = read().then((note) => note ?? read());
-      // Only a clear answer is kept; a failed read is tried again next time.
+      // A failed read is remembered for a while, so formatting doesn't wait on it every time.
       void answer.then((note) => {
-        if (note === null) this.noteStyles.delete(style);
+        if (note === null) window.setTimeout(() => this.noteStyles.delete(style), STYLE_RETRY_MS);
       });
       this.noteStyles.set(style, answer);
     }
