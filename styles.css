@@ -98,3 +98,47 @@ ol.zotsidian-bibliography-list {
   grid-column: 1;
   text-indent: 0;
 }
+
+/* Hover card for citations of Zotero annotations: the reference, then each highlight or image. */
+.zotsidian-hover-card {
+  position: fixed;
+  z-index: var(--layer-tooltip);
+  max-width: min(420px, 90vw);
+  max-height: 60vh;
+  overflow: hidden;
+  padding: 8px 10px;
+  border-radius: var(--radius-m);
+  border: 1px solid var(--background-modifier-border);
+  background-color: var(--background-primary);
+  box-shadow: var(--shadow-s);
+  font-size: var(--font-ui-smaller);
+  line-height: var(--line-height-tight);
+  pointer-events: none;
+}
+
+.zotsidian-hover-entry + .zotsidian-hover-entry {
+  margin-top: 8px;
+}
+
+.zotsidian-hover-annotation {
+  margin-top: 6px;
+  padding-left: 8px;
+  border-left: 2px solid var(--background-modifier-border);
+}
+
+.zotsidian-hover-quote {
+  font-style: italic;
+}
+
+.zotsidian-hover-comment,
+.zotsidian-hover-page,
+.zotsidian-hover-status {
+  color: var(--text-muted);
+}
+
+.zotsidian-hover-image img {
+  display: block;
+  max-width: 100%;
+  max-height: 30vh;
+  margin: 2px 0;
+}

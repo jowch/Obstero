@@ -1,5 +1,6 @@
 import { App, Component, MarkdownRenderer, TFile, normalizePath } from "obsidian";
-import { indexCitations } from "./citations.ts";
+import { type AnnotationInfo, annotationRef, linkPage } from "./annotations.ts";
+import { type ItemRef, indexCitations } from "./citations.ts";
 import { ItemCache } from "./cache.ts";
 import { buildSlice } from "./docsclip.ts";
 import { noteBlocks } from "./docsblocks.ts";
@@ -37,6 +38,8 @@ function simplify(root: HTMLElement): void {
 }
 
 export interface ExportOptions {
+  /** Set when page numbers from annotations are on */
+  annotations: ItemCache<AnnotationInfo> | null;
   styleId: string;
   includeBibliography: boolean;
   bibliographyHeading: string;
@@ -66,12 +69,33 @@ interface RenderedNote {
   hasItems: boolean;
 }
 
-/** Renders the note with each citation swapped for a token, as plain HTML. */
-async function renderNote(app: App, file: TFile, cache: ItemCache): Promise<RenderedNote> {
+/**
+ * Renders the note with each citation swapped for a token, as plain HTML. With annotations given,
+ * citations of annotations carry their page.
+ */
+async function renderNote(
+  app: App,
+  file: TFile,
+  cache: ItemCache,
+  annotations: ItemCache<AnnotationInfo> | null,
+): Promise<RenderedNote> {
   const text = stripFrontmatter(await app.vault.read(file));
   const index = indexCitations(text);
   await cache.load(index.items);
-  const tokens = tokenizeCitations(text, index, (ref) => cache.get(ref));
+  if (annotations) {
+    // Annotations Zotero already said are gone are not asked for again on every copy.
+    const refs = index.groups
+      .flatMap((g) => g.links.map(annotationRef))
+      .filter((r): r is ItemRef => r !== null && annotations.state(r) !== "missing");
+    // Pages are extra: without the annotations, the citations still go out, just without pages.
+    await annotations.load(refs).catch(() => {});
+  }
+  const tokens = tokenizeCitations(
+    text,
+    index,
+    (ref) => cache.get(ref),
+    annotations ? (link) => linkPage(link, (ref) => annotations.get(ref)) : undefined,
+  );
 
   const container = createDiv({ cls: EXPORT_CLASS });
   const component = new Component();
@@ -92,7 +116,7 @@ export async function buildTransferDocument(
   cache: ItemCache,
   options: ExportOptions,
 ): Promise<TransferResult> {
-  const note = await renderNote(app, file, cache);
+  const note = await renderNote(app, file, cache, options.annotations);
   const html = transferDocument({
     title: file.basename,
     bodyHtml: replaceTokens(note.container.innerHTML, note.tokens.fields),
@@ -117,8 +141,13 @@ export interface DocsClipResult {
 }
 
 /** Builds Docs' own clipboard format, so the note pastes anywhere with citations the Zotero Connector relinks. */
-export async function buildDocsClip(app: App, file: TFile, cache: ItemCache): Promise<DocsClipResult> {
-  const note = await renderNote(app, file, cache);
+export async function buildDocsClip(
+  app: App,
+  file: TFile,
+  cache: ItemCache,
+  annotations: ItemCache<AnnotationInfo> | null,
+): Promise<DocsClipResult> {
+  const note = await renderNote(app, file, cache, annotations);
   const { codes, labels } = note.tokens;
   const cites = codes.map((code, i) => (code ? { code, label: labels[i] } : undefined));
   const slice = buildSlice(noteBlocks(note.container, cites));
