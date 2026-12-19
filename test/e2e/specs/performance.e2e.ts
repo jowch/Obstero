@@ -33,15 +33,20 @@ describe("Performance", function () {
     await obsidianPage.write("Large.md", largeNote(PARAGRAPHS, DISTINCT));
   });
 
-  it("formats a long note's items in batches of 50, once", async function () {
+  it("formats each of a long note's items once, in batches of at most 50", async function () {
     fakeZotero().requests = [];
     const start = Date.now();
     await openNote("Large.md", "live");
     const openLive = Date.now() - start;
     record("Open long note, live preview (ms)", openLive, BUDGET_MS.openLive);
     expect(openLive).toBeLessThan(BUDGET_MS.openLive);
-    const batches = fakeZotero().requests.filter(formatted);
-    expect(batches.map((r) => r.params.itemKey.split(",").length)).toEqual([50, 50, 50]);
+    // Every item once, in batches of at most 50. How the 150 split depends on timing.
+    const batches = fakeZotero().requests.filter(formatted).map((r) => r.params.itemKey.split(","));
+    const keys = batches.flat();
+    expect(keys).toHaveLength(DISTINCT);
+    expect(new Set(keys).size).toBe(DISTINCT);
+    expect(Math.max(...batches.map((b) => b.length))).toBeLessThanOrEqual(50);
+    expect(batches.length).toBeLessThanOrEqual(4);
     expect((await bibliographies("live"))[0].entries).toHaveLength(DISTINCT);
   });
 
@@ -65,8 +70,11 @@ describe("Performance", function () {
     const result = await browser.executeObsidian(async ({ app, obsidian }, sel) => {
       const view = app.workspace.getActiveViewOfType(obsidian.MarkdownView)!;
       const editor = view.editor;
-      // Mid-note, in prose between citations.
+      // Mid-note, in prose between citations, scrolled into view: live preview only draws what shows.
       editor.setCursor(100, 10);
+      editor.scrollIntoView({ from: { line: 100, ch: 0 }, to: { line: 100, ch: 0 } }, true);
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      const drawn = document.querySelectorAll(`${sel} .zite-cite`).length;
       let redrawn = 0;
       const observer = new MutationObserver((records) => {
         for (const r of records) {
@@ -86,9 +94,11 @@ describe("Performance", function () {
       }
       observer.disconnect();
       times.sort((a, b) => a - b);
-      return { median: times[times.length >> 1], redrawn };
+      return { median: times[times.length >> 1], redrawn, drawn };
     }, VIEW.live);
     record("Keystroke in long note, median (ms)", result.median, BUDGET_MS.keystroke);
+    // Citations around the cursor are on screen, so a redraw would be seen.
+    expect(result.drawn).toBeGreaterThan(10);
     expect(result.redrawn).toBe(0);
     expect(result.median).toBeLessThan(BUDGET_MS.keystroke);
     expect(fakeZotero().requests).toHaveLength(0);

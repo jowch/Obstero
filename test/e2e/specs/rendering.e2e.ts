@@ -1,6 +1,6 @@
 import { browser } from "@wdio/globals";
 import { fakeZotero } from "../fake-zotero.ts";
-import { type Mode, VIEW, bibliographies, citations, openNote, resetAll, setMode, waitForBibliography, withPlugin } from "../helpers.ts";
+import { type Mode, VIEW, bibliographies, citations, openNote, resetAll, setMode, waitForBibliography, waitForHighlight, withPlugin } from "../helpers.ts";
 
 const WATSON = "Watson, J. D. & Crick, F. H. C. Molecular Structure of Nucleic Acids";
 
@@ -31,6 +31,8 @@ describe("Rendering citations", function () {
   }
 
   it("fills in live preview after a switch from reading view, with one bibliography", async function () {
+    // Hold Zotero's answers until reading view shows, so they arrive while live preview is hidden.
+    fakeZotero().delayMs = 500;
     await openNote("Citations.md", "reading");
     await setMode("live");
     await waitForBibliography("live");
@@ -54,9 +56,7 @@ describe("Rendering citations", function () {
     await openNote("Citations.md", "live");
     // Hover once the highlight has loaded: its arrival redraws the citation, which takes down a card
     // opened on the old element.
-    await browser.waitUntil(() =>
-      browser.executeObsidian(({ app }) => (app as any).plugins.plugins.zite.annotations.state({ groupId: null, key: "HLFOLD01" }) === "loaded"),
-    );
+    await waitForHighlight("HLFOLD01");
     await browser.executeObsidian(() => new Promise((resolve) => requestAnimationFrame(resolve)));
     // The last citation in the note cites a highlight.
     const cites = await $$(`${VIEW.live} .zite-cite`);
@@ -75,6 +75,8 @@ describe("Rendering citations", function () {
 
   it("follows the citation display setting without asking Zotero again", async function () {
     await openNote("Citations.md", "live");
+    // The highlight loads apart from the items; let it finish so its requests aren't counted.
+    await waitForHighlight("HLFOLD01");
     const before = fakeZotero().requests.length;
     await withPlugin("setCitationFormat", "parentheses");
     await browser.waitUntil(async () => (await citations("live"))[0] === "(1)");

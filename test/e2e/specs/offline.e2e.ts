@@ -46,6 +46,7 @@ describe("Zotero closed", function () {
     await browser.executeObsidian(({ app }) => (app as any).plugins.plugins.zite.library.reload().catch(() => {}));
     await obsidianPage.openFile("Draft.md");
     await browser.executeObsidianCommand("zite:insert-citation");
+    await $(".prompt-input").waitForDisplayed();
     await browser.keys("alphafold");
     await browser.waitUntil(
       async () => ((await browser.execute(() => document.querySelector(".suggestion-empty")?.textContent)) ?? "").includes("Could not reach Zotero"),

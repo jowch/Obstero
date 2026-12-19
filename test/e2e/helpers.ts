@@ -51,6 +51,18 @@ export async function waitForBibliography(mode: Mode): Promise<void> {
   });
 }
 
+/** Waits until Zite has loaded a highlight (personal library) that a note cites. */
+export async function waitForHighlight(key: string): Promise<void> {
+  await browser.waitUntil(
+    () =>
+      browser.executeObsidian(
+        ({ app }, key) => (app as any).plugins.plugins.zite.annotations.state({ groupId: null, key }) === "loaded",
+        key,
+      ),
+    { timeoutMsg: `highlight ${key} never loaded` },
+  );
+}
+
 /** The citation markers the open note shows, in order. */
 export async function citations(mode: Mode): Promise<string[]> {
   return browser.execute(
