@@ -10,7 +10,7 @@ Draft in Obsidian, cite as you write, and hand the draft to Google Docs or Word 
 
 ![Hovering a citation shows the formatted reference and the cited highlight](https://raw.githubusercontent.com/jowch/Zite/main/docs/images/hover.png)
 
-![Pasting a note into Google Docs and choosing Zotero → Refresh](https://raw.githubusercontent.com/jowch/Zite/main/docs/images/docs-paste.gif)
+![Pasting a note into Google Docs, choosing Zotero → Refresh, then clicking a citation to show Edit with Zotero](https://raw.githubusercontent.com/jowch/Zite/main/docs/images/docs-paste.gif)
 
 ## Features
 
