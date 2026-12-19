@@ -1,3 +1,5 @@
+<img src="docs/images/logo.svg" width="96" height="96" alt="Zite logo: an orange kite on a string">
+
 # Zite
 
 Zotero citations you can copy into Google Docs or Word.
