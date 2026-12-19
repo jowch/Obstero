@@ -22,6 +22,8 @@ export class ItemCache<T = ZoteroItem> {
   private pending = new Set<string>();
   /** Every ref asked for since the last clear(), so refetch() can ask again */
   private known = new Map<string, ItemRef>();
+  /** Items refetch() found already out: asked again once their answer lands */
+  private refetchAfter = new Set<string>();
   private queue: ItemRef[] = [];
   private flushTimer: number | null = null;
   private listeners = new Set<(ids: Set<string>) => void>();
@@ -113,7 +115,10 @@ export class ItemCache<T = ZoteroItem> {
    */
   refetch(): void {
     for (const [id, ref] of this.known) {
-      if (this.pending.has(id)) continue;
+      if (this.pending.has(id)) {
+        this.refetchAfter.add(id);
+        continue;
+      }
       this.missing.delete(id);
       this.failed.delete(id);
       this.pending.add(id);
@@ -128,6 +133,7 @@ export class ItemCache<T = ZoteroItem> {
   clear(): void {
     this.generation++;
     this.known.clear();
+    this.refetchAfter.clear();
     this.items.clear();
     this.missing.clear();
     this.failed.clear();
@@ -194,6 +200,24 @@ export class ItemCache<T = ZoteroItem> {
       else this.missing.add(id);
     }
     this.notify(ids);
+    this.requeueRefetches(refs);
+  }
+
+  /** Asks again for items refetch() found out at the time, now that their earlier answer is in. */
+  private requeueRefetches(refs: ItemRef[]): void {
+    let queued = false;
+    for (const ref of refs) {
+      const id = itemId(ref);
+      if (!this.refetchAfter.delete(id)) continue;
+      this.missing.delete(id);
+      this.failed.delete(id);
+      this.pending.add(id);
+      this.queue.push(ref);
+      queued = true;
+    }
+    if (queued && this.flushTimer === null) {
+      this.flushTimer = window.setTimeout(() => void this.flush(), this.flushDelayMs);
+    }
   }
 
   private async flush(): Promise<void> {
@@ -244,5 +268,6 @@ export class ItemCache<T = ZoteroItem> {
       this.failed.set(id, { ref, error, unavailable });
     }
     this.notify(ids);
+    this.requeueRefetches(batch);
   }
 }

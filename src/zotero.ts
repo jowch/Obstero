@@ -428,15 +428,16 @@ export class ZoteroClient {
    * In auto mode, while reading from the web or warming the app up: asks the app alone (never the
    * web) and moves back to it if it answers. Cheap enough to run often.
    */
-  async probeLocal(): Promise<void> {
-    if (!this.canUseWeb()) return;
+  async probeLocal(): Promise<boolean> {
+    if (!this.canUseWeb()) return false;
     try {
       await this.sendLocal("/users/0/items/top", { limit: "1" }, {}, false);
     } catch {
-      return;
+      return false;
     }
     if (this.active === "web" || !this.localWarm) this.warmUp();
     this.setActive("local");
+    return true;
   }
 
   /**
@@ -618,8 +619,9 @@ export class ZoteroClient {
   }
 
   /** Annotations whose text or comment contains every word of the query, in one library. */
-  async searchAnnotations(groupId: string | null, query: string, limit: number): Promise<AnnotationInfo[]> {
-    if (this.target() === "web") return this.searchWebAnnotations(groupId, query, limit);
+  /** peek: while a web download runs, search what has arrived without asking the web for anything new. */
+  async searchAnnotations(groupId: string | null, query: string, limit: number, peek = false): Promise<AnnotationInfo[]> {
+    if (this.target() === "web") return this.searchWebAnnotations(groupId, query, limit, peek);
     const params = {
       itemType: "annotation",
       q: query,
@@ -652,8 +654,8 @@ export class ZoteroClient {
   }
 
   /** The web API doesn't search annotation text, so search a copy of every annotation here. */
-  private async searchWebAnnotations(groupId: string | null, query: string, limit: number): Promise<AnnotationInfo[]> {
-    const found = await this.webAnnotations.search(groupId, query, limit);
+  private async searchWebAnnotations(groupId: string | null, query: string, limit: number, peek = false): Promise<AnnotationInfo[]> {
+    const found = peek ? this.webAnnotations.peek(groupId, query, limit) : await this.webAnnotations.search(groupId, query, limit);
     return this.withParents(groupId, found, true);
   }
 

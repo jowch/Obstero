@@ -26,7 +26,7 @@ function renderRichMatches(el: HTMLElement, segments: Segment[], ranges: [number
 
 /** Searches annotations in one library; ZoteroClient.searchAnnotations. */
 export interface AnnotationSearch {
-  searchAnnotations(groupId: string | null, query: string, limit: number): Promise<AnnotationInfo[]>;
+  searchAnnotations(groupId: string | null, query: string, limit: number, peek?: boolean): Promise<AnnotationInfo[]>;
   /** A download of every annotation under way (reading from the web), so results so far are partial */
   annotationLoading?(): { loaded: number; total: number | null } | null;
 }
@@ -186,7 +186,8 @@ export class CitationModal extends SuggestModal<Suggestion> {
     return [];
   }
 
-  private async searchAnnotations(query: string, seq: number): Promise<void> {
+  /** peek: a search again while highlights download, which reads what has arrived and asks for nothing new */
+  private async searchAnnotations(query: string, seq: number, peek = false): Promise<void> {
     // Read before searching: a download that ends during the search still needs one more search.
     const loadingBefore = this.zotero.annotationLoading?.() ?? null;
     let results: Suggestion[] = [];
@@ -198,12 +199,14 @@ export class CitationModal extends SuggestModal<Suggestion> {
       // web has to download every highlight, and shouldn't wait for the item index first.
       const search = () =>
         Promise.allSettled(
-          this.index.libraryIds().map((groupId) => this.zotero.searchAnnotations(groupId, query, ANNOTATION_LIMIT)),
+          this.index.libraryIds().map((groupId) => this.zotero.searchAnnotations(groupId, query, ANNOTATION_LIMIT, peek)),
         );
       const early = this.index.ready ? search() : null;
-      await this.index.refresh().catch((e) => {
-        if (!this.index.ready) throw e;
-      });
+      if (!peek) {
+        await this.index.refresh().catch((e) => {
+          if (!this.index.ready) throw e;
+        });
+      }
       // A library Zotero refuses should not hide the others' highlights.
       const settled = await (early ?? search());
       const failure = settled.find((r): r is PromiseRejectedResult => r.status === "rejected");
@@ -235,7 +238,8 @@ export class CitationModal extends SuggestModal<Suggestion> {
       this.annotationTimer = window.setTimeout(() => {
         this.annotationTimer = null;
         if (this.mode !== "annotations" || this.inputEl.value.trim() !== query) return;
-        void this.searchAnnotations(query, ++this.annotationSeq);
+        // Still loading: peek at what has arrived. Done: one last full search.
+        void this.searchAnnotations(query, ++this.annotationSeq, !!this.zotero.annotationLoading?.());
       }, LOADING_RESEARCH_MS);
     }
   }

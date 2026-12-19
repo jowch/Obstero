@@ -80,6 +80,13 @@ export class AnnotationIndex {
     return loaded ? matchAnnotations([...loaded.values()], query, limit) : [];
   }
 
+  /** Matches among what has arrived so far, without starting a refresh. */
+  peek(groupId: string | null, query: string, limit: number): RawAnnotation[] {
+    const id = groupId ?? "";
+    const loaded = this.libraries.get(id)?.items ?? this.partial.get(id);
+    return loaded ? matchAnnotations([...loaded.values()], query, limit) : [];
+  }
+
   /**
    * First loads under way, summed over libraries: annotations read so far and expected (null until
    * every library has said how many it has). Null if none is under way.

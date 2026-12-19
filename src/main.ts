@@ -264,7 +264,11 @@ export default class ZitePlugin extends Plugin {
     // moves back from the web without waiting for a focus or a note to open. Asks the app only.
     this.registerInterval(
       window.setInterval(() => {
-        if (this.client.target() === "web" || this.client.isWarming()) void this.client.probeLocal();
+        if (this.client.target() !== "web" && !this.client.isWarming()) return;
+        // Back on the app: let the status and failed items know too.
+        void this.client.probeLocal().then((answered) => {
+          if (answered) void this.checkZotero();
+        });
       }, LOCAL_PROBE_MS),
     );
     this.registerDomEvent(window, "focus", () => void this.checkZotero());
