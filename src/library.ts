@@ -165,12 +165,14 @@ export class LibraryIndex {
     if (!lib.loaded) {
       const loaded = new Map<string, PickerEntry>();
       const seen = new Set<string>();
-      // Page until one comes back empty, trusting neither Total-Results nor that Zotero honours the limit.
+      // Page until no new keys arrive, trusting neither Total-Results nor that Zotero honours the limit.
       for (let start = 0; ; ) {
         const page = await this.source.topItems(groupId, start, PAGE_SIZE);
-        if (!page.keys.length) break;
-        for (const { item, dateModified } of page.items) loaded.set(item.ref.key, toEntry(item, lib.name, dateModified));
+        const before = seen.size;
         page.keys.forEach((k) => seen.add(k));
+        // An empty page ends the load; so does a repeated one, should Zotero ever ignore start.
+        if (seen.size === before) break;
+        for (const { item, dateModified } of page.items) loaded.set(item.ref.key, toEntry(item, lib.name, dateModified));
         start += page.keys.length;
       }
       // Pages can shift if items are deleted mid-load. Forget the version of anything not received,
