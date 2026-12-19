@@ -49,7 +49,7 @@ export class AnnotationIndex {
   private totals = new Map<string, number | null>();
   /** Bumped by clear(), so a refresh started before it does not store its answer */
   private generation = 0;
-  private progressListeners = new Set<() => void>();
+  private progressListeners = new Set<(failure: Error | null) => void>();
 
   private source: AnnotationIndexSource;
 
@@ -63,6 +63,16 @@ export class AnnotationIndex {
    * annotations that have arrived, and the load goes on (see loading()).
    */
   async search(groupId: string | null, query: string, limit: number, waitMs = SEARCH_WAIT_MS): Promise<RawAnnotation[]> {
+    return (await this.searchSoFar(groupId, query, limit, waitMs)).found;
+  }
+
+  /** search(), also saying whether the answer came from part of a first load still under way. */
+  async searchSoFar(
+    groupId: string | null,
+    query: string,
+    limit: number,
+    waitMs = SEARCH_WAIT_MS,
+  ): Promise<{ found: RawAnnotation[]; partial: boolean }> {
     const id = groupId ?? "";
     const outcome: { failed: Error | null } = { failed: null };
     const settled = this.refresh(groupId).then(
@@ -78,14 +88,15 @@ export class AnnotationIndex {
     // next search picks up where it stopped.
     if (outcome.failed && !complete) throw outcome.failed;
     const loaded = complete ?? this.partial.get(id);
-    return loaded ? matchAnnotations([...loaded.values()], query, limit) : [];
+    return { found: loaded ? matchAnnotations([...loaded.values()], query, limit) : [], partial: !complete };
   }
 
   /** Matches among what has arrived so far, without starting a refresh. */
-  peek(groupId: string | null, query: string, limit: number): RawAnnotation[] {
+  peek(groupId: string | null, query: string, limit: number): { found: RawAnnotation[]; partial: boolean } {
     const id = groupId ?? "";
-    const loaded = this.libraries.get(id)?.items ?? this.partial.get(id);
-    return loaded ? matchAnnotations([...loaded.values()], query, limit) : [];
+    const complete = this.libraries.get(id)?.items;
+    const loaded = complete ?? this.partial.get(id);
+    return { found: loaded ? matchAnnotations([...loaded.values()], query, limit) : [], partial: !complete };
   }
 
   /**
@@ -119,13 +130,14 @@ export class AnnotationIndex {
   }
 
   /** Hears when a first load gets a page further or ends, so partial results can be searched again. */
-  onProgress(listener: () => void): () => void {
+  /** failure: the first load stopped with this error (what arrived stays searchable, see peek()). */
+  onProgress(listener: (failure: Error | null) => void): () => void {
     this.progressListeners.add(listener);
     return () => this.progressListeners.delete(listener);
   }
 
-  private progressed(): void {
-    this.progressListeners.forEach((l) => l());
+  private progressed(failure: Error | null = null): void {
+    this.progressListeners.forEach((l) => l(failure));
   }
 
   /** Stops any load under way (at its next page) and forgets everything, listeners too. */
@@ -149,13 +161,17 @@ export class AnnotationIndex {
     // A first load counts as under way from the start, before the API says how many there are.
     if (!lib.loaded) this.totals.set(id, null);
     const first = !lib.loaded;
+    let failure: Error | null = null;
     try {
       await this.load(groupId, id, lib, generation);
+    } catch (e) {
+      failure = e instanceof Error ? e : new Error("Could not load highlights");
+      throw e;
     } finally {
       if (generation === this.generation) {
         this.totals.delete(id);
         // Done or failed: either way, what was searched part-way should be searched again.
-        if (first) this.progressed();
+        if (first) this.progressed(failure);
       }
     }
   }
