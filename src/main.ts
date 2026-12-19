@@ -13,7 +13,7 @@ import {
   setTooltip,
 } from "obsidian";
 import type { EditorView } from "@codemirror/view";
-import { type CitationIndex, citationLinkAt, indexCitations, itemId } from "./citations.ts";
+import { type CitationIndex, citationLinkAt, indexCitations, itemId, lastContentLine } from "./citations.ts";
 import { ItemCache } from "./cache.ts";
 import type { AnnotationInfo } from "./annotations.ts";
 import { readCrop, zoteroDataDir } from "./images.ts";
@@ -72,6 +72,8 @@ export default class ZitePlugin extends Plugin {
   library!: LibraryIndex;
   /** Citation order last used in reading view, per file, to spot sections numbered with a stale order */
   private readingOrder = new Map<string, string>();
+  /** Per note, the last line with text when reading view last drew the bibliography */
+  private bibliographyEnd = new Map<string, number>();
   private rerenderTimer: number | null = null;
   /** Reading view calls the post-processor once per section with the same note text */
   private lastIndex: { text: string; index: CitationIndex } | null = null;
@@ -198,6 +200,8 @@ export default class ZitePlugin extends Plugin {
     this.register(this.status.onChange(() => this.updateStatusBar()));
     this.registerDomEvent(window, "focus", () => void this.checkZotero());
     this.registerEvent(this.app.workspace.on("file-open", () => void this.checkZotero()));
+    this.registerEvent(this.app.workspace.on("layout-change", () => this.checkReadingBibliography()));
+    this.registerEvent(this.app.vault.on("modify", () => this.checkReadingBibliography()));
     this.app.workspace.onLayoutReady(() => void this.checkZotero());
   }
 
@@ -251,6 +255,7 @@ export default class ZitePlugin extends Plugin {
         this.settings.citationFormat,
       );
       el.appendChild(bibliography);
+      this.bibliographyEnd.set(sourcePath, lastContentLine(info.text));
       // Reading view keeps unchanged sections from its last render. One that was the last section
       // then, or that was drawn before a display change or plugin reload, still holds its
       // bibliography: drop it.
@@ -258,6 +263,22 @@ export default class ZitePlugin extends Plugin {
         if (b !== bibliography) b.remove();
       });
     }
+  }
+
+  /**
+   * Reading view reuses sections whose text didn't change, without running the post-processor on
+   * them. So when paragraphs are added or removed after the citing one, no section that's drawn
+   * again is the last one, and the bibliography stays where it was, or is lost. Redraw the note.
+   */
+  private checkReadingBibliography(): void {
+    this.app.workspace.getLeavesOfType("markdown").forEach((leaf) => {
+      const view = leaf.view;
+      if (!(view instanceof MarkdownView) || !view.file || view.getMode() !== "preview") return;
+      const drawn = this.bibliographyEnd.get(view.file.path);
+      if (drawn === undefined || drawn === lastContentLine(view.getViewData())) return;
+      this.bibliographyEnd.delete(view.file.path);
+      view.previewMode.rerender(true);
+    });
   }
 
   private scheduleReadingRerender(): void {
