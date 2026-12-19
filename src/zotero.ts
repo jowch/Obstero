@@ -43,6 +43,26 @@ const REQUEST_TIMEOUT_MS = 15000;
 const SLOW_TIMEOUT_MS = 30000;
 const SKIP_TYPES = new Set(["attachment", "note", "annotation"]);
 
+/** The Zotero app took too long: it may be running but stuck on one request, as it can be right after it starts. */
+class LocalTimeout extends ZoteroError {
+  constructor(message: string) {
+    super(message, "unreachable");
+  }
+}
+
+/** The error to show when the Zotero app and the web API both failed. */
+function bothFailed(web: unknown): unknown {
+  if (!(web instanceof ZoteroError)) return web;
+  return new ZoteroError(`The Zotero app isn't reachable, and reading from zotero.org failed too: ${web.message}`, web.kind);
+}
+
+/** Seconds the web API asked clients to wait, from Backoff or, on 429 and 503, Retry-After. */
+function waitSeconds(res: RequestUrlResponse): number {
+  const backoff = Number(header(res, "Backoff"));
+  const retry = res.status === 429 || res.status === 503 ? Number(header(res, "Retry-After")) : NaN;
+  return Math.max(Number.isFinite(backoff) ? backoff : 0, Number.isFinite(retry) ? retry : 0);
+}
+
 export class ZoteroClient {
   zoteroVersion = "";
   /** Identifies the Zotero instance (Zotero 10+), so cached versions from another profile are not trusted */
@@ -59,6 +79,8 @@ export class ZoteroClient {
     annotationItems: (groupId, keys) => this.annotationItems(groupId, keys),
   });
   private switchListeners = new Set<(target: Target) => void>();
+  /** Until when the web API asked Zite to send nothing (Backoff, Retry-After), as Date.now() */
+  private webPausedUntil = 0;
 
   constructor(private options: ClientOptions) {}
 
@@ -82,6 +104,7 @@ export class ZoteroClient {
   /** Forgets the key lookup, web annotations and which API answered last, after a settings change. */
   reset(): void {
     this.keyAccess = null;
+    this.webPausedUntil = 0;
     this.webAnnotations.clear();
     this.setActive("local");
   }
@@ -114,12 +137,33 @@ export class ZoteroClient {
       return await this.sendLocal(path, params, headers, slow);
     } catch (e) {
       // In auto mode, Zotero being away sends this request, and the ones after it, to the web API.
-      if (!this.canFallBack(e)) throw e;
+      if (!(await this.shouldFallBack(e))) throw e;
       // The app's library versions mean nothing to the web API, so ask unconditionally.
       const { "If-Modified-Since-Version": _since, ...rest } = headers;
-      const res = await this.sendWeb(path, params, rest, slow);
+      let res;
+      try {
+        res = await this.sendWeb(path, params, rest, slow);
+      } catch (web) {
+        throw bothFailed(web);
+      }
       this.setActive("web");
       return res;
+    }
+  }
+
+  /**
+   * Whether a failed local request should go to the web. A timeout alone isn't enough: the app can
+   * hang on one formatted request just after it starts while answering a ping at once, and then it
+   * is running and stays in use.
+   */
+  private async shouldFallBack(e: unknown): Promise<boolean> {
+    if (!this.canFallBack(e)) return false;
+    if (!(e instanceof LocalTimeout)) return true;
+    try {
+      await this.sendLocal("/users/0/items/top", { limit: "1" }, {}, false);
+      return false;
+    } catch {
+      return true;
     }
   }
 
@@ -143,7 +187,7 @@ export class ZoteroClient {
       res = await withTimeout(send(), timeoutMs);
     } catch (e) {
       if (e instanceof TimeoutError) {
-        throw new ZoteroError(`Zotero did not answer within ${timeoutMs / 1000} s. It may still be starting up.`, "unreachable");
+        throw new LocalTimeout(`Zotero did not answer within ${timeoutMs / 1000} s. It may still be starting up.`);
       }
       throw new ZoteroError(
         "Could not reach Zotero. Make sure Zotero is running and its local API is on (Settings → Advanced → Allow other applications on this computer to communicate with Zotero).",
@@ -184,9 +228,18 @@ export class ZoteroClient {
     if (!key) {
       throw new ZoteroError("Add a Zotero API key in Zite's settings to read your library from the web.", "api-off");
     }
+    if (Date.now() < this.webPausedUntil) {
+      throw new ZoteroError("Zotero's web API asked Zite to wait a moment. Zite will try again shortly.", "unreachable");
+    }
     const access = await this.access(key);
     const res = await this.sendWebRaw(webPath(path, access.userId), params, headers, key, slow);
-    if (res.status !== 200 && res.status !== 304) throw webError(res.status, res.text, path);
+    const wait = waitSeconds(res);
+    if (wait > 0) this.webPausedUntil = Date.now() + wait * 1000;
+    if (res.status !== 200 && res.status !== 304) {
+      // The key's access may have changed on zotero.org: look it up again next time.
+      if (res.status === 403) this.keyAccess = null;
+      throw webError(res.status, res.text, path);
+    }
     return res;
   }
 
@@ -254,7 +307,10 @@ export class ZoteroClient {
     return groupId ? `/groups/${groupId}` : "/users/0";
   }
 
-  /** One tiny request through the local API: resolves if Zotero is usable, throws ZoteroError if not. */
+  /**
+   * One tiny request: resolves if Zotero is usable, throws ZoteroError if not. In auto mode it asks
+   * the app first, then the web API, and moves later requests to whichever answered.
+   */
   async ping(): Promise<void> {
     const params = { limit: "1" };
     if (this.options.getSource() === "web") {
@@ -267,7 +323,11 @@ export class ZoteroClient {
       this.setActive("local");
     } catch (e) {
       if (!this.canFallBack(e)) throw e;
-      await this.sendWeb("/users/0/items/top", params, {}, false);
+      try {
+        await this.sendWeb("/users/0/items/top", params, {}, false);
+      } catch (web) {
+        throw bothFailed(web);
+      }
       this.setActive("web");
     }
   }
@@ -424,10 +484,12 @@ export class ZoteroClient {
     groupId: string | null,
     sinceVersion: number | null,
   ): Promise<{ version: number | null; versions: Record<string, number> } | null> {
-    const res = await this.request(
+    // Always the web API, even if auto mode moves back to the app meanwhile: this index holds web versions.
+    const res = await this.sendWeb(
       `${this.libraryPath(groupId)}/items`,
       { itemType: "annotation", format: "versions" },
       sinceVersion === null ? {} : { "If-Modified-Since-Version": String(sinceVersion) },
+      false,
     );
     if (res.status === 304) return null;
     const version = Number(header(res, "Last-Modified-Version"));
@@ -435,25 +497,26 @@ export class ZoteroClient {
   }
 
   private async annotationPage(groupId: string | null, start: number, limit: number): Promise<RawAnnotation[]> {
-    const api = await this.get(
+    const res = await this.sendWeb(
       `${this.libraryPath(groupId)}/items`,
       { itemType: "annotation", include: "data", start: String(start), limit: String(limit) },
+      {},
       true,
     );
-    return api.filter((a) => a.data.itemType === "annotation");
+    return (res.json as ApiItem[]).filter((a) => a.data.itemType === "annotation");
   }
 
   private async annotationItems(groupId: string | null, keys: string[]): Promise<RawAnnotation[]> {
     const out: RawAnnotation[] = [];
     for (let i = 0; i < keys.length; i += 50) {
       const chunk = keys.slice(i, i + 50);
-      const api = await this.get(`${this.libraryPath(groupId)}/items`, {
-        itemKey: chunk.join(","),
-        itemType: "annotation",
-        include: "data",
-        limit: String(chunk.length),
-      });
-      out.push(...api.filter((a) => a.data.itemType === "annotation"));
+      const res = await this.sendWeb(
+        `${this.libraryPath(groupId)}/items`,
+        { itemKey: chunk.join(","), itemType: "annotation", include: "data", limit: String(chunk.length) },
+        {},
+        false,
+      );
+      out.push(...(res.json as ApiItem[]).filter((a) => a.data.itemType === "annotation"));
     }
     return out;
   }

@@ -24,9 +24,15 @@ test("parseKeyAccess reads the user and which groups the key reads", () => {
   assert.equal(canReadGroup(some, "11"), false);
   assert.equal(canReadGroup(some, "12"), false);
 
-  const none = parseKeyAccess({ userID: 5, access: {} });
-  assert.equal(none.userLibrary, false);
+  const none = parseKeyAccess({ userID: 5, access: { user: { library: true } } });
   assert.equal(canReadGroup(none, "10"), false);
+});
+
+test("parseKeyAccess refuses a key that can't read the personal library", () => {
+  assert.throws(
+    () => parseKeyAccess({ userID: 5, access: { groups: { all: { library: true } } } }),
+    (e) => e instanceof ZoteroError && e.kind === "api-off" && /personal library/.test(e.message),
+  );
 });
 
 test("parseKeyAccess refuses an answer with no user", () => {

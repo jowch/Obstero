@@ -574,7 +574,7 @@ function apiKeyDesc(): DocumentFragment {
     href: "https://www.zotero.org/settings/keys/new",
   });
   frag.appendText(
-    " with “Allow library access” on, and read access to the groups you cite from. It's kept in Obsidian's secret storage on this device, not in Zite's settings file.",
+    " with “Allow library access” on (needed), and read access to the groups you cite from. It's kept in Obsidian's secret storage on this device, not in Zite's settings file.",
   );
   return frag;
 }

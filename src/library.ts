@@ -28,6 +28,11 @@ interface Library {
 }
 
 const PAGE_SIZE = 1000;
+/** How many times a refresh starts over when the source switches under it */
+const MAX_SWITCH_RETRIES = 2;
+
+/** Thrown inside a refresh when the source switched to another server mid-way, so it starts over. */
+class ServerSwitched extends Error {}
 /** Before Zotero 10, how many recently modified items each refresh rechecks, since versions do not show local edits */
 const RECENT = 50;
 
@@ -41,6 +46,11 @@ export class LibraryIndex {
   ready = false;
   lastError: string | null = null;
   private serverId: string | null = null;
+  /**
+   * The libraries last read from other servers, by server ID, so moving between the Zotero app and
+   * the web API, which count versions differently, fetches only what changed since the last visit.
+   */
+  private snapshots = new Map<string, Map<string, Library>>();
   private destroyed = false;
 
   private source: LibrarySource;
@@ -89,6 +99,7 @@ export class LibraryIndex {
   reload(): Promise<void> {
     return (this.running ?? Promise.resolve()).catch(() => {}).then(() => {
       this.libraries.clear();
+      this.snapshots.clear();
       this.flat = null;
       this.ready = false;
       return this.refresh();
@@ -99,10 +110,27 @@ export class LibraryIndex {
     this.destroyed = true;
     this.listeners.clear();
     this.libraries.clear();
+    this.snapshots.clear();
     this.flat = null;
   }
 
   private async run(): Promise<void> {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await this.runOnce();
+      } catch (e) {
+        if (!(e instanceof ServerSwitched) || attempt >= MAX_SWITCH_RETRIES) throw e;
+      }
+    }
+  }
+
+  /** The server answering now, if it differs from the one this index was reading. */
+  private switched(): boolean {
+    const { id } = this.source.server();
+    return id !== null && this.serverId !== null && id !== this.serverId;
+  }
+
+  private async runOnce(): Promise<void> {
     let changed = false;
     let wanted: Map<string, string | null>;
     let groupsError: unknown = null;
@@ -121,11 +149,14 @@ export class LibraryIndex {
       wanted = new Map([["", null], ...[...this.libraries].map(([id, lib]): [string, string | null] => [id, lib.name])]);
     }
     if (this.destroyed) return;
-    // Another Zotero profile has its own versions, which could look unchanged: start over.
+    // Another server (a Zotero profile, or the web API) has its own versions, which could look
+    // unchanged: put this one's libraries aside and carry on from what was last read from that one.
     const { id: serverId } = this.source.server();
     if (serverId !== null) {
-      if (this.serverId !== null && serverId !== this.serverId && this.libraries.size) {
-        this.libraries.clear();
+      if (this.serverId !== null && serverId !== this.serverId) {
+        if (this.libraries.size) this.snapshots.set(this.serverId, this.libraries);
+        this.libraries = this.snapshots.get(serverId) ?? new Map<string, Library>();
+        this.snapshots.delete(serverId);
         changed = true;
       }
       this.serverId = serverId;
@@ -146,10 +177,17 @@ export class LibraryIndex {
       }),
     );
     if (this.destroyed) return;
+    if (changed) this.flat = null;
+    // The source switched mid-way: what was read may mix two servers' versions. Start over.
+    const switchedAway = results.some((r) => r.status === "rejected" && r.reason instanceof ServerSwitched);
+    if (switchedAway) {
+      this.libraries.clear();
+      this.flat = null;
+      throw new ServerSwitched();
+    }
     const failure =
       results.find((r): r is PromiseRejectedResult => r.status === "rejected") ??
       (groupsError ? ({ status: "rejected", reason: groupsError }) : undefined);
-    if (changed) this.flat = null;
     if (failure) {
       this.fail(failure.reason);
       // A group that cannot be read should not hide the others, so only fail when nothing loaded.
@@ -170,6 +208,7 @@ export class LibraryIndex {
     // Versions first: anything edited while the items load gets a newer version and is caught next time.
     const { localVersions } = this.source.server();
     const answer = await this.source.versions(groupId, localVersions ? lib.version : null);
+    if (this.switched()) throw new ServerSwitched();
     if (!answer) return false;
     const versions = new Map(Object.entries(answer.versions));
     let changed = false;
@@ -187,6 +226,7 @@ export class LibraryIndex {
         for (const { item, dateModified } of page.items) loaded.set(item.ref.key, toEntry(item, lib.name, dateModified));
         start += page.keys.length;
       }
+      if (this.switched()) throw new ServerSwitched();
       // Pages can shift if items are deleted mid-load. Forget the version of anything not received,
       // so the next refresh fetches it by key.
       for (const key of versions.keys()) {
@@ -204,6 +244,7 @@ export class LibraryIndex {
       const fresh = stale.length ? await this.source.items(groupId, stale) : [];
       // Before Zotero 10, versions miss local edits, so also recheck the most recently modified items.
       const recent = localVersions ? [] : await this.source.recentItems(groupId, RECENT);
+      if (this.switched()) throw new ServerSwitched();
       // A stale key that came back empty is gone too (deleted meanwhile, or now a note or attachment).
       for (const key of [...gone, ...stale]) lib.entries.delete(key);
       for (const { item, dateModified } of fresh) lib.entries.set(item.ref.key, toEntry(item, lib.name, dateModified));

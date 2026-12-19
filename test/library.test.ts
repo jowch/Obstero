@@ -379,3 +379,62 @@ test("listeners see the index ready when the first load lands", async () => {
   await index.refresh();
   assert.equal(readyInListener, true);
 });
+
+test("moving between two servers keeps each one's libraries, fetching only what changed", async () => {
+  const app = new FakeZotero();
+  app.put("", "AAAAAAAA", "Gut macrophages");
+  const web = new FakeZotero();
+  web.serverId = "web";
+  web.put("", "AAAAAAAA", "Gut macrophages");
+  const source: LibrarySource = {} as LibrarySource;
+  let current = app;
+  for (const m of ["groups", "versions", "topItems", "items", "recentItems", "server"] as const) {
+    (source as unknown as Record<string, unknown>)[m] = (...args: unknown[]) =>
+      (current[m] as (...a: unknown[]) => unknown).apply(current, args);
+  }
+  const index = new LibraryIndex(source);
+  await index.refresh();
+  current = web;
+  await index.refresh();
+  current = app;
+  app.calls = [];
+  await index.refresh();
+  assert.ok(!app.calls.some((c) => c.startsWith("topItems")), "the app's libraries come back without a full load");
+  current = web;
+  web.put("", "BBBBBBBB", "Lung macrophages");
+  web.calls = [];
+  await index.refresh();
+  assert.ok(!web.calls.some((c) => c.startsWith("topItems")), "the web's libraries come back without a full load");
+  assert.deepEqual(keys(index, "macrophages").sort(), ["/AAAAAAAA", "/BBBBBBBB"]);
+});
+
+test("a switch of server mid-refresh starts the refresh over on the new server", async () => {
+  const app = new FakeZotero();
+  app.put("", "AAAAAAAA", "Gut macrophages");
+  const web = new FakeZotero();
+  web.serverId = "web";
+  web.put("", "BBBBBBBB", "Lung macrophages");
+  let current = app;
+  const source = {
+    groups: () => current.groups(),
+    versions: async (g: string | null, since: number | null) => {
+      const answer = await current.versions(g, since);
+      // The app goes away during this request, and the client answers from the web instead.
+      if (current === app && switchNow) {
+        current = web;
+        return web.versions(g, null);
+      }
+      return answer;
+    },
+    topItems: (g: string | null, s: number, l: number) => current.topItems(g, s, l),
+    items: (g: string | null, k: string[]) => current.items(g, k),
+    recentItems: (g: string | null, l: number) => current.recentItems(g, l),
+    server: () => current.server(),
+  } satisfies LibrarySource;
+  let switchNow = false;
+  const index = new LibraryIndex(source);
+  await index.refresh();
+  switchNow = true;
+  await index.refresh();
+  assert.deepEqual(keys(index, "macrophages"), ["/BBBBBBBB"]);
+});

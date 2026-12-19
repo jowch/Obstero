@@ -51,7 +51,14 @@ export function parseKeyAccess(json: unknown): KeyAccess {
     if (id === "all") allGroups = true;
     else groups.add(id);
   }
-  return { userId, userLibrary: res.access?.user?.library === true, allGroups, groups };
+  if (res.access?.user?.library !== true) {
+    // Zite always reads the personal library, so a key for groups alone can't be used.
+    throw new ZoteroError(
+      "Your Zotero API key can't read your personal library. Edit it at zotero.org/settings/keys and turn on “Allow library access”.",
+      "api-off",
+    );
+  }
+  return { userId, userLibrary: true, allGroups, groups };
 }
 
 export function canReadGroup(access: KeyAccess, groupId: string): boolean {
