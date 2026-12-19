@@ -46,13 +46,13 @@ export class ZoteroStatus {
     this.inFlight ??= this.ping()
       .then(
         () => {
-          this.reportSuccess();
+          this.reportSuccess(false);
           return true;
         },
         (e: unknown) => {
           if (!isUnavailable(e)) {
             // Zotero answered, just not happily: it is running.
-            this.reportSuccess();
+            this.reportSuccess(false);
             return true;
           }
           this.reportFailure(e);
@@ -65,12 +65,16 @@ export class ZoteroStatus {
     return this.inFlight;
   }
 
-  /** Any request that reached Zotero proves it is up. */
-  reportSuccess(): void {
+  /**
+   * A request reached Zotero, so it is up. Only a real fetch (full) resets the backoff: if pings
+   * succeed while fetches keep failing (say, one group library refuses), going offline again
+   * continues the backoff instead of flapping every 5 s.
+   */
+  reportSuccess(full = true): void {
     if (this.destroyed) return;
     if (this.timer !== null) clearTimeout(this.timer);
     this.timer = null;
-    this.delayMs = this.minDelayMs;
+    if (full) this.delayMs = this.minDelayMs;
     this.message = null;
     this.set("online");
   }
@@ -79,7 +83,6 @@ export class ZoteroStatus {
   reportFailure(e: ZoteroError): void {
     if (this.destroyed) return;
     this.message = e.message;
-    if (this.state !== "offline") this.delayMs = this.minDelayMs;
     this.set("offline");
     this.scheduleRetry();
   }

@@ -1,5 +1,5 @@
 import { type ItemRef, itemId } from "./citations.ts";
-import { ZoteroError, type ZoteroItem } from "./csl.ts";
+import { ZoteroError, type ZoteroItem, isUnavailable } from "./csl.ts";
 
 export interface ItemSource {
   fetch(refs: ItemRef[]): Promise<Map<string, ZoteroItem>>;
@@ -12,12 +12,16 @@ export class ItemCache {
   private items = new Map<string, ZoteroItem>();
   /** Items Zotero answered for but did not return */
   private missing = new Set<string>();
-  /** Items whose fetch failed (Zotero closed, bad style), held until retryFailed() */
-  private failed = new Map<string, ItemRef>();
+  /**
+   * Items whose fetch failed, held until retryFailed() (Zotero unavailable) or clear() (an HTTP
+   * error, such as a bad style, which a retry would only repeat)
+   */
+  private failed = new Map<string, { ref: ItemRef; retryable: boolean }>();
   private pending = new Set<string>();
   private queue: ItemRef[] = [];
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
   private listeners = new Set<(ids: Set<string>) => void>();
+  private outcomeListeners = new Set<(error: unknown) => void>();
   /** Bumped by clear(), so answers to requests made before it are dropped */
   private generation = 0;
   lastError: string | null = null;
@@ -34,6 +38,12 @@ export class ItemCache {
   onUpdate(listener: (ids: Set<string>) => void): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
+  }
+
+  /** Hears each fetch's outcome after the cache has recorded it: null on success, else the error. */
+  onFetchOutcome(listener: (error: unknown) => void): () => void {
+    this.outcomeListeners.add(listener);
+    return () => this.outcomeListeners.delete(listener);
   }
 
   get(ref: ItemRef): ZoteroItem | undefined {
@@ -66,8 +76,15 @@ export class ItemCache {
     const need = refs.filter((r) => !this.items.has(itemId(r)));
     if (!need.length) return;
     const generation = this.generation;
-    const got = await this.client.fetch(need);
+    let got: Map<string, ZoteroItem>;
+    try {
+      got = await this.client.fetch(need);
+    } catch (e) {
+      this.reportOutcome(e);
+      throw e;
+    }
     if (generation === this.generation) this.store(need, got);
+    this.reportOutcome(null);
   }
 
   /** Forgets every entry, for example after the citation style changes. */
@@ -89,9 +106,12 @@ export class ItemCache {
    * failure until the answer arrives, so only notes citing them re-render, and only once.
    */
   retryFailed(): void {
-    if (!this.failed.size) return;
-    const refs = [...this.failed.values()];
-    this.failed.clear();
+    const refs: ItemRef[] = [];
+    for (const [id, { ref, retryable }] of this.failed) {
+      if (!retryable) continue;
+      this.failed.delete(id);
+      refs.push(ref);
+    }
     this.request(refs);
   }
 
@@ -103,6 +123,11 @@ export class ItemCache {
   destroy(): void {
     this.clear();
     this.listeners.clear();
+    this.outcomeListeners.clear();
+  }
+
+  private reportOutcome(error: unknown): void {
+    this.outcomeListeners.forEach((l) => l(error));
   }
 
   private notify(ids: Set<string> | null): void {
@@ -135,18 +160,22 @@ export class ItemCache {
     try {
       got = await this.client.fetch(batch);
     } catch (e) {
-      if (generation !== this.generation) return;
-      this.lastError = e instanceof ZoteroError ? e.message : String(e);
-      const ids = new Set<string>();
-      for (const ref of batch) {
-        const id = itemId(ref);
-        ids.add(id);
-        this.pending.delete(id);
-        this.failed.set(id, ref);
+      if (generation === this.generation) {
+        this.lastError = e instanceof ZoteroError ? e.message : String(e);
+        const retryable = isUnavailable(e);
+        const ids = new Set<string>();
+        for (const ref of batch) {
+          const id = itemId(ref);
+          ids.add(id);
+          this.pending.delete(id);
+          this.failed.set(id, { ref, retryable });
+        }
+        this.notify(ids);
       }
-      this.notify(ids);
+      this.reportOutcome(e);
       return;
     }
     if (generation === this.generation) this.store(batch, got);
+    this.reportOutcome(null);
   }
 }

@@ -43,11 +43,12 @@ test("backs off 5 s, 10 s, 20 s… while offline, capped", async () => {
   status.destroy();
 });
 
-test("recovery notifies once, stops pinging and resets the backoff", async () => {
+test("recovery notifies once and stops pinging; only a real fetch resets the backoff", async () => {
   const ping = fakePing();
   const status = new ZoteroStatus(ping.fn, { minDelayMs: 5000 });
   const changes: [ZoteroState, ZoteroState][] = [];
   status.onChange((s, p) => changes.push([s, p]));
+  const offline = () => status.reportFailure(new ZoteroError("Could not reach Zotero.", "unreachable"));
   await status.check();
   mock.timers.tick(5000);
   await flushMicrotasks();
@@ -62,11 +63,22 @@ test("recovery notifies once, stops pinging and resets the backoff", async () =>
   mock.timers.tick(600000);
   await flushMicrotasks();
   assert.equal(ping.calls, 3, "no background pings while online");
-  ping.up = false;
-  await status.check();
+
+  // A fetch fails again right after a ping-only recovery: the backoff carries on (20 s), so a
+  // library that pings fine but refuses fetches cannot make the indicator flap every 5 s.
+  offline();
+  mock.timers.tick(19999);
+  await flushMicrotasks();
+  assert.equal(ping.calls, 3);
+  mock.timers.tick(1);
+  await flushMicrotasks();
+  assert.equal(ping.calls, 4);
+
+  status.reportSuccess();
+  offline();
   mock.timers.tick(5000);
   await flushMicrotasks();
-  assert.equal(ping.calls, 5, "backoff starts over at 5 s");
+  assert.equal(ping.calls, 5, "after a successful fetch, the backoff starts over at 5 s");
   status.destroy();
 });
 

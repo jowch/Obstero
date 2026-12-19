@@ -79,6 +79,29 @@ test("a failed fetch is labelled failed, not missing, and held until retryFailed
   assert.equal(src.calls.length, 2, "nothing left to retry");
 });
 
+test("an HTTP error is not retried by retryFailed(); outcomes are reported after they are recorded", async () => {
+  const src = new FakeSource();
+  const cache = new ItemCache(src, 30);
+  const seen: [unknown, string][] = [];
+  cache.onFetchOutcome((e) => seen.push([e, cache.state(ref("AAAAAAAA"))]));
+  cache.request([ref("AAAAAAAA")]);
+  mock.timers.tick(30);
+  const err = new ZoteroError("Zotero returned 400: unknown style", "http");
+  src.calls[0].reject(err);
+  await flushMicrotasks();
+  assert.deepEqual(seen, [[err, "failed"]], "the listener sees the item already marked failed");
+  cache.retryFailed();
+  mock.timers.tick(30);
+  assert.equal(src.calls.length, 1, "a bad style would only fail again");
+  assert.equal(cache.state(ref("AAAAAAAA")), "failed");
+  cache.clear();
+  cache.request([ref("AAAAAAAA")]);
+  mock.timers.tick(30);
+  src.calls[1].resolve(answer(["AAAAAAAA"]));
+  await flushMicrotasks();
+  assert.deepEqual(seen[1], [null, "loaded"]);
+});
+
 test("clear() drops answers to requests made before it", async () => {
   const src = new FakeSource();
   const cache = new ItemCache(src, 30);

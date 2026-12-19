@@ -11,7 +11,7 @@ import {
 } from "obsidian";
 import type { EditorView } from "@codemirror/view";
 import { type CitationIndex, indexCitations, itemId } from "./citations.ts";
-import { ItemCache, type ItemSource } from "./cache.ts";
+import { ItemCache } from "./cache.ts";
 import { isUnavailable } from "./csl.ts";
 import { EXPORT_CLASS, exportToGoogleDocs } from "./export.ts";
 import { CitationModal } from "./modal.ts";
@@ -45,7 +45,7 @@ export default class ZotsidianPlugin extends Plugin {
     await this.loadSettings();
     this.client = new ZoteroClient(() => this.settings.style);
     this.status = new ZoteroStatus(() => this.client.ping());
-    this.cache = new ItemCache(this.reportingSource());
+    this.cache = new ItemCache(this.client);
 
     this.registerEditorExtension(livePreviewExtension(this.cache, () => this.settings.bibliographyHeading));
     this.registerMarkdownPostProcessor((el, ctx) => this.postProcess(el, ctx));
@@ -82,23 +82,6 @@ export default class ZotsidianPlugin extends Plugin {
     if (this.rerenderTimer !== null) window.clearTimeout(this.rerenderTimer);
   }
 
-  /** The Zotero client, reporting each fetch's outcome to the status tracker. */
-  private reportingSource(): ItemSource {
-    return {
-      fetch: async (refs) => {
-        try {
-          const got = await this.client.fetch(refs);
-          this.status.reportSuccess();
-          return got;
-        } catch (e) {
-          if (isUnavailable(e)) this.status.reportFailure(e);
-          else this.status.reportSuccess();
-          throw e;
-        }
-      },
-    };
-  }
-
   /** A status-bar item that appears only while Zotero is offline, and pings on focus or note open. */
   private setUpStatus(): void {
     this.statusEl = this.addStatusBarItem();
@@ -106,27 +89,25 @@ export default class ZotsidianPlugin extends Plugin {
     this.statusEl.setText("Zotero offline");
     this.updateStatusBar();
     this.registerDomEvent(this.statusEl, "click", async () => {
-      if (!(await this.checkZotero()) && this.status.message) new Notice(this.status.message, 8000);
+      if (!(await this.status.check()) && this.status.message) new Notice(this.status.message, 8000);
     });
+    this.register(
+      this.cache.onFetchOutcome((e) => {
+        if (e === null) this.status.reportSuccess();
+        else if (isUnavailable(e)) this.status.reportFailure(e);
+      }),
+    );
     this.register(
       this.status.onChange((state) => {
         this.updateStatusBar();
+        // A fetch that fails because Zotero is unavailable always sets the state offline, so
+        // coming back online is the one moment its items need retrying.
         if (state === "online") this.cache.retryFailed();
       }),
     );
-    this.registerDomEvent(window, "focus", () => void this.checkZotero());
-    this.registerEvent(this.app.workspace.on("file-open", () => void this.checkZotero()));
-    this.app.workspace.onLayoutReady(() => void this.checkZotero());
-  }
-
-  /**
-   * Pings Zotero now. If it is usable, also retries items whose fetch failed, including ones that
-   * failed with an HTTP error while Zotero stayed online.
-   */
-  private async checkZotero(): Promise<boolean> {
-    const ok = await this.status.check();
-    if (ok) this.cache.retryFailed();
-    return ok;
+    this.registerDomEvent(window, "focus", () => void this.status.check());
+    this.registerEvent(this.app.workspace.on("file-open", () => void this.status.check()));
+    this.app.workspace.onLayoutReady(() => void this.status.check());
   }
 
   private updateStatusBar(): void {
