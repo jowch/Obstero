@@ -38,10 +38,11 @@ const PAIRED = new Set(["i", "em", "b", "strong", "sub", "sup", "span"]);
 
 /**
  * Whitespace that holds a line break and touches <sub> or <sup> is layout from the source: Crossref
- * titles arrive indented, one tag per line. It is dropped only where it can't be a word break: just
- * inside the tag, before a <sub> that follows a character or a closing tag ("α₂", "CO₂", "<i>K</i><sub>d</sub>"), and after the closing tag
- * before joining punctuation ("α₂-macroglobulin"). Everywhere else it becomes one space, so the
- * worst case is a stray space ("Ca ²⁺"), never two words run together.
+ * titles arrive indented, one tag per line. It is dropped just inside the tag, after the closing tag
+ * before joining punctuation ("α₂-macroglobulin"), and before a <sub> that follows a character or a
+ * closing tag, since a subscript belongs to what precedes it ("α₂", "CO₂", "<i>K</i><sub>d</sub>").
+ * Everywhere else it becomes one space, so a superscript may get a stray space ("Ca ²⁺") but words
+ * are only joined to a subscript that directly follows them.
  */
 const LAYOUT = String.raw`[ \t\r]*\n\s*`;
 
