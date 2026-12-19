@@ -56,7 +56,7 @@ export function numericWrapper(c: StyleCitation): NumericWrapper | null {
  */
 function namedNumber(c: StyleCitation): { before: string; after: string } | null {
   const m = /^(.*[^\p{L}\p{N}])1([^\p{L}\p{N}]*)$/u.exec(c.text.trim());
-  if (!m || /\p{N}/u.test(m[1])) return null;
+  if (!m || c.note || /\p{N}/u.test(m[1]) || !/\p{L}/u.test(m[1])) return null;
   return { before: m[1], after: m[2] };
 }
 
@@ -149,9 +149,8 @@ export function bibliographyMarker(
 ): ((n: number) => string) | null {
   if (format === "style") {
     if (!styled.length) return (n) => `[${n}]`;
-    if (namedNumber(styled[0])) return (n) => `[${n}]`;
     const numeric = numericWrapper(styled[0]);
-    if (!numeric) return null;
+    if (!numeric) return namedNumber(styled[0]) ? (n) => `[${n}]` : null;
     // A superscript reads badly as a list marker; Nature-like styles list entries as "1."
     if (numeric.superscript || (!numeric.prefix && !numeric.suffix)) return (n) => `${n}.`;
     return (n) => `${numeric.prefix}${n}${numeric.suffix}`;

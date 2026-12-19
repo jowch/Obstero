@@ -80,5 +80,7 @@ test("bibliography markers follow the display, and author styles are unnumbered"
   assert.equal(bibliographyMarker("style", [])?.(2), "[2]");
   assert.equal(bibliographyMarker("style", [sup("1")])?.(2), "2.");
   assert.equal(bibliographyMarker("style", [plain("[1]")])?.(2), "[2]");
+  assert.equal(bibliographyMarker("style", [plain("(1)")])?.(2), "(2)");
+  assert.equal(bibliographyMarker("style", [{ text: "Lee, Title, 1.", superscript: false, note: true }])?.(2), "2.");
   assert.equal(bibliographyMarker("style", [plain("(Lee, 2019)")]), null);
 });
