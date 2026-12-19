@@ -567,7 +567,8 @@ class SimpleZoteroSettingTab extends PluginSettingTab {
         return;
       case "zoteroDataDir":
         if (typeof value !== "string") return;
-        settings.zoteroDataDir = value.trim();
+        // Saved as typed, so the field never loses a space mid-path; zoteroDataDir() trims on read.
+        settings.zoteroDataDir = value;
         await this.plugin.saveData(settings);
         return;
     }
@@ -583,6 +584,8 @@ class SimpleZoteroSettingTab extends PluginSettingTab {
     // from the hidden field doesn't apply its stale ID.
     const saving = this.customStyle ? null : this.plugin.setStyle(value);
     this.refreshDomState();
+    // If the hidden row was never built, rebuild the tab so the field appears.
+    if (this.customStyle && !this.styleText) this.update();
     await saving;
   }
 
@@ -595,6 +598,8 @@ class SimpleZoteroSettingTab extends PluginSettingTab {
         this.styleTimer = null;
         // The field can lose focus as it is hidden, after a list style was picked instead.
         if (!this.showCustomStyle()) return;
+        // The field is in use, so keep it on screen even once the ID matches a listed style.
+        this.customStyle = true;
         void this.plugin.setStyle(text.getValue().trim() || DEFAULT_SETTINGS.style);
       };
       text.onChange(() => {
