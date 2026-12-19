@@ -156,8 +156,9 @@ export function groupsInLines(
 }
 
 /**
- * Groups inside footnote definitions (`[^label]: …` and the indented lines that continue it).
- * A definition ends at the next definition, or at a line that is not indented after a blank line.
+ * Groups inside footnotes: definitions (`[^label]: …` and the indented lines that continue it)
+ * and inline footnotes (`^[…]`). A definition ends at the next definition, or at a line that is
+ * not indented after a blank line.
  */
 export function footnoteGroups(groups: CitationGroup[], text: string): CitationGroup[] {
   const ranges: [number, number][] = [];
@@ -176,6 +177,18 @@ export function footnoteGroups(groups: CitationGroup[], text: string): CitationG
     pos += line.length + 1;
   }
   if (open !== null) ranges.push([open, pos]);
+  for (const m of text.matchAll(/\^\[/g)) {
+    let depth = 0;
+    for (let i = m.index! + 1; i < text.length; i++) {
+      const c = text[i];
+      if (c === "\\") i++;
+      else if (c === "[") depth++;
+      else if (c === "]" && --depth === 0) {
+        ranges.push([m.index!, i + 1]);
+        break;
+      } else if (c === "\n" && text[i + 1] === "\n") break;
+    }
+  }
   return groups.filter((g) => ranges.some(([a, b]) => g.from >= a && g.from < b));
 }
 

@@ -133,3 +133,10 @@ test("a group only matches links that render side by side", () => {
   assert.deepEqual(match(text, ["A", "|B"]), ["A:0", "B:1"]);
   assert.deepEqual(match(text, ["A", "B"]), ["AB:0,1"]);
 });
+
+test("footnoteGroups keeps groups in inline footnotes", () => {
+  const text = `Claim ${link(A)}.^[See ${link(B)} ${link(C)}.] More ${link(D)}.`;
+  const { groups } = indexCitations(text);
+  const keys = footnoteGroups(groups, text).map((g) => g.links.map((l) => l.item.key[0]).join(""));
+  assert.deepEqual(keys, ["BC"]);
+});
