@@ -147,3 +147,10 @@ test("matching more links wins over matching text", () => {
   const got = matchRenderedLinks(groups, [r(A, false), r(B, true), r(B, false), r(B, false)]);
   assert.equal(got.flatMap((g) => g.positions).length, 2);
 });
+
+test("footnoteGroups finds definitions in blockquotes", () => {
+  const text = `Claim[^1] ${link(A)}\n\n> [^1]: See ${link(B)}\n> more ${link(C)}`;
+  const { groups } = indexCitations(text);
+  const keys = footnoteGroups(groups, text).map((g) => g.links.map((l) => l.item.key[0]).join(""));
+  assert.deepEqual(keys, ["B", "C"]);
+});

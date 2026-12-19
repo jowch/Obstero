@@ -157,7 +157,7 @@ export function groupsInLines(
 
 /**
  * Groups inside footnotes: definitions (`[^label]: …` and the indented lines that continue it)
- * and inline footnotes (`^[…]`). A definition ends at the next definition, or at a line that is
+ * and inline footnotes (`^[…]`), also inside blockquotes. A definition ends at the next definition, or at a line that is
  * not indented after a blank line.
  */
 export function footnoteGroups(groups: CitationGroup[], text: string): CitationGroup[] {
@@ -165,7 +165,9 @@ export function footnoteGroups(groups: CitationGroup[], text: string): CitationG
   let open: number | null = null;
   let blank = false;
   let pos = 0;
-  for (const line of text.split("\n")) {
+  for (const raw of text.split("\n")) {
+    // A definition may sit in a blockquote or callout.
+    const line = raw.replace(/^(?: {0,3}>[ \t]?)+/, "");
     const isDef = /^ {0,3}\[\^[^\]\s]+\]:/.test(line);
     const ends = isDef || (blank && line.trim() !== "" && !/^[ \t]/.test(line));
     if (open !== null && ends) {
@@ -174,7 +176,7 @@ export function footnoteGroups(groups: CitationGroup[], text: string): CitationG
     }
     if (isDef) open = pos;
     blank = line.trim() === "";
-    pos += line.length + 1;
+    pos += raw.length + 1;
   }
   if (open !== null) ranges.push([open, pos]);
   for (const m of text.matchAll(/\^\[/g)) {
