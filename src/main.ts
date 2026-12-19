@@ -36,7 +36,7 @@ import {
 } from "./render.ts";
 import { ZoteroStatus, connectCacheToStatus } from "./status.ts";
 import { ZoteroClient } from "./zotero.ts";
-import { ZOTERO_SOURCES, type ZoteroSource, isZoteroSource } from "./webapi.ts";
+import { WEB_BASE, ZOTERO_SOURCES, type ZoteroSource, isZoteroSource } from "./webapi.ts";
 import { ACCESS_URL, CALLBACK_ACTION, REQUEST_URL, authHeader, authorizeUrl, parseForm } from "./oauth.ts";
 
 interface ZiteSettings {
@@ -201,6 +201,15 @@ export default class ZitePlugin extends Plugin {
 
   /** The Zotero API key from Obsidian's secret storage, or null if none is set. */
   apiKey(): string | null {
+    const key = this.readApiKey();
+    // The secret's value can change under the same name (another account, other rights): start over
+    // as for a settings change, after this call returns.
+    if (this.lastApiKey !== undefined && key !== this.lastApiKey) window.setTimeout(() => this.reconnect(), 0);
+    this.lastApiKey = key;
+    return key;
+  }
+
+  private readApiKey(): string | null {
     const name = this.settings.apiKeySecret;
     return name ? this.app.secretStorage.getSecret(name)?.trim() || null : null;
   }
@@ -244,7 +253,18 @@ export default class ZitePlugin extends Plugin {
       // zotero.org returns the new API key as the token secret.
       const key = form.oauth_token_secret;
       if (res.status !== 200 || !key) throw new Error(`zotero.org answered ${res.status}: ${res.text.slice(0, 200)}`);
+      const previous = this.app.secretStorage.getSecret(SIGN_IN_SECRET)?.trim();
       this.app.secretStorage.setSecret(SIGN_IN_SECRET, key);
+      // A key from an earlier sign-in would otherwise stay valid on zotero.org, unseen. Keys the user
+      // pasted live under other names and are left alone.
+      if (previous && previous !== key) {
+        requestUrl({
+          url: `${WEB_BASE}/keys/current`,
+          method: "DELETE",
+          headers: { "Zotero-API-Key": previous, "Zotero-API-Version": "3" },
+          throw: false,
+        }).catch(() => {});
+      }
       this.settings.apiKeySecret = SIGN_IN_SECRET;
       await this.saveData(this.settings);
       this.reconnect();
@@ -255,8 +275,12 @@ export default class ZitePlugin extends Plugin {
     }
   }
 
+  /** The key apiKey() last returned; undefined before the first call */
+  private lastApiKey: string | null | undefined = undefined;
+
   /** After the source or the API key changes: forget what came from the old one and load again. */
   reconnect(): void {
+    this.lastApiKey = this.readApiKey();
     this.client.reset();
     this.cache.clear();
     this.annotations.clear();
@@ -732,7 +756,9 @@ class ZiteSettingTab extends PluginSettingTab {
             render: (setting) => {
               setting.addButton((b) =>
                 b
-                  .setButtonText("Sign in")
+                  .setButtonText(
+                    this.plugin.settings.apiKeySecret === SIGN_IN_SECRET && this.app.secretStorage.getSecret(SIGN_IN_SECRET) ? "Sign in again" : "Sign in",
+                  )
                   .setCta()
                   .onClick(() => void this.plugin.signIn()),
               );
