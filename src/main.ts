@@ -1,6 +1,6 @@
 import { App, type MarkdownPostProcessorContext, MarkdownView, Notice, Plugin, PluginSettingTab, Setting, TFile } from "obsidian";
 import type { EditorView } from "@codemirror/view";
-import { type CitationIndex, indexCitations, itemId } from "./citations.ts";
+import { type CitationIndex, groupsInLines, indexCitations, itemId, lineStarts } from "./citations.ts";
 import { ItemCache } from "./cache.ts";
 import { EXPORT_CLASS, exportToGoogleDocs } from "./export.ts";
 import { CitationModal } from "./modal.ts";
@@ -25,7 +25,7 @@ export default class ZotsidianPlugin extends Plugin {
   private readingOrder = new Map<string, string>();
   private rerenderTimer: number | null = null;
   /** Reading view calls the post-processor once per section with the same note text */
-  private lastIndex: { text: string; index: CitationIndex } | null = null;
+  private lastIndex: { text: string; index: CitationIndex; lines: number[] } | null = null;
 
   async onload(): Promise<void> {
     await this.loadSettings();
@@ -65,9 +65,11 @@ export default class ZotsidianPlugin extends Plugin {
     if (this.rerenderTimer !== null) window.clearTimeout(this.rerenderTimer);
   }
 
-  private indexFor(text: string): CitationIndex {
-    if (this.lastIndex?.text !== text) this.lastIndex = { text, index: indexCitations(text) };
-    return this.lastIndex.index;
+  private indexFor(text: string): { index: CitationIndex; lines: number[] } {
+    if (this.lastIndex?.text !== text) {
+      this.lastIndex = { text, index: indexCitations(text), lines: lineStarts(text) };
+    }
+    return this.lastIndex;
   }
 
   private postProcess(el: HTMLElement, ctx: MarkdownPostProcessorContext): void {
@@ -81,12 +83,15 @@ export default class ZotsidianPlugin extends Plugin {
     const info = ctx.getSectionInfo(el);
     const hasCitations = el.querySelector('a[href^="zotero://select/"]') !== null;
     if (!info) return;
-    const index = this.indexFor(info.text);
+    const { index, lines } = this.indexFor(info.text);
     const order = index.items.map(itemId).join(",");
     const previous = this.readingOrder.get(sourcePath);
     this.readingOrder.set(sourcePath, order);
     if (previous !== undefined && previous !== order) this.scheduleReadingRerender();
-    if (hasCitations) processReadingSection(el, index, this.cache);
+    if (hasCitations) {
+      const groups = groupsInLines(index.groups, lines, info.lineStart, info.lineEnd);
+      processReadingSection(el, groups, index, this.cache);
+    }
 
     if (index.items.length && isLastSection(info)) {
       this.cache.request(index.items);

@@ -9,6 +9,7 @@ import {
   indexCitations,
   itemId,
   itemUri,
+  matchRenderedLinks,
   parseItemUri,
 } from "./citations.ts";
 import { ItemCache, type ItemState } from "./cache.ts";
@@ -97,40 +98,38 @@ export function renderBibliography(index: CitationIndex, cache: ItemCache, headi
 
 // ---------- Reading view ----------
 
-function citationAnchor(node: Node | null): node is HTMLAnchorElement {
-  return node instanceof HTMLAnchorElement && parseItemUri(node.getAttr("href") ?? "") !== null;
-}
-
 function blankText(node: Node | null): boolean {
   return node?.nodeType === Node.TEXT_NODE && /^[ \t]*$/.test(node.textContent ?? "");
 }
 
-/** Replaces zotero:// links in a rendered section with numbers, using the numbering of the whole note. */
-export function processReadingSection(el: HTMLElement, index: CitationIndex, cache: ItemCache): void {
-  const anchors = Array.from(el.querySelectorAll("a")).filter(citationAnchor);
-  const done = new Set<HTMLAnchorElement>();
-  for (const first of anchors) {
-    if (done.has(first)) continue;
-    const members: HTMLAnchorElement[] = [first];
-    const between: Node[] = [];
-    let node = first.nextSibling;
-    const gap: Node[] = [];
-    while (node && (blankText(node) || citationAnchor(node))) {
-      if (citationAnchor(node)) {
-        members.push(node);
-        between.push(...gap);
-        gap.length = 0;
-      } else gap.push(node);
-      node = node.nextSibling;
+/**
+ * Replaces zotero:// links in a rendered section with numbers, using the numbering of the whole
+ * note. groups are the note's parsed groups for this section; which links form one citation is
+ * decided there, and the rendered links are only matched to them in order.
+ */
+export function processReadingSection(
+  el: HTMLElement,
+  groups: CitationGroup[],
+  index: CitationIndex,
+  cache: ItemCache,
+): void {
+  const anchors = Array.from(el.querySelectorAll("a"));
+  const refs = anchors.map((a) => parseItemUri(a.getAttr("href") ?? ""));
+  for (const { group, positions } of matchRenderedLinks(groups, refs)) {
+    const members = positions.map((p) => anchors[p]);
+    cache.request(group.links.map((l) => l.item));
+    // The spaces between the links of a group go with them.
+    for (let i = 1; i < members.length; i++) {
+      for (let n: Node | null = members[i].previousSibling; n && n !== members[i - 1] && blankText(n); ) {
+        const prev = n.previousSibling;
+        n.parentNode?.removeChild(n);
+        n = prev;
+      }
     }
-    members.forEach((a) => done.add(a));
-    const refs = members.map((a) => parseItemUri(a.getAttr("href") ?? "")!);
-    // Links the note-level index does not know (such as reference-style links) stay as links.
-    if (refs.some((r) => !index.numbers.has(itemId(r)))) continue;
-    cache.request(refs);
-    first.replaceWith(renderCitation({ refs, texts: members.map((a) => a.textContent ?? "") }, index, cache));
+    members[0].replaceWith(
+      renderCitation({ refs: group.links.map((l) => l.item), texts: group.links.map((l) => l.text) }, index, cache),
+    );
     for (const a of members.slice(1)) a.remove();
-    for (const n of between) n.parentNode?.removeChild(n);
   }
 }
 
