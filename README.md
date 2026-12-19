@@ -24,7 +24,7 @@ Two at once [Lee, PNAS, 2016](zotero://select/library/items/L4XYR7PD) [Lande, Na
 
 ## Commands
 
-- **Insert citation**: search all your Zotero libraries by title, author or year and insert a citation link at the cursor.
+- **Insert citation**: search all your Zotero libraries as you type, by any mix of words from the title, authors, journal and year (such as `lee macrophage 2019`), and insert a citation link at the cursor. Zotsidian loads your libraries once in the background and picks up changes each time the picker opens.
 - **Export to Google Docs**: writes `<note> (Google Docs).html` next to the note. Upload it to Google Drive, open it with Google Docs, then choose Zotero → Refresh. Zotero turns each citation into a live Zotero citation and adds the bibliography.
 - **Reload citations from Zotero**: drops the cached entries, for example after editing an item in Zotero.
 
@@ -34,7 +34,7 @@ In reading view and live preview, each citation shows as a number such as `[1]` 
 
 Citations inside embedded notes (`![[Other note]]`) and hover previews keep their readable link text instead of numbers, because their numbering would clash with the host note's. Links in frontmatter, code, `%% %%` comments and HTML comments are ignored.
 
-If Zotero is closed or its local API is off, "Zotero offline" appears in the status bar; it is hidden otherwise. While offline, the plugin checks Zotero in the background (after 5 s, then 10 s, 20 s and so on, up to every 5 minutes) and whenever Obsidian gets focus or you open a note. Click the indicator to check now. When Zotero comes back, only the citations that failed are fetched again. A request Zotero does not answer within 15 s (30 s for formatted entries) counts as a failure and is retried on the same kind of schedule. This can happen just after Zotero starts, so citations may take a minute or so to come back after a restart.
+If Zotero is closed or its local API is off, "Zotero offline" appears in the status bar; it is hidden otherwise. While offline, the plugin checks Zotero in the background (after 5 s, then 10 s, 20 s and so on, up to every 5 minutes) and whenever Obsidian gets focus or you open a note. Click the indicator to check now. When Zotero comes back, only the citations that failed are fetched again. A request Zotero does not answer within 15 s (30 s for formatted entries and large library pages) counts as a failure and is retried on the same kind of schedule. This can happen just after Zotero starts, so citations may take a minute or so to come back after a restart.
 
 The citation style (default `nature`) and the bibliography heading are in the plugin settings. Any style ID from [zotero.org/styles](https://www.zotero.org/styles) works; Zotero downloads it on first use.
 
