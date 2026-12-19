@@ -46,12 +46,7 @@ export class ZoteroClient {
         "unsupported",
       );
     }
-    if (res.status !== 200) {
-      // 5xx and 429 are usually passing (Zotero starting up or busy), so treat them like Zotero being
-      // away: the status backoff retries them. Other errors, like a bad style, would only repeat.
-      const busy = res.status >= 500 || res.status === 429;
-      throw new ZoteroError(`Zotero returned ${res.status}: ${res.text.slice(0, 200)}`, busy ? "busy" : "http");
-    }
+    if (res.status !== 200) throw new ZoteroError(`Zotero returned ${res.status}: ${res.text.slice(0, 200)}`);
     this.zoteroVersion = res.headers["x-zotero-version"] ?? res.headers["X-Zotero-Version"] ?? this.zoteroVersion;
     return res.json as ApiItem[];
   }

@@ -156,40 +156,49 @@ export class ItemCache {
     this.flushTimer = null;
     const batch = this.queue;
     this.queue = [];
-    // One fetch per library, so a library that refuses does not fail items from the others.
+    // One fetch per library, so a library Zotero refuses does not fail items from the others.
     const byLibrary = new Map<string | null, ItemRef[]>();
     for (const ref of batch) {
       const refs = byLibrary.get(ref.groupId) ?? [];
       refs.push(ref);
       byLibrary.set(ref.groupId, refs);
     }
-    await Promise.all([...byLibrary.values()].map((refs) => this.fetchBatch(refs)));
+    let outcome: unknown = null;
+    for (const refs of byLibrary.values()) {
+      const error = await this.fetchBatch(refs);
+      // One report per flush; Zotero being unavailable outweighs a refused request.
+      if (error !== null && (outcome === null || isUnavailable(error))) outcome = error;
+    }
+    this.reportOutcome(outcome);
   }
 
-  private async fetchBatch(batch: ItemRef[]): Promise<void> {
+  /** Fetches and records one library's items; returns the error, or null. */
+  private async fetchBatch(batch: ItemRef[]): Promise<unknown> {
     const generation = this.generation;
     let got: Map<string, ZoteroItem>;
     try {
       got = await this.client.fetch(batch);
     } catch (e) {
-      if (generation === this.generation) {
-        this.lastError = e instanceof ZoteroError ? e.message : String(e);
-        // Retry only failures from Zotero being away; a refused request (such as an unknown style)
-        // or a bad answer would fail the same way again, so those wait for Reload or a style change.
-        const retryable = isUnavailable(e);
-        const ids = new Set<string>();
-        for (const ref of batch) {
-          const id = itemId(ref);
-          ids.add(id);
-          this.pending.delete(id);
-          this.failed.set(id, { ref, retryable });
-        }
-        this.notify(ids);
-      }
-      this.reportOutcome(e);
-      return;
+      if (generation === this.generation) this.markFailed(batch, e);
+      return e;
     }
     if (generation === this.generation) this.store(batch, got);
-    this.reportOutcome(null);
+    return null;
+  }
+
+  private markFailed(batch: ItemRef[], e: unknown): void {
+    this.lastError = e instanceof ZoteroError ? e.message : String(e);
+    // Retry only failures from Zotero being away, which the status ping also sees. A refused
+    // request (such as an unknown style) or a bad answer would fail the same way again, so those
+    // wait for Reload or a style change.
+    const retryable = isUnavailable(e);
+    const ids = new Set<string>();
+    for (const ref of batch) {
+      const id = itemId(ref);
+      ids.add(id);
+      this.pending.delete(id);
+      this.failed.set(id, { ref, retryable });
+    }
+    this.notify(ids);
   }
 }

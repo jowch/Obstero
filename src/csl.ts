@@ -33,10 +33,10 @@ export interface ZoteroItem {
 
 /**
  * What went wrong: Zotero not running ("unreachable"), its local API turned off ("api-off"), a
- * Zotero too old for the API ("unsupported"), a passing server error such as 503 ("busy"), or a
- * request Zotero refused, such as an unknown style ("http").
+ * Zotero too old for the API ("unsupported"), or a request Zotero refused, such as an unknown style
+ * ("http"). Only the first three say anything about Zotero as a whole.
  */
-export type ZoteroErrorKind = "unreachable" | "api-off" | "unsupported" | "busy" | "http";
+export type ZoteroErrorKind = "unreachable" | "api-off" | "unsupported" | "http";
 
 export class ZoteroError extends Error {
   kind: ZoteroErrorKind;

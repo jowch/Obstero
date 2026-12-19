@@ -129,28 +129,22 @@ test("clear() also discards a stale failure", async () => {
   assert.equal(cache.lastError, null);
 });
 
-test("a passing server error (busy) is retried like an outage", async () => {
-  const src = new FakeSource();
-  const cache = new ItemCache(src, 30);
-  cache.request([ref("AAAAAAAA")]);
-  mock.timers.tick(30);
-  src.calls[0].reject(new ZoteroError("Zotero returned 503", "busy"));
-  await flushMicrotasks();
-  cache.retryFailed();
-  mock.timers.tick(30);
-  assert.equal(src.calls.length, 2);
-});
-
 test("each library is fetched separately, so one failing library does not fail the others", async () => {
   const src = new FakeSource();
   const cache = new ItemCache(src, 30);
   const group: ItemRef = { groupId: "42", key: "GGGGGGGG" };
   cache.request([ref("AAAAAAAA"), group]);
+  const outcomes: unknown[] = [];
+  cache.onFetchOutcome((e) => outcomes.push(e));
   mock.timers.tick(30);
-  assert.equal(src.calls.length, 2);
+  assert.equal(src.calls.length, 1);
   src.calls[0].resolve(answer(["AAAAAAAA"]));
-  src.calls[1].reject(new ZoteroError("Zotero returned 404", "http"));
+  await flushMicrotasks();
+  assert.equal(src.calls.length, 2);
+  const err = new ZoteroError("Zotero returned 404", "http");
+  src.calls[1].reject(err);
   await flushMicrotasks();
   assert.equal(cache.state(ref("AAAAAAAA")), "loaded");
   assert.equal(cache.state(group), "failed");
+  assert.deepEqual(outcomes, [err], "one outcome for the whole flush");
 });

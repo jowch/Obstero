@@ -63,7 +63,8 @@ export function renderCitation(
 export function renderBibliography(index: CitationIndex, cache: ItemCache, heading: string): HTMLElement {
   const root = createDiv({ cls: "zotsidian-bibliography" });
   root.createDiv({ cls: "zotsidian-bibliography-heading", text: heading });
-  if (cache.lastError) root.createDiv({ cls: "zotsidian-bibliography-error", text: cache.lastError });
+  // The error is the latest from any note, so show it only where this note has a failed entry.
+  if (cache.lastError && index.items.some((r) => cache.state(r) === "failed")) root.createDiv({ cls: "zotsidian-bibliography-error", text: cache.lastError });
   const fallback = fallbackTexts(index);
   const list = root.createEl("ol", { cls: "zotsidian-bibliography-list" });
   index.items.forEach((ref, i) => {
