@@ -33,7 +33,7 @@ test("author-date citations join into one", () => {
     superscript: false,
   });
   assert.deepEqual(displayCitation("style", [1, 2], [plain("(Lee, 2019)"), plain("(Kim, 2020)")]), {
-    text: "(Lee, 2019; Kim, 2020)",
+    text: "(Kim, 2020; Lee, 2019)",
     superscript: false,
   });
 });
@@ -49,7 +49,7 @@ test("an author style shows an unformatted item by its link text, not a number",
   // The bibliography is unnumbered once any item shows the style is author-date, so no [2] here.
   assert.deepEqual(
     displayCitation("style", [1, 2], [plain("(Lee, 2019)"), undefined], ["Lee, Nat Immunol, 2019", "Kim, Cell, 2020"]),
-    { text: "(Lee, 2019; Kim, Cell, 2020)", superscript: false },
+    { text: "(Kim, Cell, 2020; Lee, 2019)", superscript: false },
   );
   assert.deepEqual(
     displayCitation("style", [3], [undefined], ["Kim, Cell, 2020"], plain("(Lee, 2019)")),
@@ -61,7 +61,7 @@ test("an author style shows an unformatted item by its link text, not a number",
 
 test("note styles show superscript numbers, like footnote markers", () => {
   const note = { text: "Lee, “Title,” Cell 3 (2019): 12.", superscript: false, note: true };
-  assert.deepEqual(displayCitation("style", [2, 3], [note, note]), { text: "2, 3", superscript: true });
+  assert.deepEqual(displayCitation("style", [2, 3], [note, note]), { text: "2,3", superscript: true });
   assert.equal(bibliographyMarker("style", [note])?.(2), "2.");
 });
 

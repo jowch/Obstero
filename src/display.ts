@@ -101,7 +101,10 @@ export function displayCitation(
     const sample = noteStyle ?? styled.find((c) => c !== undefined);
     if (sample) {
       const numeric = numericWrapper(sample);
-      if (numeric) return { text: numeric.prefix + numbers + numeric.suffix, superscript: numeric.superscript };
+      if (numeric) {
+        const nums = numeric.superscript ? numbers.replace(/, /g, ",") : numbers;
+        return { text: numeric.prefix + nums + numeric.suffix, superscript: numeric.superscript };
+      }
       if (namedNumber(sample)) {
         // Each item keeps its own words with its own number: "Lee [1]; Kim [2]".
         return {
@@ -125,6 +128,8 @@ export function displayCitation(
         const text = styled[i]?.text ?? texts[i] ?? String(n);
         parts.push(styled[i] || !wrap ? text : `${wrap[0]}${text}${wrap[1]}`);
       });
+      // Author-date styles (APA, Chicago, Harvard) order a citation's works alphabetically.
+      parts.sort((a, b) => a.localeCompare(b));
       return { text: joinStyleCitations(parts), superscript: false };
     }
     format = "brackets";
