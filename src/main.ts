@@ -14,9 +14,8 @@ import { type CitationIndex, citationLinkAt, indexCitations, itemId } from "./ci
 import { ItemCache } from "./cache.ts";
 import { copyItemKey } from "./copy.ts";
 import { CITATION_FORMATS, type CitationFormat, isCitationFormat } from "./display.ts";
-import { copyTypes, writeHtml } from "./clipboard.ts";
-import { SLICE_MIME } from "./docsclip.ts";
-import { EXPORT_CLASS, type ExportOptions, buildDocsClip, buildTransferDocument, exportToGoogleDocs } from "./export.ts";
+import { writeHtml } from "./clipboard.ts";
+import { EXPORT_CLASS, type ExportOptions, buildTransferDocument, exportToGoogleDocs } from "./export.ts";
 import { LibraryIndex } from "./library.ts";
 import { CitationModal } from "./modal.ts";
 import { livePreviewExtension, processReadingSection, refreshCitations, renderBibliography } from "./render.ts";
@@ -90,16 +89,6 @@ export default class ZotsidianPlugin extends Plugin {
         const file = this.app.workspace.getActiveFile();
         if (!file || file.extension !== "md") return false;
         if (!checking) void this.copyGoogleDocs(file);
-        return true;
-      },
-    });
-    this.addCommand({
-      id: "copy-google-docs-live",
-      name: "Copy for Google Docs (paste anywhere, experimental)",
-      checkCallback: (checking) => {
-        const file = this.app.workspace.getActiveFile();
-        if (!file || file.extension !== "md") return false;
-        if (!checking) void this.copyDocsClip(file);
         return true;
       },
     });
@@ -264,20 +253,6 @@ export default class ZotsidianPlugin extends Plugin {
       new Notice(msg, 15000);
     } catch (e) {
       notice.hide();
-      new Notice(`Copy failed: ${e instanceof Error ? e.message : String(e)}`, 10000);
-    }
-  }
-
-  private async copyDocsClip(file: TFile): Promise<void> {
-    try {
-      const result = await buildDocsClip(this.app, file, this.cache);
-      copyTypes({ "text/plain": result.text, "text/html": result.html, [SLICE_MIME]: result.slice });
-      let msg =
-        `Copied. Paste it anywhere in a Google Doc. The Zotero Connector links the citations; ` +
-        `then choose Zotero → Refresh to format and number them.`;
-      if (result.missing.length) msg += `\n\nNot found in Zotero, left out: ${result.missing.join("; ")}`;
-      new Notice(msg, 15000);
-    } catch (e) {
       new Notice(`Copy failed: ${e instanceof Error ? e.message : String(e)}`, 10000);
     }
   }
