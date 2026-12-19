@@ -119,6 +119,8 @@ export class ZoteroClient {
   private warmedAt = 0;
   private warmBackoff = 0;
   private warmNotBefore = 0;
+  /** The library of the last formatted request, which the warm-up formats from */
+  private formattedLibrary = "/users/0";
 
   constructor(private options: ClientOptions) {}
 
@@ -195,6 +197,7 @@ export class ZoteroClient {
     if (target === "web") return this.sendWeb(path, params, headers, slow);
     // Only formatted entries go to the web in the app's stead: the picker's pages must match the app's versions.
     const formatted = params.include?.includes("bib") ?? false;
+    if (formatted) this.formattedLibrary = libraryOf(path);
     if (formatted && !this.localWarm && this.canUseWeb()) {
       try {
         return await this.sendWeb(path, params, withoutVersion(headers), slow);
@@ -264,6 +267,7 @@ export class ZoteroClient {
     this.warming = true;
     // The same formatting a real fetch asks for: Zotero can answer bib alone at once and still hang
     // on its first citation.
+    // In a library Zite formats items from: an empty personal library would answer at once, cold or not.
     const params = { limit: "1", include: "data,csljson,bib,citation", style: this.getStyle() };
     const warmed = () => {
       if (this.localWarm || this.target() !== "local") return;
@@ -273,7 +277,7 @@ export class ZoteroClient {
       // app now: tell listeners so they fetch again.
       this.warmListeners.forEach((l) => l());
     };
-    void this.sendLocal("/users/0/items/top", params, {}, true)
+    void this.sendLocal(`${this.formattedLibrary}/items/top`, params, {}, true)
       .finally(() => (this.warming = false))
       .then(warmed, (e: unknown) => {
         // Still cold if it timed out: the next ping tries again, and the web serves meanwhile. An error
@@ -341,10 +345,16 @@ export class ZoteroClient {
       throw new ZoteroError("Add a Zotero API key in Zite's settings to read your library from the web.", "api-off");
     }
     const access = await this.access(key);
-    await this.waitForWeb();
-    const res = await this.sendWebRaw(webPath(path, access.userId), params, headers, key, slow);
-    this.webResponses.add(res);
-    this.noteWait(res);
+    const send = async () => {
+      await this.waitForWeb();
+      const res = await this.sendWebRaw(webPath(path, access.userId), params, headers, key, slow);
+      this.webResponses.add(res);
+      this.noteWait(res);
+      return res;
+    };
+    let res = await send();
+    // Rate limited (several highlight pages at once, say): wait as asked, if briefly, and try once more.
+    if ((res.status === 429 || res.status === 503) && this.webPausedUntil > Date.now()) res = await send();
     if (res.status !== 200 && res.status !== 304) {
       // The key's access may have changed on zotero.org: look it up again next time.
       if (res.status === 403 && !path.startsWith("/groups/")) this.keyAccess = null;
@@ -848,4 +858,9 @@ function cleanCitation(html: string): StyleCitation | undefined {
 export function plainText(html: string): string {
   const doc = new DOMParser().parseFromString(html, "text/html");
   return (doc.body.textContent ?? "").replace(/\s+/g, " ").trim();
+}
+
+/** The library part of an API path ("/users/0", "/groups/123"), or the personal library. */
+function libraryOf(path: string): string {
+  return /^\/(?:users|groups)\/\d+/.exec(path)?.[0] ?? "/users/0";
 }
