@@ -37,14 +37,23 @@ test("drops layout whitespace next to sub and superscripts, and collapses the re
     "An α2-macroglobulin-like protein is the cue to gregarious settlement of the barnacle Balanus amphitrite",
   );
   assert.equal(plainRichText("  a \t b  "), "a b");
+  // Layout next to a tag never glues words together.
+  const lay = (s: string) => s.replace(/\|/g, "\n                  ");
+  assert.equal(plainRichText(lay("Elevated CO|<sub>2</sub>|alters growth")), "Elevated CO2 alters growth");
+  assert.equal(plainRichText(lay("Using|<sup>13</sup>|C NMR")), "Using 13C NMR");
+  assert.equal(plainRichText(lay("Ca|<sup>2+</sup>|signals")), "Ca2+ signals");
+  assert.equal(plainRichText(lay("Ca|<sup>2+</sup>|-dependent")), "Ca2+-dependent");
+  assert.equal(plainRichText(lay("the|<i>E. coli</i>|genome")), "the E. coli genome");
   // Spaces on one line are the author's, and stay.
   assert.equal(plainRichText("Ca <sup>2+</sup> signals"), "Ca 2+ signals");
 });
 
-test("other tags are dropped and their text kept; nothing runs as markup", () => {
-  assert.deepEqual(parseRichText('<script>alert(1)</script><img src=x onerror="y"> <a href="z">link</a>'), [
-    { text: "alert(1) link", marks: [] },
+test("anything but Zotero's tags stays literal text; nothing runs as markup", () => {
+  assert.deepEqual(parseRichText('<script>alert(1)</script> <a href="z">link</a>'), [
+    { text: '<script>alert(1)</script> <a href="z">link</a>', marks: [] },
   ]);
+  assert.equal(plainRichText("Role of <T> cells"), "Role of <T> cells");
+  assert.equal(plainRichText("Typing Optional<T> and List<String> in <i>Java</i>"), "Typing Optional<T> and List<String> in Java");
   assert.deepEqual(parseRichText("<sup>unclosed"), [{ text: "unclosed", marks: ["sup"] }]);
   assert.deepEqual(parseRichText("stray</i> close"), [{ text: "stray close", marks: [] }]);
 });
@@ -96,7 +105,8 @@ test("an empty or tag-only title reads Untitled", () => {
   assert.deepEqual(entryFor({ title: "<i></i>" }).titleSegments, [{ text: "Untitled", marks: [] }]);
 });
 
-test("inserted link text never holds tags", () => {
+test("inserted link text never holds tags, but keeps literal angle brackets", () => {
+  assert.equal(linkText({ id: "x", title: "Role of <T> cells" }), "Role of <T> cells");
   assert.equal(linkText({ id: "x", title: "<i>Balanus</i> settlement" }), "Balanus settlement");
   assert.equal(
     linkText({ id: "x", author: [{ family: "Lee" }], "container-title": "<i>Nature</i>", issued: { "date-parts": [[2019]] } }),

@@ -1,7 +1,7 @@
 /**
  * Zotero's rich-text markup in titles: <i>, <b>, <sub>, <sup>, <span style="font-variant:small-caps;">
  * and <span class="nocase">. Pure: parses to plain segments, so callers build DOM nodes from them
- * and never pass a title to innerHTML. Any other tag is dropped and its text kept.
+ * and never pass a title to innerHTML. Anything else in angle brackets is kept as literal text.
  */
 
 export type Mark = "i" | "b" | "sub" | "sup" | "sc";
@@ -37,14 +37,29 @@ function markOf(name: string, attrs: string): Mark | null {
 const PAIRED = new Set(["i", "em", "b", "strong", "sub", "sup", "span"]);
 
 /**
- * Whitespace that holds a line break and touches a tag is layout from the source (Crossref titles
- * arrive indented, one tag per line). Next to <sub> or <sup> it is dropped, so "α\n  <sub>2</sub>\n  -m"
- * reads α₂-m; anywhere else every whitespace run becomes one space.
+ * Whitespace that holds a line break and touches <sub> or <sup> is layout from the source: Crossref
+ * titles arrive indented, one tag per line. Decide per side whether it was a word break:
+ * - inside the tag, and before <sub>, it never is: "α\n  <sub>2</sub>" reads α₂;
+ * - before <sup>, it isn't after a chemical symbol, a capital, a digit or a bracket (Ca²⁺, (x)²),
+ *   and is after an ordinary word ("Using ¹³C");
+ * - after the closing tag, it isn't before punctuation ("α₂-m") or after an isotope number before
+ *   a capital ("¹³C"), and is before any other letter or digit ("CO₂ alters").
+ * Every other whitespace run becomes one space later.
  */
+const LAYOUT = String.raw`[ \t\r]*\n\s*`;
+const SUP_ATTACHES = /(?:^|[^\p{L}])\p{Lu}\p{Ll}?$|[\p{Lu}\d)\]]$/u;
+
 function tidy(raw: string): string {
   return raw
-    .replace(/\s*\n\s*(?=<\/?su[bp]\b)/gi, "")
-    .replace(/(<\/?su[bp]\b[^<>]*>)\s*\n\s*/gi, "$1");
+    .replace(new RegExp(`(<su[bp]\\b[^<>]*>)${LAYOUT}`, "gi"), "$1")
+    .replace(new RegExp(`${LAYOUT}(</su[bp]>)`, "gi"), "$1")
+    .replace(new RegExp(`([^\\s<>]*)${LAYOUT}(?=<su([bp])\\b)`, "giu"), (_, word: string, kind: string) =>
+      kind.toLowerCase() === "b" || !word || SUP_ATTACHES.test(word) ? word : `${word} `,
+    )
+    .replace(new RegExp(`(<sup\\b[^<>]*>\\d+</sup>)${LAYOUT}(?=\\p{Lu})`, "giu"), "$1")
+    .replace(new RegExp(`(</su[bp]>)${LAYOUT}(?=(.))`, "giu"), (_, tag: string, next: string) =>
+      /[\p{L}\p{N}]/u.test(next) ? `${tag} ` : tag,
+    );
 }
 
 export function parseRichText(raw: string): Segment[] {
@@ -64,12 +79,12 @@ export function parseRichText(raw: string): Segment[] {
   for (const m of src.matchAll(TAG_RE)) {
     const [, close, rawName, attrs] = m;
     const name = rawName.toLowerCase();
-    // <i>, <b>, <sub> and <sup> never carry attributes, so "a<b and c>d" stays text.
-    if (PAIRED.has(name) && name !== "span" && attrs.trim()) continue;
+    // Only Zotero's own tags are markup; "Optional<T>" or "Role of <T> cells" stay text. <i>, <b>,
+    // <sub> and <sup> never carry attributes, so "a<b and c>d" stays text too.
+    if (!PAIRED.has(name) || (name !== "span" && attrs.trim())) continue;
     push(src.slice(at, m.index));
     at = m.index! + m[0].length;
     const normal = name === "em" ? "i" : name === "strong" ? "b" : name;
-    if (!PAIRED.has(name)) continue;
     if (close) {
       // Close the innermost matching tag, and anything left open inside it.
       for (let k = stack.length - 1; k >= 0; k--) {
