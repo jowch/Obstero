@@ -1,6 +1,7 @@
 import { App, Editor, Notice, SuggestModal } from "obsidian";
 import { escapeLinkText, itemUri } from "./citations.ts";
-import { ZoteroClient, ZoteroError, ZoteroItem, linkText, year } from "./zotero.ts";
+import { ZoteroError, type ZoteroItem, linkText, year } from "./csl.ts";
+import { ZoteroClient } from "./zotero.ts";
 
 interface Result {
   item: ZoteroItem;
@@ -9,6 +10,8 @@ interface Result {
 
 export class CitationModal extends SuggestModal<Result> {
   private timer: number | null = null;
+  /** Settles the previous search as superseded when a newer one starts */
+  private supersede: (() => void) | null = null;
   private groups: Promise<{ id: string; name: string }[]> | null = null;
   private lastError: string | null = null;
 
@@ -20,17 +23,19 @@ export class CitationModal extends SuggestModal<Result> {
     super(app);
     this.setPlaceholder("Search Zotero by title, author or year");
     this.emptyStateText = "Type to search your Zotero libraries";
-    this.limit = 50;
+    this.limit = 200;
   }
 
   async getSuggestions(query: string): Promise<Result[]> {
     if (query.trim().length < 2) return [];
     // Wait for typing to pause so each keystroke does not hit Zotero.
-    await new Promise<void>((resolve) => {
-      if (this.timer !== null) window.clearTimeout(this.timer);
-      this.timer = window.setTimeout(resolve, 200);
+    if (this.timer !== null) window.clearTimeout(this.timer);
+    this.supersede?.();
+    const current = await new Promise<boolean>((resolve) => {
+      this.supersede = () => resolve(false);
+      this.timer = window.setTimeout(() => resolve(true), 200);
     });
-    if (this.inputEl.value !== query) return [];
+    if (!current || this.inputEl.value !== query) return [];
     try {
       this.groups ??= this.client.groups().catch(() => []);
       const groups = await this.groups;

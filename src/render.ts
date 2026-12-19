@@ -1,8 +1,17 @@
 import { Prec, RangeSetBuilder, StateEffect, StateField, EditorState, Transaction } from "@codemirror/state";
-import { Decoration, DecorationSet, EditorView, WidgetType } from "@codemirror/view";
+import { Decoration, type DecorationSet, EditorView, WidgetType } from "@codemirror/view";
 import { editorLivePreviewField, sanitizeHTMLToDom, setTooltip } from "obsidian";
-import { CitationGroup, CitationIndex, ItemRef, formatNumbers, indexCitations, itemId, itemUri } from "./citations.ts";
-import { ItemCache } from "./cache.ts";
+import {
+  type CitationGroup,
+  type CitationIndex,
+  type ItemRef,
+  formatNumbers,
+  indexCitations,
+  itemId,
+  itemUri,
+  parseItemUri,
+} from "./citations.ts";
+import { ItemCache, type ItemState } from "./cache.ts";
 import { plainText } from "./zotero.ts";
 
 /** Text of the first link that cites each item, shown when Zotero cannot supply an entry. */
@@ -19,11 +28,17 @@ function openExternal(url: string): void {
   window.open(url);
 }
 
+const STATUS: Record<ItemState, string> = {
+  loaded: "",
+  loading: " (loading…)",
+  missing: " (not found in Zotero)",
+  failed: " (Zotero unavailable)",
+};
+
 function tooltipText(ref: ItemRef, n: number, cache: ItemCache, fallback: string): string {
   const item = cache.get(ref);
   if (item?.bibHtml) return `[${n}] ${plainText(item.bibHtml)}`;
-  if (cache.isMissing(ref)) return `[${n}] ${fallback} (not found in Zotero)`;
-  return `[${n}] ${fallback}`;
+  return `[${n}] ${fallback}${STATUS[cache.state(ref)]}`;
 }
 
 export function renderCitation(
@@ -60,15 +75,12 @@ export function renderBibliography(index: CitationIndex, cache: ItemCache, headi
       body.appendChild(sanitizeHTMLToDom(item.bibHtml));
     } else {
       body.setText(fallback.get(itemId(ref)) ?? ref.key);
-      body.createSpan({
-        cls: "obstero-bibliography-status",
-        text: cache.isMissing(ref) ? " (not found in Zotero)" : " (loading…)",
-      });
+      body.createSpan({ cls: "obstero-bibliography-status", text: STATUS[cache.state(ref)] });
     }
     const links = li.createSpan({ cls: "obstero-bibliography-links" });
     const doi = item?.csl.DOI;
     if (doi) {
-      const url = `https://doi.org/${doi}`;
+      const url = `https://doi.org/${encodeURI(doi)}`;
       links.createEl("a", { text: `doi:${doi}`, href: url, cls: "external-link" });
     }
     links.createEl("a", { text: "Zotero", href: itemUri(ref), cls: "external-link obstero-zotero-link" });
@@ -86,7 +98,7 @@ export function renderBibliography(index: CitationIndex, cache: ItemCache, headi
 // ---------- Reading view ----------
 
 function citationAnchor(node: Node | null): node is HTMLAnchorElement {
-  return node instanceof HTMLAnchorElement && /^zotero:\/\/select\//.test(node.getAttr("href") ?? "");
+  return node instanceof HTMLAnchorElement && parseItemUri(node.getAttr("href") ?? "") !== null;
 }
 
 function blankText(node: Node | null): boolean {
@@ -94,12 +106,7 @@ function blankText(node: Node | null): boolean {
 }
 
 /** Replaces zotero:// links in a rendered section with numbers, using the numbering of the whole note. */
-export function processReadingSection(
-  el: HTMLElement,
-  index: CitationIndex,
-  cache: ItemCache,
-  parseRef: (href: string) => ItemRef | null,
-): void {
+export function processReadingSection(el: HTMLElement, index: CitationIndex, cache: ItemCache): void {
   const anchors = Array.from(el.querySelectorAll("a")).filter(citationAnchor);
   const done = new Set<HTMLAnchorElement>();
   for (const first of anchors) {
@@ -116,19 +123,12 @@ export function processReadingSection(
       } else gap.push(node);
       node = node.nextSibling;
     }
-    const refs: ItemRef[] = [];
-    const texts: string[] = [];
-    for (const a of members) {
-      done.add(a);
-      const ref = parseRef(a.getAttr("href") ?? "");
-      if (ref) {
-        refs.push(ref);
-        texts.push(a.textContent ?? "");
-      }
-    }
-    if (!refs.length) continue;
+    members.forEach((a) => done.add(a));
+    const refs = members.map((a) => parseItemUri(a.getAttr("href") ?? "")!);
+    // Links the note-level index does not know (such as reference-style links) stay as links.
+    if (refs.some((r) => !index.numbers.has(itemId(r)))) continue;
     cache.request(refs);
-    first.replaceWith(renderCitation({ refs, texts }, index, cache));
+    first.replaceWith(renderCitation({ refs, texts: members.map((a) => a.textContent ?? "") }, index, cache));
     for (const a of members.slice(1)) a.remove();
     for (const n of between) n.parentNode?.removeChild(n);
   }
@@ -176,12 +176,14 @@ class BibliographyWidget extends WidgetType {
   }
 }
 
+interface LiveState {
+  index: CitationIndex | null;
+  decorations: DecorationSet;
+}
+
 export function livePreviewExtension(cache: ItemCache, heading: () => string) {
-  const build = (state: EditorState): DecorationSet => {
-    if (!state.field(editorLivePreviewField, false)) return Decoration.none;
-    const text = state.doc.toString();
-    const index = indexCitations(text);
-    if (!index.items.length) return Decoration.none;
+  const decorate = (state: EditorState, index: CitationIndex | null): DecorationSet => {
+    if (!index || !index.items.length) return Decoration.none;
     cache.request(index.items);
     const order = index.items.map(itemId).join(",");
     const builder = new RangeSetBuilder<Decoration>();
@@ -196,9 +198,10 @@ export function livePreviewExtension(cache: ItemCache, heading: () => string) {
         Decoration.replace({ widget: new CitationWidget(group, index, cache, key) }),
       );
     }
+    const end = state.doc.length;
     builder.add(
-      text.length,
-      text.length,
+      end,
+      end,
       Decoration.widget({
         widget: new BibliographyWidget(index, cache, heading(), `${order}#${cache.version}#${heading()}`),
         block: true,
@@ -208,23 +211,28 @@ export function livePreviewExtension(cache: ItemCache, heading: () => string) {
     return builder.finish();
   };
 
+  const indexFor = (state: EditorState): CitationIndex | null =>
+    state.field(editorLivePreviewField, false) ? indexCitations(state.doc.toString()) : null;
+
   // Highest precedence so these widgets win over Obsidian's own link decorations on the same range.
-  const field = StateField.define<DecorationSet>({
-    create: build,
-    update(value: DecorationSet, tr: Transaction) {
+  const field = StateField.define<LiveState>({
+    create(state) {
+      const index = indexFor(state);
+      return { index, decorations: decorate(state, index) };
+    },
+    update(value: LiveState, tr: Transaction) {
       const modeChanged =
         tr.startState.field(editorLivePreviewField, false) !== tr.state.field(editorLivePreviewField, false);
-      if (
-        tr.docChanged ||
-        tr.selection ||
-        modeChanged ||
-        tr.effects.some((e) => e.is(refreshCitations))
-      ) {
-        return build(tr.state);
+      if (tr.docChanged || modeChanged) {
+        const index = indexFor(tr.state);
+        return { index, decorations: decorate(tr.state, index) };
+      }
+      if (tr.selection || tr.effects.some((e) => e.is(refreshCitations))) {
+        return { index: value.index, decorations: decorate(tr.state, value.index) };
       }
       return value;
     },
-    provide: (f) => EditorView.decorations.from(f),
+    provide: (f) => EditorView.decorations.from(f, (v) => v.decorations),
   });
   return Prec.highest(field);
 }

@@ -44,3 +44,27 @@ test("parses item URIs", () => {
   assert.deepEqual(parseItemUri("zotero://select/groups/12/items/ABCD1234"), { groupId: "12", key: "ABCD1234" });
   assert.equal(parseItemUri("https://example.com"), null);
 });
+
+test("link text never starts at an earlier unmatched bracket", () => {
+  const text = "Values in [0, 1) were fit [Lee, 2019](zotero://select/library/items/ABCD1234).";
+  const idx = indexCitations(text);
+  assert.equal(idx.groups[0].links[0].text, "Lee, 2019");
+  assert.equal(text.slice(idx.groups[0].from, idx.groups[0].to), "[Lee, 2019](zotero://select/library/items/ABCD1234)");
+});
+
+test("link text never spans lines", () => {
+  const text = "Intro [draft\n\nLater [Lee](zotero://select/library/items/ABCD1234)";
+  const idx = indexCitations(text);
+  assert.equal(idx.groups[0].links[0].text, "Lee");
+  assert.equal(idx.groups[0].from, text.indexOf("[Lee]"));
+});
+
+test("closing fence may be indented differently from the opening one", () => {
+  const idx = indexCitations("  ```\n" + A + "\n```\n\n" + B);
+  assert.deepEqual(idx.items.map((i) => i.key), ["L4XYR7PD"]);
+});
+
+test("ignores links in frontmatter and comments", () => {
+  const text = `---\nsource: ${A}\n---\n%% ${A} %%\n<!-- ${G} -->\n${B}`;
+  assert.deepEqual(indexCitations(text).items.map((i) => i.key), ["L4XYR7PD"]);
+});

@@ -32,6 +32,8 @@ Two at once [Lee, PNAS, 2016](zotero://select/library/items/L4XYR7PD) [Lande, Na
 
 In reading view and live preview, each citation shows as a number such as `[1]` or `[1, 2]`, numbered in order of first appearance. Hovering shows the formatted reference, and clicking selects the item in Zotero. A bibliography with DOI and Zotero links appears at the bottom of the note. In live preview, moving the cursor into a citation shows its source so you can edit it.
 
+Citations inside embedded notes (`![[Other note]]`) and hover previews keep their readable link text instead of numbers, because their numbering would clash with the host note's. Links in frontmatter, code, `%% %%` comments and HTML comments are ignored.
+
 The citation style (default `nature`) and the bibliography heading are in the plugin settings. Any style ID from [zotero.org/styles](https://www.zotero.org/styles) works; Zotero downloads it on first use.
 
 The first time you click a citation, Obsidian asks whether to open `zotero://` links. Tick "Always open zotero:// links" to stop the question.

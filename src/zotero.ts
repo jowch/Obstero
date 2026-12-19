@@ -1,35 +1,6 @@
 import { requestUrl } from "obsidian";
-import { ItemRef, itemId } from "./citations.ts";
-
-export interface CslName {
-  family?: string;
-  given?: string;
-  literal?: string;
-}
-
-export interface CslItem {
-  id: string;
-  type?: string;
-  title?: string;
-  author?: CslName[];
-  editor?: CslName[];
-  "container-title"?: string;
-  "container-title-short"?: string;
-  journalAbbreviation?: string;
-  issued?: { "date-parts"?: (string | number)[][]; literal?: string };
-  DOI?: string;
-  [field: string]: unknown;
-}
-
-export interface ZoteroItem {
-  ref: ItemRef;
-  /** Owner of the library: users/<id> or groups/<id>, as zotero.org URIs need it */
-  libraryPath: string;
-  csl: CslItem;
-  /** Bibliography entry as HTML, without the style's own number */
-  bibHtml: string;
-  itemType: string;
-}
+import { type ItemRef, itemId } from "./citations.ts";
+import { type CslItem, ZoteroError, type ZoteroItem } from "./csl.ts";
 
 interface ApiItem {
   key: string;
@@ -38,8 +9,6 @@ interface ApiItem {
   csljson?: string | CslItem | CslItem[];
   bib?: string;
 }
-
-export class ZoteroError extends Error {}
 
 const BASE = "http://localhost:23119/api";
 const SKIP_TYPES = new Set(["attachment", "note", "annotation"]);
@@ -63,10 +32,13 @@ export class ZoteroClient {
         "Could not reach Zotero. Make sure Zotero is running and its local API is on (Settings → Advanced → Allow other applications on this computer to communicate with Zotero).",
       );
     }
-    if (res.status === 403 || res.status === 501) {
+    if (res.status === 403) {
       throw new ZoteroError(
         "Zotero's local API is off. Turn it on in Zotero: Settings → Advanced → Allow other applications on this computer to communicate with Zotero.",
       );
+    }
+    if (res.status === 501) {
+      throw new ZoteroError("This version of Zotero does not support the local API Obstero needs. Update to Zotero 7 or later.");
     }
     if (res.status !== 200) throw new ZoteroError(`Zotero returned ${res.status}: ${res.text.slice(0, 200)}`);
     this.zoteroVersion = res.headers["x-zotero-version"] ?? res.headers["X-Zotero-Version"] ?? this.zoteroVersion;
@@ -76,7 +48,13 @@ export class ZoteroClient {
   private convert(api: ApiItem, groupId: string | null): ZoteroItem | null {
     if (SKIP_TYPES.has(api.data.itemType)) return null;
     let csl = api.csljson;
-    if (typeof csl === "string") csl = JSON.parse(csl) as CslItem | CslItem[];
+    if (typeof csl === "string") {
+      try {
+        csl = JSON.parse(csl) as CslItem | CslItem[];
+      } catch {
+        return null;
+      }
+    }
     if (Array.isArray(csl)) csl = csl[0];
     if (!csl) return null;
     return {
@@ -147,34 +125,6 @@ function cleanBib(html: string): string {
   return (entry?.innerHTML ?? "").trim();
 }
 
-function firstAuthor(csl: CslItem): string {
-  const name = csl.author?.[0] ?? csl.editor?.[0];
-  if (!name) return "";
-  return name.family ?? name.literal ?? name.given ?? "";
-}
-
-export function year(csl: CslItem): string {
-  const parts = csl.issued?.["date-parts"]?.[0];
-  if (parts?.[0]) return String(parts[0]);
-  const m = /\d{4}/.exec(csl.issued?.literal ?? "");
-  return m ? m[0] : "";
-}
-
-function journal(csl: CslItem): string {
-  return (
-    csl.journalAbbreviation ??
-    csl["container-title-short"] ??
-    csl["container-title"] ??
-    ""
-  ).trim();
-}
-
-/** "Lee, Nat Immunol, 2019": first author, journal abbreviation, year; empty parts are left out. */
-export function linkText(csl: CslItem): string {
-  const parts = [firstAuthor(csl), journal(csl), year(csl)].filter(Boolean);
-  if (parts.length === 0) return csl.title ?? "Untitled";
-  return parts.join(", ");
-}
 
 export function plainText(html: string): string {
   const doc = new DOMParser().parseFromString(html, "text/html");

@@ -18,7 +18,7 @@ export interface CitationGroup {
 }
 
 const LINK_RE =
-  /\[((?:\\.|[^\]\\])*)\]\((zotero:\/\/select\/(?:library|groups\/(\d+))\/items\/([A-Z0-9]{8}))\)/g;
+  /\[((?:\\[^\n]|[^\[\]\\\n])*)\]\((zotero:\/\/select\/(?:library|groups\/(\d+))\/items\/([A-Z0-9]{8}))\)/g;
 
 export function itemUri(item: ItemRef): string {
   return item.groupId
@@ -73,15 +73,21 @@ export function groupCitationLinks(links: CitationLink[], text: string): Citatio
   return groups;
 }
 
-/** Ranges of fenced code blocks and inline code, which never hold citations. */
-export function codeRanges(text: string): [number, number][] {
+/**
+ * Ranges that never hold citations: frontmatter, fenced and inline code, and Obsidian (%% %%) and
+ * HTML comments. Export strips the same frontmatter, so numbering matches the views.
+ */
+export function excludedRanges(text: string): [number, number][] {
   const ranges: [number, number][] = [];
-  const fence = /^( {0,3})(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:\n\1\2[`~]*[ \t]*(?=\n|$)|$)/gm;
-  for (const m of text.matchAll(fence)) ranges.push([m.index!, m.index! + m[0].length]);
-  const inline = /(`+)(?!`)[\s\S]*?[^`]\1(?!`)/g;
-  for (const m of text.matchAll(inline)) {
-    const start = m.index!;
-    if (!ranges.some(([a, b]) => start >= a && start < b)) ranges.push([start, start + m[0].length]);
+  const inside = (pos: number) => ranges.some(([a, b]) => pos >= a && pos < b);
+  const front = /^---\r?\n[\s\S]*?\r?\n---[ \t]*(?=\r?\n|$)/.exec(text);
+  if (front) ranges.push([0, front[0].length]);
+  // CommonMark lets the closing fence be indented 0–3 spaces, whatever the opening indent was.
+  const fence = /^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:\n {0,3}\1[`~]*[ \t]*(?=\n|$)|$)/gm;
+  for (const m of text.matchAll(fence)) if (!inside(m.index!)) ranges.push([m.index!, m.index! + m[0].length]);
+  const other = /(`+)(?!`)[\s\S]*?[^`]\1(?!`)|%%[\s\S]*?(?:%%|$)|<!--[\s\S]*?(?:-->|$)/g;
+  for (const m of text.matchAll(other)) {
+    if (!inside(m.index!)) ranges.push([m.index!, m.index! + m[0].length]);
   }
   return ranges;
 }
@@ -95,9 +101,9 @@ export interface CitationIndex {
 }
 
 export function indexCitations(text: string): CitationIndex {
-  const code = codeRanges(text);
+  const excluded = excludedRanges(text);
   const links = findCitationLinks(text).filter(
-    (l) => !code.some(([a, b]) => l.from >= a && l.from < b),
+    (l) => !excluded.some(([a, b]) => l.from >= a && l.from < b),
   );
   const groups = groupCitationLinks(links, text);
   const numbers = new Map<string, number>();
