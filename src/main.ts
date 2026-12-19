@@ -12,11 +12,10 @@ import {
 import type { EditorView } from "@codemirror/view";
 import { type CitationIndex, indexCitations, itemId } from "./citations.ts";
 import { ItemCache } from "./cache.ts";
-import { isUnavailable } from "./csl.ts";
 import { EXPORT_CLASS, exportToGoogleDocs } from "./export.ts";
 import { CitationModal } from "./modal.ts";
 import { livePreviewExtension, processReadingSection, refreshCitations, renderBibliography } from "./render.ts";
-import { ZoteroStatus } from "./status.ts";
+import { ZoteroStatus, connectCacheToStatus } from "./status.ts";
 import { ZoteroClient } from "./zotero.ts";
 
 interface ZotsidianSettings {
@@ -91,20 +90,8 @@ export default class ZotsidianPlugin extends Plugin {
     this.registerDomEvent(this.statusEl, "click", async () => {
       if (!(await this.checkZotero()) && this.status.message) new Notice(this.status.message, 8000);
     });
-    this.register(
-      // A fetch that could not reach Zotero asks the ping, which alone decides "offline": a fetch
-      // that started before Zotero came back, or one endpoint failing, should not flip the state.
-      this.cache.onFetchOutcome((e) => {
-        if (e === null) this.status.reportSuccess();
-        else if (isUnavailable(e)) void this.status.check();
-      }),
-    );
-    this.register(
-      this.status.onChange((state) => {
-        this.updateStatusBar();
-        if (state === "online") this.cache.retryFailed();
-      }),
-    );
+    this.register(connectCacheToStatus(this.cache, this.status));
+    this.register(this.status.onChange(() => this.updateStatusBar()));
     this.registerDomEvent(window, "focus", () => void this.checkZotero());
     this.registerEvent(this.app.workspace.on("file-open", () => void this.checkZotero()));
     this.app.workspace.onLayoutReady(() => void this.checkZotero());

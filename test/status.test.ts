@@ -123,3 +123,39 @@ test("a ping that finishes after destroy() starts no new retries", async () => {
   await flushMicrotasks();
   assert.equal(calls, 1);
 });
+
+test("wiring: an unreachable fetch only pings; going online retries failed items", async () => {
+  const { ItemCache } = await import("../src/cache.ts");
+  const { connectCacheToStatus } = await import("../src/status.ts");
+  const fetches: { reject: (e: Error) => void; resolve: (m: Map<string, never>) => void }[] = [];
+  const cache = new ItemCache(
+    { fetch: () => new Promise((resolve, reject) => fetches.push({ resolve, reject })) },
+    30,
+  );
+  const ping = fakePing();
+  ping.up = true;
+  const status = new ZoteroStatus(ping.fn, { minDelayMs: 5000 });
+  connectCacheToStatus(cache, status);
+  await status.check();
+  const r = { groupId: null, key: "AAAAAAAA" };
+
+  cache.request([r]);
+  mock.timers.tick(30);
+  fetches[0].reject(new ZoteroError("Could not reach Zotero.", "unreachable"));
+  await flushMicrotasks();
+  assert.equal(ping.calls, 2, "the failure asked for a ping");
+  assert.equal(status.state, "online", "the ping, not the fetch, decides");
+  mock.timers.tick(60000);
+  await flushMicrotasks();
+  assert.equal(fetches.length, 1, "no retry while the state did not change, so no loop");
+
+  ping.up = false;
+  await status.check();
+  assert.equal(status.state, "offline");
+  ping.up = true;
+  await status.check();
+  mock.timers.tick(30);
+  assert.equal(fetches.length, 2, "coming back online retried the failed item");
+  status.destroy();
+  cache.destroy();
+});

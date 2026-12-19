@@ -46,7 +46,11 @@ export class ZoteroClient {
         "unsupported",
       );
     }
-    if (res.status !== 200) throw new ZoteroError(`Zotero returned ${res.status}: ${res.text.slice(0, 200)}`);
+    if (res.status !== 200) {
+      throw new ZoteroError(
+        `Zotero returned ${res.status}: ${res.text.slice(0, 200)}. Run “Reload citations from Zotero” to try again.`,
+      );
+    }
     this.zoteroVersion = res.headers["x-zotero-version"] ?? res.headers["X-Zotero-Version"] ?? this.zoteroVersion;
     return res.json as ApiItem[];
   }

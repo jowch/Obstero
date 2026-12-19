@@ -153,3 +153,16 @@ test("each library is fetched separately, so one failing library does not fail t
   assert.equal(cache.state(group), "failed");
   assert.deepEqual(outcomes, [err], "one outcome for the whole flush");
 });
+
+test("clear() during a multi-library flush stops the rest of it", async () => {
+  const src = new FakeSource();
+  const cache = new ItemCache(src, 30);
+  cache.request([ref("AAAAAAAA"), { groupId: "42", key: "GGGGGGGG" }]);
+  mock.timers.tick(30);
+  assert.equal(src.calls.length, 1);
+  cache.clear();
+  src.calls[0].resolve(answer(["AAAAAAAA"]));
+  await flushMicrotasks();
+  assert.equal(src.calls.length, 1, "the group library is not fetched after clear()");
+  assert.equal(cache.state({ groupId: "42", key: "GGGGGGGG" }), "loading");
+});

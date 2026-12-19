@@ -163,6 +163,7 @@ export class ItemCache {
     this.flushTimer = null;
     const batch = this.queue;
     this.queue = [];
+    const generation = this.generation;
     // One fetch per library, so a library Zotero refuses does not fail items from the others.
     const byLibrary = new Map<string | null, ItemRef[]>();
     for (const ref of batch) {
@@ -172,6 +173,8 @@ export class ItemCache {
     }
     let outcome: unknown = null;
     for (const refs of byLibrary.values()) {
+      // clear() or destroy() started over: the rest of this batch is no longer wanted.
+      if (generation !== this.generation) break;
       const error = await this.fetchBatch(refs);
       // One report per flush; Zotero being unavailable outweighs a refused request.
       if (error !== null && (outcome === null || isUnavailable(error))) outcome = error;

@@ -1,3 +1,4 @@
+import type { ItemCache } from "./cache.ts";
 import { isUnavailable, type ZoteroError } from "./csl.ts";
 
 export type ZoteroState = "unknown" | "online" | "offline";
@@ -111,4 +112,26 @@ export class ZoteroStatus {
     this.state = state;
     this.listeners.forEach((l) => l(state, previous));
   }
+}
+
+/**
+ * The two rules that keep retries storm-free:
+ * - A fetch that could not reach Zotero only asks for a ping, which alone decides "offline". It
+ *   never retries by itself: if the ping succeeds while that fetch keeps failing, retrying here
+ *   would loop. Its items wait for the next state change, focus, note open or Reload.
+ * - Failed items are retried when the state becomes online.
+ * Returns a function that disconnects both.
+ */
+export function connectCacheToStatus(cache: ItemCache, status: ZoteroStatus): () => void {
+  const offOutcome = cache.onFetchOutcome((e) => {
+    if (e === null) status.reportSuccess();
+    else if (isUnavailable(e)) void status.check();
+  });
+  const offChange = status.onChange((state) => {
+    if (state === "online") cache.retryFailed();
+  });
+  return () => {
+    offOutcome();
+    offChange();
+  };
 }
