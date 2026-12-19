@@ -92,9 +92,11 @@ export default class ZotsidianPlugin extends Plugin {
       if (!(await this.checkZotero()) && this.status.message) new Notice(this.status.message, 8000);
     });
     this.register(
+      // A fetch that could not reach Zotero asks the ping, which alone decides "offline": a fetch
+      // that started before Zotero came back, or one endpoint failing, should not flip the state.
       this.cache.onFetchOutcome((e) => {
         if (e === null) this.status.reportSuccess();
-        else if (isUnavailable(e)) this.status.reportFailure(e);
+        else if (isUnavailable(e)) void this.status.check();
       }),
     );
     this.register(
