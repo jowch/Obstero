@@ -28,7 +28,7 @@ function renderRichMatches(el: HTMLElement, segments: Segment[], ranges: [number
 export interface AnnotationSearch {
   searchAnnotations(groupId: string | null, query: string, limit: number): Promise<AnnotationInfo[]>;
   /** A download of every annotation under way (reading from the web), so results so far are partial */
-  annotationLoading?(): { loaded: number; total: number } | null;
+  annotationLoading?(): { loaded: number; total: number | null } | null;
 }
 
 /** While highlights are still downloading, search again this often to show more results. */
@@ -91,7 +91,7 @@ export class CitationModal extends SuggestModal<Suggestion> {
   }
 
   /** The key hints, led by how far a highlight download has got while one is under way. */
-  private showInstructions(loading: { loaded: number; total: number } | null): void {
+  private showInstructions(loading: { loaded: number; total: number | null } | null): void {
     const hints = [
       { command: "↑↓", purpose: "to navigate" },
       { command: "↵", purpose: "to cite" },
@@ -100,7 +100,8 @@ export class CitationModal extends SuggestModal<Suggestion> {
     ];
     if (loading && this.mode === "annotations") {
       const n = (x: number) => x.toLocaleString();
-      hints.unshift({ command: "", purpose: `Loading highlights from zotero.org: ${n(loading.loaded)} of ${n(loading.total)}, results so far` });
+      const count = loading.total === null ? "" : `: ${n(loading.loaded)} of ${n(loading.total)}`;
+      hints.unshift({ command: "", purpose: `Loading highlights from zotero.org${count}, results so far` });
     }
     this.setInstructions(hints);
   }

@@ -112,8 +112,8 @@ test("A first load that fails part-way resumes from the pages already read", asy
     if (start === 200) throw new Error("busy");
     return real(g, start, limit);
   };
-  // The failed load still answers from the pages it read.
-  assert.equal((await index.search(null, "quote", 500)).length, 200);
+  // A failed first load says so rather than answer from part of the library.
+  await assert.rejects(index.search(null, "quote", 500));
   web.annotationPage = real;
   web.calls = [];
   assert.equal((await index.search(null, "quote", 500)).length, 250);

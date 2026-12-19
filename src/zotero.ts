@@ -630,7 +630,7 @@ export class ZoteroClient {
   }
 
   /** How far the first download of annotations from the web has got, or null if none is under way. */
-  annotationLoading(): { loaded: number; total: number } | null {
+  annotationLoading(): { loaded: number; total: number | null } | null {
     return this.webAnnotations.loading();
   }
 
