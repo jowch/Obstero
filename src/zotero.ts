@@ -243,7 +243,9 @@ export class ZoteroClient {
     this.localWarm = false;
     if (this.warming) return;
     this.warming = true;
-    const params = { limit: "1", include: "bib", style: this.getStyle() };
+    // The same formatting a real fetch asks for: Zotero can answer bib alone at once and still hang
+    // on its first citation.
+    const params = { limit: "1", include: "data,csljson,bib,citation", style: this.getStyle() };
     const warmed = () => {
       if (this.localWarm || this.target() !== "local") return;
       this.localWarm = true;
@@ -420,6 +422,21 @@ export class ZoteroClient {
 
   private libraryPath(groupId: string | null): string {
     return groupId ? `/groups/${groupId}` : "/users/0";
+  }
+
+  /**
+   * In auto mode, while reading from the web or warming the app up: asks the app alone (never the
+   * web) and moves back to it if it answers. Cheap enough to run often.
+   */
+  async probeLocal(): Promise<void> {
+    if (!this.canUseWeb()) return;
+    try {
+      await this.sendLocal("/users/0/items/top", { limit: "1" }, {}, false);
+    } catch {
+      return;
+    }
+    if (this.active === "web" || !this.localWarm) this.warmUp();
+    this.setActive("local");
   }
 
   /**

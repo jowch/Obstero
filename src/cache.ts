@@ -20,6 +20,8 @@ export class ItemCache<T = ZoteroItem> {
   /** Refused items (not Zotero being away) already retried once; they wait for clear() now */
   private retriedRefused = new Set<string>();
   private pending = new Set<string>();
+  /** Every ref asked for since the last clear(), so refetch() can ask again */
+  private known = new Map<string, ItemRef>();
   private queue: ItemRef[] = [];
   private flushTimer: number | null = null;
   private listeners = new Set<(ids: Set<string>) => void>();
@@ -79,6 +81,7 @@ export class ItemCache<T = ZoteroItem> {
   request(refs: ItemRef[]): void {
     for (const ref of refs) {
       const id = itemId(ref);
+      this.known.set(id, ref);
       if (this.items.has(id) || this.missing.has(id) || this.failed.has(id) || this.pending.has(id)) continue;
       this.pending.add(id);
       this.queue.push(ref);
@@ -104,9 +107,27 @@ export class ItemCache<T = ZoteroItem> {
     this.reportOutcome(null);
   }
 
+  /**
+   * Fetches every item asked for again, keeping what is shown until the new answers land: for a
+   * switch of source that should not blank the page. A refetch that fails leaves the old entry.
+   */
+  refetch(): void {
+    for (const [id, ref] of this.known) {
+      if (this.pending.has(id)) continue;
+      this.missing.delete(id);
+      this.failed.delete(id);
+      this.pending.add(id);
+      this.queue.push(ref);
+    }
+    if (this.queue.length && this.flushTimer === null) {
+      this.flushTimer = window.setTimeout(() => void this.flush(), this.flushDelayMs);
+    }
+  }
+
   /** Forgets every entry, for example after the citation style changes. */
   clear(): void {
     this.generation++;
+    this.known.clear();
     this.items.clear();
     this.missing.clear();
     this.failed.clear();

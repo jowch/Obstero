@@ -177,3 +177,22 @@ test("retryFailed(true) leaves refused items, and their one retry, alone", async
   assert.deepEqual(cache.retryFailed(true), []);
   assert.equal(cache.retryFailed().length, 1, "the one retry is still there");
 });
+
+test("refetch() asks again for every item and keeps showing the old ones meanwhile", async () => {
+  const src = new FakeSource();
+  const cache = new ItemCache(src, 30);
+  cache.request([ref("AAAAAAAA"), ref("GONEGONE")]);
+  mock.timers.tick(30);
+  src.calls[0].resolve(answer(["AAAAAAAA"], "s1"));
+  await flushMicrotasks();
+  assert.equal(cache.get(ref("AAAAAAAA"))?.bibHtml, "s1:AAAAAAAA");
+  assert.equal(cache.state(ref("GONEGONE")), "missing");
+  cache.refetch();
+  assert.equal(cache.state(ref("AAAAAAAA")), "loaded", "still shown while the refetch is out");
+  mock.timers.tick(30);
+  assert.deepEqual(src.calls[1].refs.map((r) => r.key).sort(), ["AAAAAAAA", "GONEGONE"]);
+  src.calls[1].resolve(answer(["AAAAAAAA", "GONEGONE"], "s2"));
+  await flushMicrotasks();
+  assert.equal(cache.get(ref("AAAAAAAA"))?.bibHtml, "s2:AAAAAAAA");
+  assert.equal(cache.state(ref("GONEGONE")), "loaded");
+});

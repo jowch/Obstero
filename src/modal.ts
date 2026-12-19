@@ -194,13 +194,18 @@ export class CitationModal extends SuggestModal<Suggestion> {
     try {
       // The item index names each annotation's item, so wait for its refresh (shared with the one
       // the picker started on opening), which picks up items added since.
+      // Once the index knows the libraries, search them while it refreshes: a first search over the
+      // web has to download every highlight, and shouldn't wait for the item index first.
+      const search = () =>
+        Promise.allSettled(
+          this.index.libraryIds().map((groupId) => this.zotero.searchAnnotations(groupId, query, ANNOTATION_LIMIT)),
+        );
+      const early = this.index.ready ? search() : null;
       await this.index.refresh().catch((e) => {
         if (!this.index.ready) throw e;
       });
       // A library Zotero refuses should not hide the others' highlights.
-      const settled = await Promise.allSettled(
-        this.index.libraryIds().map((groupId) => this.zotero.searchAnnotations(groupId, query, ANNOTATION_LIMIT)),
-      );
+      const settled = await (early ?? search());
       const failure = settled.find((r): r is PromiseRejectedResult => r.status === "rejected");
       if (failure) error = failure.reason instanceof ZoteroError ? failure.reason.message : String(failure.reason);
       const found = settled.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
