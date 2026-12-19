@@ -78,7 +78,7 @@ test("the Connector finds each citation with its text and full code", () => {
     ["Peptides form fibrils ", { label: "(Lee, 2019)", code: longCode }, "."],
     ["Second paragraph ", { label: "(A; B)", code: "ITEM CSL_CITATION {}" }, { label: "(C)", code: "ITEM CSL_CITATION {\"c\":1}" }],
   ]);
-  assert.equal(text, "Peptides form fibrils (Lee, 2019).\nSecond paragraph (A; B) (C)");
+  assert.equal(text, "Peptides form fibrils (Lee, 2019).\nSecond paragraph (A; B) (C)\n");
   const found = Object.entries(connectorLinks(json));
   assert.equal(found.length, 3);
   const byText = Object.fromEntries(found.map(([url, v]) => [v.text, { url, ...v }]));
@@ -105,16 +105,19 @@ test("slice layout matches Docs: styles at offsets, paragraph style on each newl
   assert.deepEqual(links.slice(4, 6), [null, null]);
   assert.deepEqual(links[6], { lnks_link: null });
   const para = slice("paragraph").stsl_styles;
-  assert.equal(para.length, 13);
-  assert.ok(para[12]);
-  assert.ok(slice("paragraph").stsl_trailing);
+  assert.equal(para.length, 18);
+  assert.ok(para[12] && para[17]);
+  assert.equal(slice("paragraph").stsl_trailing, undefined);
   const ids = slice("named_range").stsl_styles[3].nrs_ei.cv.opValue;
   for (const id of ids) assert.equal(resolved.dsl_entitytypemap[id], "named-range");
 });
 
-test("a citation at the very end keeps its whole text", () => {
-  const { json } = buildSlice([["See ", { label: "(X)", code: "ITEM CSL_CITATION {}" }]]);
+test("a citation at the very end keeps its whole text, and no style sits past the text", () => {
+  const { text, json } = buildSlice([["See ", { label: "(X)", code: "ITEM CSL_CITATION {}" }]]);
+  assert.equal(text, "See (X)\n");
   assert.deepEqual(Object.values(connectorLinks(json)).map((v) => v.text), ["(X)"]);
+  // Docs crashes on a paste whose style entries reach past the end of the text.
+  for (const s of resolvedOf(json).resolved.dsl_styleslices) assert.ok(s.stsl_styles.length <= text.length, s.stsl_type);
 });
 
 function resolvedOf(json: string) {
@@ -129,7 +132,7 @@ test("headings, bold, italic, code and links carry Docs text and paragraph style
     { runs: [{ text: "a " }, { text: "bold", bold: true }, { text: " " }, { text: "it", italic: true }, { text: " " }, { text: "x()", mono: true }] },
     { runs: [{ text: "site", link: "https://example.org/" }, { label: "(X)", code: "ITEM CSL_CITATION {}" }] },
   ]);
-  assert.equal(text, "Title\na bold it x()\nsite (X)");
+  assert.equal(text, "Title\na bold it x()\nsite (X)\n");
   const { slice } = resolvedOf(json);
   const ts = slice("text").stsl_styles;
   assert.equal(ts[0].ts_fs, 20);
@@ -174,7 +177,6 @@ test("list items share a list entity per list and nest with indents", () => {
   assert.deepEqual([numbered.nl_2.b_gt, numbered.nl_2.b_a, numbered.nl_2.b_gf], [15, 2, "%2."]);
   assert.equal(numbered.nl_0.b_ts.ts_un_i, false);
   assert.equal(numbered.nl_0.b_ts.ts_bd_i, true);
-  const trailing = slice("paragraph").stsl_trailing;
-  assert.deepEqual([trailing.ps_il, trailing.ps_ifl], [36, 36]);
-  assert.equal(slice("list").stsl_trailing.ls_id, null);
+  assert.deepEqual([para[20].ps_il, para[20].ps_ifl], [36, 36]);
+  assert.equal(lists[20].ls_id, null);
 });

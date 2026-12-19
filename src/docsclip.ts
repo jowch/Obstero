@@ -85,9 +85,9 @@ const TEXT_STYLE = {
 };
 
 const PARAGRAPH_STYLE = {
-  ps_al: 0, ps_awao: false, ps_sd: null, ps_bbtw: null, ps_bb: null, ps_bl: null, ps_br: null, ps_bt: null,
-  ps_hd: 0, ps_hdid: "", ps_ifl: 0, ps_il: 0, ps_ir: 0, ps_klt: false, ps_kwn: false, ps_ltr: true, ps_ls: 1,
-  ps_lslm: 0, ps_pbb: false, ps_sm: 0, ps_sa: 11.25, ps_sb: 0, ps_al_i: false, ps_awao_i: false, ps_sd_i: false,
+  ps_al: 0, ps_awao: true, ps_sd: null, ps_bbtw: null, ps_bb: null, ps_bl: null, ps_br: null, ps_bt: null,
+  ps_hd: 0, ps_hdid: "", ps_ifl: 0, ps_il: 0, ps_ir: 0, ps_klt: false, ps_kwn: false, ps_ltr: true, ps_ls: 1.15,
+  ps_lslm: 1, ps_pbb: false, ps_sm: 0, ps_sa: 0, ps_sb: 0, ps_al_i: false, ps_awao_i: false, ps_sd_i: false,
   ps_bbtw_i: false, ps_bb_i: false, ps_bl_i: false, ps_br_i: false, ps_bt_i: false, ps_ifl_i: false,
   ps_il_i: false, ps_ir_i: false, ps_klt_i: false, ps_kwn_i: false, ps_ls_i: false, ps_lslm_i: false,
   ps_pbb_i: false, ps_rd: "", ps_sm_i: false, ps_sa_i: false, ps_sb_i: false, ps_shd: false, ps_ts: set([]),
@@ -138,7 +138,7 @@ export interface SliceOptions {
 }
 
 export interface Slice {
-  /** The text Docs inserts: paragraphs joined by "\n" */
+  /** The text Docs inserts: each paragraph ended by "\n" */
   text: string;
   /** The wrapped slice, ready for SLICE_MIME */
   json: string;
@@ -235,8 +235,6 @@ export function buildSlice(paragraphs: ClipParagraph[], options: SliceOptions = 
     if (block.list) {
       indent += INDENT * (block.list.nest + 1);
       first = indent - INDENT / 2;
-      // Items sit close together, as in a Docs list.
-      style.ps_sa = 0;
     }
     style.ps_il = indent;
     style.ps_ifl = first;
@@ -257,15 +255,15 @@ export function buildSlice(paragraphs: ClipParagraph[], options: SliceOptions = 
 
   let lastParagraph: unknown = PARAGRAPH_STYLE;
   let lastList: unknown = LIST_STYLE;
+  // Docs keeps a paragraph's style on the newline that ends it.
+  const endParagraph = () => {
+    paragraphStyles.set(text.length, lastParagraph);
+    listStyles.set(text.length, lastList);
+    text += "\n";
+  };
   paragraphs.forEach((paragraph, p) => {
     const block: ClipBlock = Array.isArray(paragraph) ? { runs: paragraph } : paragraph;
-    if (p > 0) {
-      // Docs keeps a paragraph's style on the newline that ends it, and the last one's in
-      // the slice's trailing style.
-      paragraphStyles.set(text.length, lastParagraph);
-      listStyles.set(text.length, lastList);
-      text += "\n";
-    }
+    if (p > 0) endParagraph();
     lastParagraph = paragraphStyle(block);
     lastList = listStyle(block);
     textStyles.set(text.length, textStyle("", block.heading));
@@ -305,13 +303,15 @@ export function buildSlice(paragraphs: ClipParagraph[], options: SliceOptions = 
       text += run.label;
       links.set(start, { lnks_link: { lnk_type: 0, ulnk_url: FIELD_URL + key } });
       ranges.set(start, { nrs_ei: set(ids) });
-      // A citation that ends the text keeps its link break one past the end: the Connector
-      // reads a link up to the next break and would otherwise take only its first character.
       links.set(text.length, { lnks_link: null });
       ranges.set(text.length, { nrs_ei: set([]) });
       linkEnd = text.length;
     }
   });
+  // A slice copied from Docs ends with a newline. That also keeps every style entry
+  // inside the text: a citation that ends the note closes its link on this newline, and an
+  // entry past the end of the text crashes Docs on paste.
+  if (paragraphs.length) endParagraph();
   const resolved = {
     dsl_spacers: text,
     dsl_styleslices: [
@@ -338,10 +338,10 @@ export function buildSlice(paragraphs: ClipParagraph[], options: SliceOptions = 
       { stsl_type: "import_warnings", stsl_styles: [{ iws_iwids: set([]) }] },
       { stsl_type: "language", stsl_styles: [] },
       { stsl_type: "link", stsl_styles: sparse(links) },
-      { stsl_type: "list", stsl_trailing: lastList, stsl_trailingType: "list", stsl_styles: sparse(listStyles) },
+      { stsl_type: "list", stsl_styles: sparse(listStyles) },
       { stsl_type: "markup", stsl_styles: [{ ms_id: set([]) }] },
       { stsl_type: "named_range", stsl_styles: sparse(ranges) },
-      { stsl_type: "paragraph", stsl_trailing: lastParagraph, stsl_trailingType: "paragraph", stsl_styles: sparse(paragraphStyles) },
+      { stsl_type: "paragraph", stsl_styles: sparse(paragraphStyles) },
       { stsl_type: "row", stsl_styles: [] },
       { stsl_type: "suppress_feature", stsl_styles: [{ sfs_sst: false }] },
       { stsl_type: "tbl", stsl_styles: [] },
