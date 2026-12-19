@@ -9,6 +9,7 @@ import { type KeyAccess, WEB_BASE, type ZoteroSource, canReadGroup, parseKeyAcce
 
 interface ApiItem {
   key: string;
+  version?: number;
   library: { type: "user" | "group"; id: number };
   data: AnnotationData & { dateModified?: string };
   csljson?: string | CslItem | CslItem[];
@@ -41,6 +42,8 @@ export interface ClientOptions {
  */
 const REQUEST_TIMEOUT_MS = 15000;
 const SLOW_TIMEOUT_MS = 30000;
+/** The longest Backoff or Retry-After a web request waits out before failing instead */
+const MAX_WAIT_MS = 30000;
 const SKIP_TYPES = new Set(["attachment", "note", "annotation"]);
 
 /** The Zotero app took too long: it may be running but stuck on one request, as it can be right after it starts. */
@@ -81,6 +84,8 @@ export class ZoteroClient {
   private switchListeners = new Set<(target: Target) => void>();
   /** Until when the web API asked Zite to send nothing (Backoff, Retry-After), as Date.now() */
   private webPausedUntil = 0;
+  /** The user the current API key belongs to, once looked up */
+  private webUserId: number | null = null;
 
   constructor(private options: ClientOptions) {}
 
@@ -104,6 +109,7 @@ export class ZoteroClient {
   /** Forgets the key lookup, web annotations and which API answered last, after a settings change. */
   reset(): void {
     this.keyAccess = null;
+    this.webUserId = null;
     this.webPausedUntil = 0;
     this.webAnnotations.clear();
     this.setActive("local");
@@ -228,9 +234,12 @@ export class ZoteroClient {
     if (!key) {
       throw new ZoteroError("Add a Zotero API key in Zite's settings to read your library from the web.", "api-off");
     }
-    if (Date.now() < this.webPausedUntil) {
-      throw new ZoteroError("Zotero's web API asked Zite to wait a moment. Zite will try again shortly.", "unreachable");
+    const pause = this.webPausedUntil - Date.now();
+    if (pause > MAX_WAIT_MS) {
+      throw new ZoteroError("Zotero's web API asked Zite to wait a while. Zite will try again later.", "unreachable");
     }
+    // A short pause is waited out, so a long load (every annotation, a big library) can go on.
+    if (pause > 0) await new Promise((resolve) => window.setTimeout(resolve, pause));
     const access = await this.access(key);
     const res = await this.sendWebRaw(webPath(path, access.userId), params, headers, key, slow);
     const wait = waitSeconds(res);
@@ -268,9 +277,14 @@ export class ZoteroClient {
   /** Who the API key belongs to and what it reads, asked once per key. */
   private access(key: string): Promise<KeyAccess> {
     if (this.keyAccess?.key !== key) {
+      // Another key may be another user: what was read with the old one doesn't carry over.
+      if (this.keyAccess) this.webAnnotations.clear();
       const access = this.sendWebRaw("/keys/current", {}, {}, key, false).then((res) => {
         if (res.status !== 200) throw webError(res.status, res.text, "/keys/current");
-        return parseKeyAccess(res.json);
+        const parsed = parseKeyAccess(res.json);
+        if (this.webUserId !== parsed.userId) this.webAnnotations.clear();
+        this.webUserId = parsed.userId;
+        return parsed;
       });
       // A failed lookup is asked again next time, rather than remembered.
       access.catch(() => {
@@ -380,8 +394,9 @@ export class ZoteroClient {
   server(): { id: string | null; localVersions: boolean } {
     // The web API's versions move on every synced change. Its own ID keeps the picker from reusing
     // versions from the Zotero app, which count differently.
-    if (this.target() === "web") return { id: "web", localVersions: true };
-    return { id: this.serverId, localVersions: parseInt(this.zoteroVersion, 10) >= 10 };
+    if (this.target() === "web") return { id: `web:${this.webUserId ?? ""}`, localVersions: true };
+    // Zotero before 10 sends no ID; "local" still tells it apart from the web.
+    return { id: this.serverId ?? "local", localVersions: parseInt(this.zoteroVersion, 10) >= 10 };
   }
 
   /** The most recently modified top-level items, newest first. */
@@ -455,11 +470,7 @@ export class ZoteroClient {
 
   /** Annotations whose text or comment contains every word of the query, in one library. */
   async searchAnnotations(groupId: string | null, query: string, limit: number): Promise<AnnotationInfo[]> {
-    if (this.target() === "web") {
-      // The web API doesn't search annotation text, so search a copy of every annotation here.
-      const found = await this.webAnnotations.search(groupId, query, limit);
-      return this.withParents(groupId, found);
-    }
+    if (this.target() === "web") return this.searchWebAnnotations(groupId, query, limit);
     const params = {
       itemType: "annotation",
       q: query,
@@ -474,10 +485,22 @@ export class ZoteroClient {
       res = await this.sendLocal(`${this.libraryPath(groupId)}/items`, params, {}, false);
     } catch (e) {
       if (!(await this.shouldFallBack(e))) throw e;
+      let found;
+      try {
+        found = await this.searchWebAnnotations(groupId, query, limit);
+      } catch (web) {
+        throw bothFailed(web);
+      }
       this.setActive("web");
-      return this.searchAnnotations(groupId, query, limit);
+      return found;
     }
     return this.withParents(groupId, res.json as ApiItem[]);
+  }
+
+  /** The web API doesn't search annotation text, so search a copy of every annotation here. */
+  private async searchWebAnnotations(groupId: string | null, query: string, limit: number): Promise<AnnotationInfo[]> {
+    const found = await this.webAnnotations.search(groupId, query, limit);
+    return this.withParents(groupId, found);
   }
 
   private async annotationVersions(

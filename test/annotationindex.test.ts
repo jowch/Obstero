@@ -16,7 +16,8 @@ class FakeWeb implements AnnotationIndexSource {
   calls: string[] = [];
 
   put(a: RawAnnotation): void {
-    this.items.set(a.key, { a, version: ++this.version });
+    const version = ++this.version;
+    this.items.set(a.key, { a: { ...a, version }, version });
   }
   remove(key: string): void {
     this.items.delete(key);
@@ -100,4 +101,20 @@ test("An annotation missing from a changed fetch is fetched again next time", as
   web.calls = [];
   assert.deepEqual((await index.search(null, "beta", 5)).map((a) => a.key), ["B"]);
   assert.equal(web.calls[0], "versions:null");
+});
+
+test("A first load that fails part-way resumes from the pages already read", async () => {
+  const web = new FakeWeb();
+  for (let i = 0; i < 250; i++) web.put(ann(`K${i}`, `quote ${i}`));
+  const index = new AnnotationIndex(web);
+  const real = web.annotationPage.bind(web);
+  web.annotationPage = async (g, start, limit) => {
+    if (start === 200) throw new Error("busy");
+    return real(g, start, limit);
+  };
+  await assert.rejects(index.search(null, "quote", 500));
+  web.annotationPage = real;
+  web.calls = [];
+  assert.equal((await index.search(null, "quote", 500)).length, 250);
+  assert.deepEqual(web.calls, ["versions:null", "page:200", "page:250"]);
 });

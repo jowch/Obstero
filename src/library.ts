@@ -119,7 +119,12 @@ export class LibraryIndex {
       try {
         return await this.runOnce();
       } catch (e) {
-        if (!(e instanceof ServerSwitched) || attempt >= MAX_SWITCH_RETRIES) throw e;
+        if (!(e instanceof ServerSwitched)) throw e;
+        if (attempt >= MAX_SWITCH_RETRIES) {
+          const error = new ZoteroError("Zotero kept switching between the app and the web while loading. Try again in a moment.");
+          this.fail(error);
+          throw error;
+        }
       }
     }
   }
@@ -178,13 +183,9 @@ export class LibraryIndex {
     );
     if (this.destroyed) return;
     if (changed) this.flat = null;
-    // The source switched mid-way: what was read may mix two servers' versions. Start over.
-    const switchedAway = results.some((r) => r.status === "rejected" && r.reason instanceof ServerSwitched);
-    if (switchedAway) {
-      this.libraries.clear();
-      this.flat = null;
-      throw new ServerSwitched();
-    }
+    // The source switched mid-way. A library that noticed left its entries as they were, and the
+    // ones that finished first read only the old server, so start over on the new one.
+    if (results.some((r) => r.status === "rejected" && r.reason instanceof ServerSwitched)) throw new ServerSwitched();
     const failure =
       results.find((r): r is PromiseRejectedResult => r.status === "rejected") ??
       (groupsError ? ({ status: "rejected", reason: groupsError }) : undefined);
