@@ -218,10 +218,14 @@ export class ZoteroClient {
     const params = { limit: "1", include: "bib", style: this.getStyle() };
     void this.sendLocal("/users/0/items/top", params, {}, true)
       .catch(() => this.sendLocal("/users/0/items/top", params, {}, true))
-      .then(
-        () => (this.localWarm = true),
-        () => (this.localWarm = true),
-      );
+      .finally(() => {
+        if (this.localWarm || this.target() !== "local") return;
+        this.localWarm = true;
+        // Entries formatted by the web meanwhile, and items the web didn't have yet, come from the
+        // app now: tell listeners, as for a switch, so they fetch again.
+        this.switchListeners.forEach((l) => l("local"));
+      })
+      .catch(() => {});
   }
 
   private async sendLocal(

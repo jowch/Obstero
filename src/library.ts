@@ -126,10 +126,17 @@ export class LibraryIndex {
   }
 
   private async run(): Promise<void> {
-    do {
+    for (;;) {
       this.again = false;
-      await this.runWithRetries();
-    } while (this.again && !this.destroyed);
+      try {
+        await this.runWithRetries();
+      } catch (e) {
+        // A refresh asked for by sourceChanged() still runs, even when this one failed.
+        if (!this.again || this.destroyed) throw e;
+        continue;
+      }
+      if (!this.again || this.destroyed) return;
+    }
   }
 
   private async runWithRetries(): Promise<void> {
@@ -155,25 +162,17 @@ export class LibraryIndex {
 
   private async runOnce(): Promise<void> {
     let changed = false;
-    let wanted: Map<string, string | null>;
+    let groups: { id: string; name: string }[] | null = null;
     let groupsError: unknown = null;
     try {
-      const groups = await this.source.groups();
-      wanted = new Map([["", null], ...groups.map((g): [string, string] => [g.id, g.name])]);
-      for (const id of this.libraries.keys()) {
-        if (!wanted.has(id)) {
-          this.libraries.delete(id);
-          changed = true;
-        }
-      }
+      groups = await this.source.groups();
     } catch (e) {
-      // Still refresh the personal library and the groups already known.
       groupsError = e;
-      wanted = new Map([["", null], ...[...this.libraries].map(([id, lib]): [string, string | null] => [id, lib.name])]);
     }
     if (this.destroyed) return;
     // Another server (a Zotero profile, or the web API) has its own versions, which could look
     // unchanged: put this one's libraries aside and carry on from what was last read from that one.
+    // Done before pruning, so the libraries put aside keep the groups only their server can read.
     const { id: serverId } = this.source.server();
     if (serverId !== null) {
       if (this.serverId !== null && serverId !== this.serverId) {
@@ -193,6 +192,19 @@ export class LibraryIndex {
         changed = true;
       }
       this.serverId = serverId;
+    }
+    let wanted: Map<string, string | null>;
+    if (groups) {
+      wanted = new Map([["", null], ...groups.map((g): [string, string] => [g.id, g.name])]);
+      for (const id of this.libraries.keys()) {
+        if (!wanted.has(id)) {
+          this.libraries.delete(id);
+          changed = true;
+        }
+      }
+    } else {
+      // Still refresh the personal library and the groups already known.
+      wanted = new Map([["", null], ...[...this.libraries].map(([id, lib]): [string, string | null] => [id, lib.name])]);
     }
     const results = await Promise.allSettled(
       [...wanted].map(async ([id, name]) => {

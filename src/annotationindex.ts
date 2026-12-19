@@ -62,7 +62,11 @@ export class AnnotationIndex {
     const id = groupId ?? "";
     let run = this.running.get(id);
     if (!run) {
-      run = this.run(groupId).finally(() => this.running.delete(id));
+      const started = this.run(groupId).finally(() => {
+        // clear() may have let a newer refresh take this one's place: leave that one be.
+        if (this.running.get(id) === started) this.running.delete(id);
+      });
+      run = started;
       this.running.set(id, run);
     }
     return run;

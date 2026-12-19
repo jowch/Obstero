@@ -474,3 +474,15 @@ test("the first switch to a new server keeps searching the old entries while it 
   assert.deepEqual(seenDuringLoad, ["/AAAAAAAA"]);
   assert.deepEqual(keys(index, "macrophages"), ["/AAAAAAAA"]);
 });
+
+test("a refresh asked for by sourceChanged() runs even when the one under way fails", async () => {
+  const z = new FakeZotero();
+  z.put("", "AAAAAAAA", "Gut macrophages");
+  const index = new LibraryIndex(z);
+  z.down = true;
+  const first = index.refresh();
+  const second = index.sourceChanged();
+  z.down = false;
+  await Promise.all([first, second]);
+  assert.deepEqual(keys(index, "macrophages"), ["/AAAAAAAA"]);
+});
