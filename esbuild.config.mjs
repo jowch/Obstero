@@ -9,7 +9,13 @@ const staticFiles = ["manifest.json", "styles.css"];
 
 function copyStatic(file) {
   mkdirSync(outdir, { recursive: true });
-  copyFileSync(file, `${outdir}/${file}`);
+  try {
+    copyFileSync(file, `${outdir}/${file}`);
+    return true;
+  } catch (err) {
+    if (err.code === "ENOENT") return false; // mid-save or mid-checkout; the next event copies it
+    throw err;
+  }
 }
 
 const prod = process.argv[2] === "production";
@@ -48,11 +54,9 @@ if (prod) {
   process.exit(0);
 } else {
   await ctx.watch();
-  // Neither file is part of the bundle, so esbuild does not watch them.
-  for (const file of staticFiles) {
-    watch(file, () => {
-      copyStatic(file);
-      console.log(`copied ${file} to ${outdir}/`);
-    });
-  }
+  // Neither file is part of the bundle, so esbuild does not watch them. Watch the
+  // folder, not the files: a rename-based save replaces the file and ends a per-file watch.
+  watch(".", (_event, name) => {
+    if (staticFiles.includes(name) && copyStatic(name)) console.log(`copied ${name} to ${outdir}/`);
+  });
 }
