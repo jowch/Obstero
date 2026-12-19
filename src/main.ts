@@ -725,12 +725,16 @@ class ZiteSettingTab extends PluginSettingTab {
         await this.plugin.saveData(settings);
         this.plugin.reconnect();
         return;
-      case "apiKeySecret":
-        if (typeof value !== "string" || value === settings.apiKeySecret) return;
-        settings.apiKeySecret = value;
+      case "apiKeySecret": {
+        // Clearing the field gives null.
+        const name = typeof value === "string" ? value : "";
+        if (value !== null && typeof value !== "string") return;
+        if (name === settings.apiKeySecret) return;
+        settings.apiKeySecret = name;
         await this.plugin.saveData(settings);
         this.plugin.reconnect();
         return;
+      }
       case "zoteroDataDir":
         if (typeof value !== "string") return;
         // Saved as typed, so the field never loses a space mid-path; zoteroDataDir() trims on read.
