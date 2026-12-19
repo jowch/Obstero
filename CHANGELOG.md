@@ -6,8 +6,6 @@ Each pull request that changes what users see or do adds a line under **Unreleas
 
 ## [Unreleased]
 
-## [0.1.2] - 2026-12-19
-
 ### Fixed
 
 - The **Copy key** button on bibliography entries no longer uses the CSS `all` property, which Obsidian's directory review disallows. It looks the same as before. ([#31])
@@ -63,8 +61,7 @@ These matter only if you installed a development build.
 - A hover card left open when the plugin is disabled or updated now closes. ([#21])
 - Titles with Zotero's rich-text formatting, such as *Balanus amphitrite* or α₂, show in the picker in italics, subscript, superscript, bold or small caps instead of as raw `<i>` and `<sub>` tags with gaps around them. Typing matches the visible words only, so `sub` no longer finds every title with a subscript, and inserted link text never contains tags. ([#19])
 
-[Unreleased]: https://github.com/jowch/Zite/compare/0.1.2...HEAD
-[0.1.2]: https://github.com/jowch/Zite/compare/0.1.1...0.1.2
+[Unreleased]: https://github.com/jowch/Zite/compare/0.1.1...HEAD
 [0.1.1]: https://github.com/jowch/Zite/compare/0.1.0...0.1.1
 [0.1.0]: https://github.com/jowch/Zite/releases/tag/0.1.0
 [#1]: https://github.com/jowch/Zite/pull/1
