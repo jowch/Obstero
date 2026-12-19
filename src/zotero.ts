@@ -473,7 +473,7 @@ export class ZoteroClient {
     try {
       res = await this.sendLocal(`${this.libraryPath(groupId)}/items`, params, {}, false);
     } catch (e) {
-      if (!this.canFallBack(e)) throw e;
+      if (!(await this.shouldFallBack(e))) throw e;
       this.setActive("web");
       return this.searchAnnotations(groupId, query, limit);
     }
