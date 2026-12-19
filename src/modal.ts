@@ -79,6 +79,9 @@ export class CitationModal extends SuggestModal<Suggestion> {
     this.applyMode();
     this.scope.register([], "Tab", () => {
       this.mode = this.mode === "items" ? "annotations" : "items";
+      // Highlights still downloading: the results kept from before are partial, and their re-search
+      // stopped while in item mode, so search again.
+      if (this.mode === "annotations" && this.zotero.annotationLoading?.()) this.annotationResults = null;
       this.applyMode();
       this.inputEl.dispatchEvent(new Event("input"));
       return false;
