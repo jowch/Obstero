@@ -114,7 +114,7 @@ export function noteBlocks(root: DomNode, citations: (ClipCitation | undefined)[
     else if (tag === "UL" || tag === "OL") {
       // A nested list continues its top-level list one level deeper.
       ctx.list = outer.list
-        ? { ...outer.list, nest: outer.list.nest + 1 }
+        ? { group: outer.list.group, ordered: tag === "OL", nest: outer.list.nest + 1 }
         : { group: groups++, ordered: tag === "OL", nest: 0 };
       // Text directly in the list (not in an item) isn't a list item.
       for (let i = 0; i < node.childNodes.length; i++) {

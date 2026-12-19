@@ -39,6 +39,7 @@ export type ClipInline = string | ClipRun | ClipCitation;
 export interface ClipList {
   /** Items with the same group share one Docs list (and its numbering) */
   group: number;
+  /** This item's own list is numbered (each nesting level keeps its own kind) */
   ordered: boolean;
   /** 0 for a top-level item */
   nest: number;
@@ -159,15 +160,19 @@ const BULLETS = ["●", "○", "■"];
 /** Docs' glyph types for 1., a., i. */
 const NUMBERS = [10, 13, 15];
 
-/** A list entity with Docs' default nine levels, as captured. */
-function listEntity(ordered: boolean): unknown {
+/** A list entity with Docs' default nine levels, as captured; `kinds[n]` says if level n is numbered. */
+function listEntity(kinds: (boolean | undefined)[]): unknown {
   const levels: Record<string, unknown> = {};
+  // Numbers run 1., a., i. down consecutive numbered levels and restart at 1. under a bullet.
+  let depth = 0;
   for (let n = 0; n < 9; n++) {
+    const ordered = kinds[n] ?? kinds[0] ?? false;
+    depth = ordered ? depth + 1 : 0;
     levels[`nl_${n}`] = {
-      b_a: ordered && n % 3 === 2 ? 2 : 0,
+      b_a: ordered && depth % 3 === 0 ? 2 : 0,
       b_ifl: INDENT * (n + 1) - INDENT / 2,
       b_il: INDENT * (n + 1),
-      b_gt: ordered ? NUMBERS[n % 3] : 9,
+      b_gt: ordered ? NUMBERS[(depth - 1) % 3] : 9,
       b_sn: 1,
       b_ts: GLYPH_STYLE,
       b_gf: ordered ? `%${n}.` : `%${n}`,
@@ -216,6 +221,15 @@ export function buildSlice(paragraphs: ClipParagraph[], options: SliceOptions = 
   const entityTypes: Record<string, string> = {};
   const usedKeys = new Set<string>();
   const lists = new Map<number, string>();
+  const blocks: ClipBlock[] = paragraphs.map((p) => (Array.isArray(p) ? { runs: p } : p));
+  // Each nesting level of a list keeps the kind (bullets or numbers) of its first item.
+  const kinds = new Map<number, (boolean | undefined)[]>();
+  for (const { list } of blocks) {
+    if (!list) continue;
+    const k = kinds.get(list.group) ?? [];
+    k[Math.min(list.nest, 8)] ??= list.ordered;
+    kinds.set(list.group, k);
+  }
   const newEntity = (): string => {
     let id: string;
     do id = `kix.${random(ENTITY_CHARS, 12, rnd)}`;
@@ -255,7 +269,7 @@ export function buildSlice(paragraphs: ClipParagraph[], options: SliceOptions = 
     if (!id) {
       id = newEntity();
       lists.set(block.list.group, id);
-      entities[id] = listEntity(block.list.ordered);
+      entities[id] = listEntity(kinds.get(block.list.group) ?? []);
       entityTypes[id] = "list";
     }
     return { ...LIST_STYLE, ls_id: id, ls_nest: Math.min(block.list.nest, 8) };
@@ -269,11 +283,11 @@ export function buildSlice(paragraphs: ClipParagraph[], options: SliceOptions = 
     listStyles.set(text.length, lastList);
     text += "\n";
   };
-  paragraphs.forEach((paragraph, p) => {
-    const block: ClipBlock = Array.isArray(paragraph) ? { runs: paragraph } : paragraph;
+  // An empty slice would still carry style entries at offset 0, past its (empty) text.
+  if (!blocks.length) blocks.push({ runs: [] });
+  blocks.forEach((block, p) => {
     if (p > 0) endParagraph();
-    const next = paragraphs[p + 1];
-    lastParagraph = paragraphStyle(block, next && (Array.isArray(next) ? { runs: next } : next));
+    lastParagraph = paragraphStyle(block, blocks[p + 1]);
     lastList = listStyle(block);
     textStyles.set(text.length, textStyle("", block.heading));
     // The Connector reads a link up to the next link break, so a link that directly follows
@@ -320,7 +334,7 @@ export function buildSlice(paragraphs: ClipParagraph[], options: SliceOptions = 
   // A slice copied from Docs ends with a newline. That also keeps every style entry
   // inside the text: a citation that ends the note closes its link on this newline, and an
   // entry past the end of the text crashes Docs on paste.
-  if (paragraphs.length) endParagraph();
+  endParagraph();
   const resolved = {
     dsl_spacers: text,
     dsl_styleslices: [

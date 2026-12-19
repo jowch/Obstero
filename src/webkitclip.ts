@@ -61,7 +61,9 @@ function run(argv) {
   const board = $.NSPasteboard.generalPasteboard;
   const types = ObjC.deepUnwrap(board.types).filter((t) => t !== argv[1]);
   // Something else was copied since our copy: leave it alone.
-  if (!types.includes("org.chromium.web-custom-data")) return "changed";
+  const expected = $.NSString.stringWithContentsOfFileEncodingError(argv[2], $.NSUTF8StringEncoding, $());
+  const text = board.stringForType("public.utf8-plain-text");
+  if (!types.includes("org.chromium.web-custom-data") || text.isNil() || !text.isEqualToString(expected)) return "changed";
   const saved = types.map((t) => [t, board.dataForType(t)]);
   board.clearContents;
   board.declareTypesOwner(types.concat([argv[1]]), $());
@@ -71,15 +73,18 @@ function run(argv) {
 
 /**
  * Adds a type to the macOS clipboard, keeping what is there, through the system's JavaScript
- * for Automation. Resolves false if it couldn't.
+ * for Automation, if the clipboard still holds our copy (its plain text is `text`). Resolves
+ * false if it couldn't.
  */
-export async function addMacPasteboardType(type: string, bytes: Uint8Array): Promise<boolean> {
+export async function addMacPasteboardType(type: string, bytes: Uint8Array, text: string): Promise<boolean> {
   const dir = await mkdtemp(join(tmpdir(), "zotsidian-"));
   const file = join(dir, "clip.bin");
+  const textFile = join(dir, "text.txt");
   try {
     await writeFile(file, bytes);
+    await writeFile(textFile, text, "utf8");
     const out = await new Promise<string>((resolve) =>
-      execFile("osascript", ["-l", "JavaScript", "-e", ADD_TYPE_SCRIPT, file, type], { timeout: 5000 }, (err, stdout) =>
+      execFile("osascript", ["-l", "JavaScript", "-e", ADD_TYPE_SCRIPT, file, type, textFile], { timeout: 5000 }, (err, stdout) =>
         resolve(err ? "" : String(stdout).trim()),
       ),
     );

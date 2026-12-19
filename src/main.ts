@@ -79,8 +79,18 @@ export default class ZotsidianPlugin extends Plugin {
       editorCallback: (editor) => new CitationModal(this.app, this.library, editor).open(),
     });
     this.addCommand({
+      id: "copy-google-docs",
+      name: "Copy for Google Docs",
+      checkCallback: (checking) => {
+        const file = this.app.workspace.getActiveFile();
+        if (!file || file.extension !== "md") return false;
+        if (!checking) void this.copyDocsClip(file);
+        return true;
+      },
+    });
+    this.addCommand({
       id: "export-google-docs",
-      name: "Export to Google Docs",
+      name: "Export to Google Docs (file for a new Doc)",
       checkCallback: (checking) => {
         const file = this.app.workspace.getActiveFile();
         if (!file || file.extension !== "md") return false;
@@ -89,22 +99,12 @@ export default class ZotsidianPlugin extends Plugin {
       },
     });
     this.addCommand({
-      id: "copy-google-docs",
-      name: "Copy for Google Docs (Zotero transfer)",
+      id: "copy-google-docs-new-doc",
+      name: "Copy for a new Google Doc (Zotero transfer format)",
       checkCallback: (checking) => {
         const file = this.app.workspace.getActiveFile();
         if (!file || file.extension !== "md") return false;
         if (!checking) void this.copyGoogleDocs(file);
-        return true;
-      },
-    });
-    this.addCommand({
-      id: "copy-google-docs-live",
-      name: "Copy for Google Docs (paste anywhere, experimental)",
-      checkCallback: (checking) => {
-        const file = this.app.workspace.getActiveFile();
-        if (!file || file.extension !== "md") return false;
-        if (!checking) void this.copyDocsClip(file);
         return true;
       },
     });
@@ -282,7 +282,13 @@ export default class ZotsidianPlugin extends Plugin {
       new Notice(`Copy failed: ${e instanceof Error ? e.message : String(e)}`, 10000);
       return;
     }
-    const data = { "text/plain": result.text, "text/html": result.html, [SLICE_MIME]: result.slice };
+    if (!result.text.trim()) {
+      new Notice("Nothing to copy: the note has no text.");
+      return;
+    }
+    // Docs' soft line break is a vertical tab; other apps get a plain newline.
+    const plain = result.text.replace(/\u000b/g, "\n");
+    const data = { "text/plain": plain, "text/html": result.html, [SLICE_MIME]: result.slice };
     let msg =
       `Copied. Paste it anywhere in a Google Doc. The Zotero Connector links the citations; ` +
       `then choose Zotero → Refresh to format and number them.`;
@@ -296,7 +302,7 @@ export default class ZotsidianPlugin extends Plugin {
           [SLICE_MIME, result.slice],
           ["text/html", result.html],
         ]);
-        addMacPasteboardType(WEBKIT_CUSTOM_TYPE, bytes).then(
+        addMacPasteboardType(WEBKIT_CUSTOM_TYPE, bytes, plain).then(
           (ok) => ok || console.warn("Zotsidian: couldn't add Safari's clipboard data"),
           (err) => console.warn("Zotsidian: couldn't add Safari's clipboard data", err),
         );

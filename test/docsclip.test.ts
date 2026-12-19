@@ -193,3 +193,17 @@ test("paragraphs get space after, except between items of one list or lines of o
   const para = resolvedOf(json).slice("paragraph").stsl_styles;
   assert.deepEqual([1, 3, 5, 7, 9, 11].map((i) => para[i].ps_sa), [8, 0, 8, 0, 8, 8]);
 });
+
+test("each nesting level keeps its own list kind, and an empty note still ends inside its text", () => {
+  const { json } = buildSlice([
+    { runs: ["item"], list: { group: 0, ordered: false, nest: 0 } },
+    { runs: ["step"], list: { group: 0, ordered: true, nest: 1 } },
+  ]);
+  const { resolved, slice } = resolvedOf(json);
+  const levels = resolved.dsl_entitymap[slice("list").stsl_styles[4].ls_id].le_nb;
+  assert.deepEqual([levels.nl_0.b_gt, levels.nl_1.b_gt, levels.nl_1.b_gf, levels.nl_2.b_gt], [9, 10, "%1.", 9]);
+
+  const empty = buildSlice([]);
+  assert.equal(empty.text, "\n");
+  for (const s of resolvedOf(empty.json).resolved.dsl_styleslices) assert.ok(s.stsl_styles.length <= 1, s.stsl_type);
+});
