@@ -72,3 +72,8 @@ test("a list item's later paragraphs are indented under it, not new items", () =
     [[0, undefined, undefined], [undefined, 1, undefined], [undefined, 1, true], [0, undefined, undefined]],
   );
 });
+
+test("an ordered list's start attribute carries over", () => {
+  const blocks = noteBlocks(el("ol", { start: "3" }, el("li", null, "c")), []);
+  assert.deepEqual(blocks[0].list, { group: 0, ordered: true, nest: 0, start: 3 });
+});

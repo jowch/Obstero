@@ -232,3 +232,10 @@ test("code block lines stay together; indented item paragraphs keep their indent
   assert.deepEqual([para[1].ps_sa, para[3].ps_sa], [0, 8]);
   assert.deepEqual([para[5].ps_il, para[5].ps_ifl], [36, 36]);
 });
+
+test("a numbered list keeps its start number", () => {
+  const { json } = buildSlice([{ runs: ["b"], list: { group: 0, ordered: true, nest: 0, start: 2 } }]);
+  const { resolved, slice } = resolvedOf(json);
+  const levels = resolved.dsl_entitymap[slice("list").stsl_styles[1].ls_id].le_nb;
+  assert.deepEqual([levels.nl_0.b_sn, levels.nl_1.b_sn], [2, 1]);
+});

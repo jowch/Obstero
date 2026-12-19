@@ -84,7 +84,7 @@ export async function addMacPasteboardType(type: string, bytes: Uint8Array, text
     await writeFile(file, bytes);
     await writeFile(textFile, text, "utf8");
     const out = await new Promise<string>((resolve) =>
-      execFile("osascript", ["-l", "JavaScript", "-e", ADD_TYPE_SCRIPT, file, type, textFile], { timeout: 5000 }, (err, stdout) =>
+      execFile("osascript", ["-l", "JavaScript", "-e", ADD_TYPE_SCRIPT, file, type, textFile], { timeout: 20000 }, (err, stdout) =>
         resolve(err ? "" : String(stdout).trim()),
       ),
     );

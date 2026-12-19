@@ -24,7 +24,11 @@ function simplify(root: HTMLElement): void {
   root.querySelectorAll("a.internal-link").forEach((a) => a.replaceWith(document.createTextNode(a.textContent ?? "")));
   root.querySelectorAll("*").forEach((el) => {
     for (const attr of Array.from(el.attributes)) {
-      if (!(el.tagName === "A" && attr.name === "href") && !(el.tagName === "IMG" && attr.name === "src")) {
+      const keep =
+        (el.tagName === "A" && attr.name === "href") ||
+        (el.tagName === "IMG" && attr.name === "src") ||
+        (el.tagName === "OL" && attr.name === "start");
+      if (!keep) {
         el.removeAttribute(attr.name);
       }
     }

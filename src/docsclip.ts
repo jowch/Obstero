@@ -43,6 +43,8 @@ export interface ClipList {
   ordered: boolean;
   /** 0 for a top-level item */
   nest: number;
+  /** First number of a numbered list, when not 1 */
+  start?: number;
 }
 
 export interface ClipBlock {
@@ -165,7 +167,7 @@ const BULLETS = ["●", "○", "■"];
 const NUMBERS = [10, 13, 15];
 
 /** A list entity with Docs' default nine levels, as captured; `kinds[n]` says if level n is numbered. */
-function listEntity(kinds: (boolean | undefined)[]): unknown {
+function listEntity(kinds: (boolean | undefined)[], start = 1): unknown {
   const levels: Record<string, unknown> = {};
   // Numbers run 1., a., i. down consecutive numbered levels and restart at 1. under a bullet.
   let depth = 0;
@@ -177,7 +179,7 @@ function listEntity(kinds: (boolean | undefined)[]): unknown {
       b_ifl: INDENT * (n + 1) - INDENT / 2,
       b_il: INDENT * (n + 1),
       b_gt: ordered ? NUMBERS[(depth - 1) % 3] : 9,
-      b_sn: 1,
+      b_sn: n === 0 ? start : 1,
       b_ts: GLYPH_STYLE,
       b_gf: ordered ? `%${n}.` : `%${n}`,
       b_gs: ordered ? "" : BULLETS[n % 3],
@@ -274,7 +276,7 @@ export function buildSlice(paragraphs: ClipParagraph[], options: SliceOptions = 
     if (!id) {
       id = newEntity();
       lists.set(block.list.group, id);
-      entities[id] = listEntity(kinds.get(block.list.group) ?? []);
+      entities[id] = listEntity(kinds.get(block.list.group) ?? [], block.list.start);
       entityTypes[id] = "list";
     }
     return { ...LIST_STYLE, ls_id: id, ls_nest: Math.min(block.list.nest, 8) };
