@@ -177,8 +177,11 @@ export default class ZitePlugin extends Plugin {
     this.library.destroy();
     if (this.rerenderTimer !== null) window.clearTimeout(this.rerenderTimer);
     // Reading view would otherwise keep what this copy drew, and an update or reload then adds
-    // a second bibliography next to the old one.
-    this.forEachCitingView(new Set(["*"]), (view) => view.previewMode.rerender(true));
+    // a second bibliography next to the old one. Wait a tick: Obsidian unregisters the
+    // post-processor only after onunload returns, and a rerender before that would redraw it all.
+    const views: MarkdownView[] = [];
+    this.forEachCitingView(new Set(["*"]), (view) => views.push(view));
+    window.setTimeout(() => views.forEach((view) => view.previewMode.rerender(true)), 0);
   }
 
   /** A status-bar item that appears only while Zotero is offline, and pings on focus or note open. */
