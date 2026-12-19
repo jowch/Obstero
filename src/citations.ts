@@ -154,41 +154,57 @@ export function groupsInLines(
   return groups.filter((g) => g.from >= from && g.from < to);
 }
 
+export interface RenderedLink {
+  item: ItemRef;
+  text: string;
+}
+
 /**
- * Matches rendered links (in document order; null for links that are not citations) to the
- * section's parsed links, in order, as a longest common subsequence of item ids. Rendered links
- * the parser does not read (such as reference-style links) and parsed links that did not render
- * as links are both skipped. Returns each group whose links were all matched, with the positions
- * of its rendered links; the caller leaves other groups as links. When an unread link cites the
- * same item as a parsed link next to it, the earlier of the two is matched.
+ * Matches the rendered citation links of a section (in document order) to the section's parsed
+ * groups, in order. A group matches a run of consecutive rendered links with the same items. The
+ * match covers as many parsed links as it can, so rendered links the parser does not read (such
+ * as reference-style links) and parsed links that did not render as links are both skipped; among
+ * equal matches it prefers links whose text matches. Returns each matched group with the
+ * positions of its rendered links; the caller leaves the rest as links.
  */
 export function matchRenderedLinks(
   groups: CitationGroup[],
-  rendered: (ItemRef | null)[],
+  rendered: RenderedLink[],
 ): { group: CitationGroup; positions: number[] }[] {
-  const expected = groups.flatMap((g) => g.links.map((l) => itemId(l.item)));
-  const got = rendered.map((r) => (r ? itemId(r) : null));
-  const n = expected.length;
-  const m = got.length;
-  // lcs[i][j]: length of the longest common subsequence of expected[i..] and got[j..].
-  const lcs = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0));
+  const n = groups.length;
+  const m = rendered.length;
+  // Score of matching group i at rendered position j, or -1 if its items differ there.
+  const score = (i: number, j: number): number => {
+    const links = groups[i].links;
+    if (j + links.length > m) return -1;
+    let s = 0;
+    for (let k = 0; k < links.length; k++) {
+      const r = rendered[j + k];
+      if (itemId(r.item) !== itemId(links[k].item)) return -1;
+      s += r.text === links[k].text ? 3 : 2;
+    }
+    return s;
+  };
+  // best[i][j]: best total score for groups i.. against rendered links j..
+  const best = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0));
   for (let i = n - 1; i >= 0; i--) {
-    for (let j = m - 1; j >= 0; j--) {
-      lcs[i][j] = expected[i] === got[j] ? lcs[i + 1][j + 1] + 1 : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
+    for (let j = m; j >= 0; j--) {
+      let b = Math.max(best[i + 1][j], j < m ? best[i][j + 1] : 0);
+      const s = j < m ? score(i, j) : -1;
+      if (s >= 0) b = Math.max(b, s + best[i + 1][j + groups[i].links.length]);
+      best[i][j] = b;
     }
   }
-  const found = new Array<number | undefined>(n).fill(undefined);
-  for (let i = 0, j = 0; i < n && j < m; ) {
-    if (expected[i] === got[j]) found[i++] = j++;
-    else if (lcs[i + 1][j] >= lcs[i][j + 1]) i++;
-    else j++;
-  }
   const result: { group: CitationGroup; positions: number[] }[] = [];
-  let k = 0;
-  for (const group of groups) {
-    const positions = found.slice(k, k + group.links.length);
-    k += group.links.length;
-    if (positions.every((p) => p !== undefined)) result.push({ group, positions: positions as number[] });
+  for (let i = 0, j = 0; i < n && j < m; ) {
+    const len = groups[i].links.length;
+    const s = score(i, j);
+    if (s >= 0 && best[i][j] === s + best[i + 1][j + len]) {
+      result.push({ group: groups[i], positions: Array.from({ length: len }, (_, k) => j + k) });
+      i++;
+      j += len;
+    } else if (best[i][j] === best[i + 1][j]) i++;
+    else j++;
   }
   return result;
 }

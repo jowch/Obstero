@@ -11,6 +11,7 @@ import {
   itemUri,
   matchRenderedLinks,
   parseItemUri,
+  type RenderedLink,
 } from "./citations.ts";
 import { ItemCache, type ItemState } from "./cache.ts";
 import { plainText } from "./zotero.ts";
@@ -102,6 +103,16 @@ function blankText(node: Node | null): boolean {
   return node?.nodeType === Node.TEXT_NODE && /^[ \t]*$/.test(node.textContent ?? "");
 }
 
+/** The blank text nodes between two sibling links, or null if anything else lies between them. */
+function gapBetween(a: Node, b: Node): Node[] | null {
+  const gap: Node[] = [];
+  for (let n = a.nextSibling; n !== b; n = n.nextSibling) {
+    if (!n || !blankText(n)) return null;
+    gap.push(n);
+  }
+  return gap;
+}
+
 /**
  * Replaces zotero:// links in a rendered section with numbers, using the numbering of the whole
  * note. groups are the note's parsed groups for this section; which links form one citation is
@@ -113,23 +124,25 @@ export function processReadingSection(
   index: CitationIndex,
   cache: ItemCache,
 ): void {
-  const anchors = Array.from(el.querySelectorAll("a"));
-  const refs = anchors.map((a) => parseItemUri(a.getAttr("href") ?? ""));
-  for (const { group, positions } of matchRenderedLinks(groups, refs)) {
+  const anchors: HTMLAnchorElement[] = [];
+  const rendered: RenderedLink[] = [];
+  for (const a of Array.from(el.querySelectorAll("a"))) {
+    const item = parseItemUri(a.getAttr("href") ?? "");
+    if (!item) continue;
+    anchors.push(a);
+    rendered.push({ item, text: a.textContent ?? "" });
+  }
+  for (const { group, positions } of matchRenderedLinks(groups, rendered)) {
     const members = positions.map((p) => anchors[p]);
+    // A group's links render side by side; if these do not, the match is wrong, so leave them.
+    const gaps = members.slice(1).map((m, i) => gapBetween(members[i], m));
+    if (gaps.some((g) => g === null)) continue;
     cache.request(group.links.map((l) => l.item));
-    // The spaces between the links of a group go with them.
-    for (let i = 1; i < members.length; i++) {
-      for (let n: Node | null = members[i].previousSibling; n && n !== members[i - 1] && blankText(n); ) {
-        const prev = n.previousSibling;
-        n.parentNode?.removeChild(n);
-        n = prev;
-      }
-    }
     members[0].replaceWith(
       renderCitation({ refs: group.links.map((l) => l.item), texts: group.links.map((l) => l.text) }, index, cache),
     );
     for (const a of members.slice(1)) a.remove();
+    for (const n of gaps.flat()) n?.parentNode?.removeChild(n);
   }
 }
 
