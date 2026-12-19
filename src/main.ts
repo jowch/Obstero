@@ -176,6 +176,8 @@ export default class ZitePlugin extends Plugin {
       id: "refresh-citations",
       name: "Reload citations from Zotero",
       callback: () => {
+        // Also looks the API key up again, in case its access changed on zotero.org.
+        this.client.reset();
         this.cache.clear();
         this.annotations.clear();
         this.library.reload().catch(() => {});

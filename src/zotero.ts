@@ -5,7 +5,17 @@ import { type CslItem, ZoteroError, type ZoteroItem } from "./csl.ts";
 import type { StyleCitation } from "./display.ts";
 import { type AnnotationData, type AnnotationInfo, toAnnotations } from "./annotations.ts";
 import { AnnotationIndex, type RawAnnotation } from "./annotationindex.ts";
-import { type KeyAccess, WEB_BASE, type ZoteroSource, canReadGroup, parseKeyAccess, webError, webPath } from "./webapi.ts";
+import {
+  type KeyAccess,
+  WEB_BASE,
+  type ZoteroSource,
+  canReadGroup,
+  cslIsNote,
+  parseKeyAccess,
+  styleUrl,
+  webError,
+  webPath,
+} from "./webapi.ts";
 
 interface ApiItem {
   key: string;
@@ -86,6 +96,15 @@ export class ZoteroClient {
   private webPausedUntil = 0;
   /** The user the current API key belongs to, once looked up */
   private webUserId: number | null = null;
+  /** Answers that came from the web API */
+  private webResponses = new WeakSet<RequestUrlResponse>();
+  /** Whether each style is a note style, read from its CSL file, by style ID */
+  private noteStyles = new Map<string, Promise<boolean | null>>();
+  /**
+   * False from auto mode's return to the app until the app formats something: just after Zotero
+   * starts, its first formatted request can hang for a minute, so those go to the web meanwhile.
+   */
+  private localWarm = true;
 
   constructor(private options: ClientOptions) {}
 
@@ -109,6 +128,7 @@ export class ZoteroClient {
   /** Forgets the key lookup, web annotations and which API answered last, after a settings change. */
   reset(): void {
     this.keyAccess = null;
+    this.localWarm = true;
     this.webUserId = null;
     this.webPausedUntil = 0;
     this.webAnnotations.clear();
@@ -139,20 +159,30 @@ export class ZoteroClient {
   ): Promise<RequestUrlResponse> {
     const target = this.target();
     if (target === "web") return this.sendWeb(path, params, headers, slow);
+    // Only formatted entries go to the web in the app's stead: the picker's pages must match the app's versions.
+    const formatted = params.include?.includes("bib") ?? false;
+    if (formatted && !this.localWarm && this.canUseWeb()) {
+      try {
+        return await this.sendWeb(path, params, withoutVersion(headers), slow);
+      } catch {
+        // The web is no help: ask the app after all.
+      }
+    }
     try {
       return await this.sendLocal(path, params, headers, slow);
     } catch (e) {
-      // In auto mode, Zotero being away sends this request, and the ones after it, to the web API.
-      if (!(await this.shouldFallBack(e))) throw e;
-      // The app's library versions mean nothing to the web API, so ask unconditionally.
-      const { "If-Modified-Since-Version": _since, ...rest } = headers;
+      if (!this.canFallBack(e)) throw e;
+      // Zotero away: this request and the ones after it go to the web. Zotero running but stuck on
+      // this one (a timeout while it still answers a ping): only this one does, and Zite stays.
+      const away = await this.shouldFallBack(e);
+      if (!away && !formatted) throw e;
       let res;
       try {
-        res = await this.sendWeb(path, params, rest, slow);
+        res = await this.sendWeb(path, params, withoutVersion(headers), slow);
       } catch (web) {
-        throw bothFailed(web);
+        throw away ? bothFailed(web) : e;
       }
-      this.setActive("web");
+      if (away) this.setActive("web");
       return res;
     }
   }
@@ -174,7 +204,24 @@ export class ZoteroClient {
   }
 
   private canFallBack(e: unknown): boolean {
-    return this.options.getSource() === "auto" && !!this.options.getApiKey() && e instanceof ZoteroError && e.kind !== "http";
+    return this.canUseWeb() && e instanceof ZoteroError && e.kind !== "http";
+  }
+
+  /** Auto mode with a key: the web can stand in for the app. */
+  private canUseWeb(): boolean {
+    return this.options.getSource() === "auto" && !!this.options.getApiKey();
+  }
+
+  /** Sends one formatted request to the app in the background, so it is warm before Zite relies on it. */
+  private warmUp(): void {
+    this.localWarm = false;
+    const params = { limit: "1", include: "bib", style: this.getStyle() };
+    void this.sendLocal("/users/0/items/top", params, {}, true)
+      .catch(() => this.sendLocal("/users/0/items/top", params, {}, true))
+      .then(
+        () => (this.localWarm = true),
+        () => (this.localWarm = true),
+      );
   }
 
   private async sendLocal(
@@ -242,6 +289,7 @@ export class ZoteroClient {
     if (pause > 0) await new Promise((resolve) => window.setTimeout(resolve, pause));
     const access = await this.access(key);
     const res = await this.sendWebRaw(webPath(path, access.userId), params, headers, key, slow);
+    this.webResponses.add(res);
     const wait = waitSeconds(res);
     if (wait > 0) this.webPausedUntil = Date.now() + wait * 1000;
     if (res.status !== 200 && res.status !== 304) {
@@ -334,6 +382,7 @@ export class ZoteroClient {
     // In auto mode, try the Zotero app first even while on the web, so Zite goes back once it opens.
     try {
       await this.sendLocal("/users/0/items/top", params, {}, false);
+      if (this.active === "web" && this.canUseWeb()) this.warmUp();
       this.setActive("local");
     } catch (e) {
       if (!this.canFallBack(e)) throw e;
@@ -565,6 +614,22 @@ export class ZoteroClient {
     return toAnnotations(groupId, annotations, parents);
   }
 
+  /** Whether a style is a note style, from its CSL file on zotero.org; null if unknown. Asked once per style. */
+  private styleIsNote(style: string): Promise<boolean | null> {
+    let answer = this.noteStyles.get(style);
+    if (!answer) {
+      answer = withTimeout(requestUrl({ url: styleUrl(style), throw: false }), REQUEST_TIMEOUT_MS)
+        .then((res) => (res.status === 200 ? cslIsNote(res.text) : null))
+        .catch(() => null);
+      // Only a clear answer is kept; a failed read is tried again next time.
+      void answer.then((note) => {
+        if (note === null) this.noteStyles.delete(style);
+      });
+      this.noteStyles.set(style, answer);
+    }
+    return answer;
+  }
+
   /** Fetches items with CSL-JSON and a formatted entry, batched by library. */
   async fetch(refs: ItemRef[]): Promise<Map<string, ZoteroItem>> {
     const out = new Map<string, ZoteroItem>();
@@ -577,24 +642,40 @@ export class ZoteroClient {
     for (const [groupId, keys] of byLibrary) {
       for (let i = 0; i < keys.length; i += 50) {
         const chunk = keys.slice(i, i + 50);
-        const items = await this.get(`${this.libraryPath(groupId)}/items`, {
-          itemKey: chunk.join(","),
-          // The in-text citation comes along so switching citation display needs no refetch.
-          include: "data,csljson,bib,citation",
-          style: this.getStyle(),
-          // The web API returns 25 items unless asked for more.
-          limit: String(chunk.length),
-        }, true);
+        const style = this.getStyle();
+        const res = await this.request(
+          `${this.libraryPath(groupId)}/items`,
+          {
+            itemKey: chunk.join(","),
+            // The in-text citation comes along so switching citation display needs no refetch.
+            include: "data,csljson,bib,citation",
+            style,
+            // The web API returns 25 items unless asked for more.
+            limit: String(chunk.length),
+          },
+          {},
+          true,
+        );
+        // The web API doesn't mark note-style citations as the app does, so ask the style itself.
+        const note = this.webResponses.has(res) ? await this.styleIsNote(style) : null;
         const wanted = new Set(chunk);
-        for (const api of items) {
+        for (const api of res.json as ApiItem[]) {
           if (!wanted.has(api.key)) continue;
           const item = this.convert(api, groupId);
-          if (item) out.set(itemId(item.ref), item);
+          if (!item) continue;
+          if (note !== null && item.citation) item.citation = { ...item.citation, note };
+          out.set(itemId(item.ref), item);
         }
       }
     }
     return out;
   }
+}
+
+/** The app's library versions mean nothing to the web API, so a request sent there asks unconditionally. */
+function withoutVersion(headers: Record<string, string>): Record<string, string> {
+  const { "If-Modified-Since-Version": _since, ...rest } = headers;
+  return rest;
 }
 
 function byLibrary(refs: ItemRef[]): Map<string | null, string[]> {

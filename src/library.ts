@@ -177,8 +177,18 @@ export class LibraryIndex {
     const { id: serverId } = this.source.server();
     if (serverId !== null) {
       if (this.serverId !== null && serverId !== this.serverId) {
-        if (this.libraries.size) this.snapshots.set(this.serverId, this.libraries);
-        this.libraries = this.snapshots.get(serverId) ?? new Map<string, Library>();
+        const previous = this.libraries;
+        if (previous.size) this.snapshots.set(this.serverId, previous);
+        // First visit to this server: it must load in full, but it holds the same synced library,
+        // so the picker keeps searching the old entries until the new ones land.
+        this.libraries =
+          this.snapshots.get(serverId) ??
+          new Map(
+            [...previous].map(([id, lib]): [string, Library] => [
+              id,
+              { name: lib.name, version: null, loaded: false, versions: new Map(), entries: new Map(lib.entries) },
+            ]),
+          );
         this.snapshots.delete(serverId);
         changed = true;
       }

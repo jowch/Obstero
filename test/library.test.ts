@@ -448,3 +448,29 @@ test("sourceChanged() during a refresh runs another one after it", async () => {
   await Promise.all([first, second]);
   assert.equal(z.calls.filter((c) => c === "groups").length, 2);
 });
+
+test("the first switch to a new server keeps searching the old entries while it loads", async () => {
+  const app = new FakeZotero();
+  app.put("", "AAAAAAAA", "Gut macrophages");
+  const web = new FakeZotero();
+  web.serverId = "web";
+  web.put("", "AAAAAAAA", "Gut macrophages");
+  let current = app;
+  let seenDuringLoad: string[] | null = null;
+  const index = new LibraryIndex({
+    groups: () => current.groups(),
+    versions: (g, s) => current.versions(g, s),
+    topItems: async (g, s, l) => {
+      if (current === web) seenDuringLoad ??= keys(index, "macrophages");
+      return current.topItems(g, s, l);
+    },
+    items: (g, k) => current.items(g, k),
+    recentItems: (g, l) => current.recentItems(g, l),
+    server: () => current.server(),
+  });
+  await index.refresh();
+  current = web;
+  await index.refresh();
+  assert.deepEqual(seenDuringLoad, ["/AAAAAAAA"]);
+  assert.deepEqual(keys(index, "macrophages"), ["/AAAAAAAA"]);
+});

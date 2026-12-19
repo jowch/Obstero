@@ -2,6 +2,23 @@
 import { ZoteroError } from "./csl.ts";
 
 export const WEB_BASE = "https://api.zotero.org";
+/** Where Zotero's style repository serves each style's CSL file */
+export const STYLES_BASE = "https://www.zotero.org/styles/";
+
+/** The CSL file for a style ID or URL, as the web API's style parameter takes either. */
+export function styleUrl(style: string): string {
+  return /^https?:\/\//.test(style) ? style : `${STYLES_BASE}${encodeURIComponent(style)}`;
+}
+
+/**
+ * Whether a CSL style is a note style, from its citation-format category (independent and dependent
+ * styles both have it). Null if the file names none. The web API, unlike the local one, doesn't
+ * mark note-style citations, so Zite reads the style itself.
+ */
+export function cslIsNote(xml: string): boolean | null {
+  const m = /<category\b[^>]*\bcitation-format\s*=\s*["']([^"']+)["']/.exec(xml);
+  return m ? m[1] === "note" : null;
+}
 
 /**
  * Where Zite reads Zotero from. auto: the Zotero app's local API, and the web API while the app

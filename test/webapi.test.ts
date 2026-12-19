@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { canReadGroup, isZoteroSource, parseKeyAccess, webError, webPath } from "../src/webapi.ts";
+import { canReadGroup, cslIsNote, isZoteroSource, parseKeyAccess, styleUrl, webError, webPath } from "../src/webapi.ts";
 import { ZoteroError, isUnavailable } from "../src/csl.ts";
 
 test("webPath names the user in place of the local API's /users/0", () => {
@@ -58,4 +58,15 @@ test("isZoteroSource", () => {
   assert.equal(isZoteroSource("web"), true);
   assert.equal(isZoteroSource("toString"), false);
   assert.equal(isZoteroSource(3), false);
+});
+
+test("cslIsNote reads the style's citation format", () => {
+  assert.equal(cslIsNote('<info><category citation-format="note"/><category field="history"/></info>'), true);
+  assert.equal(cslIsNote("<info><category citation-format='author-date'/></info>"), false);
+  assert.equal(cslIsNote('<info><category field="biology"/></info>'), null);
+});
+
+test("styleUrl takes a style ID or a URL", () => {
+  assert.equal(styleUrl("apa"), "https://www.zotero.org/styles/apa");
+  assert.equal(styleUrl("https://example.org/my.csl"), "https://example.org/my.csl");
 });
