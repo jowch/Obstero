@@ -19,3 +19,25 @@ jobs:
       - run: npm run lint:css
       - run: npm run build
       - run: npm test
+
+  # Zite in a real Obsidian against a fake Zotero, plus performance checks. See CONTRIBUTING.md.
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      # Obsidian downloads. A new Obsidian release misses the cache and is downloaded once.
+      - uses: actions/cache@v4
+        with:
+          path: .obsidian-cache
+          key: obsidian-${{ hashFiles('package-lock.json', 'manifest.json') }}-${{ github.run_id }}
+          restore-keys: obsidian-
+      - name: Performance summary header
+        run: printf '### Performance\n\n| Measurement | Value | Budget |\n| --- | --- | --- |\n' >> "$GITHUB_STEP_SUMMARY"
+      - run: xvfb-run -a npm run test:e2e
