@@ -48,6 +48,9 @@ export interface ClipList {
   /** Bullets (false) or numbers (true) for each level of this item's Docs list, shared by
    *  the items of that list; worked out from the items when absent */
   kinds?: (boolean | undefined)[];
+  /** The top-level list this item is in, when it differs from group (a nested list of the
+   *  other kind); items of one top-level list sit close together */
+  top?: number;
 }
 
 export interface ClipBlock {
@@ -251,7 +254,7 @@ export function buildSlice(paragraphs: ClipParagraph[], options: SliceOptions = 
     // items of one list or the lines of one quote.
     const together =
       next &&
-      ((block.list && next.list?.group === block.list.group) ||
+      ((block.list && next.list && (next.list.top ?? next.list.group) === (block.list.top ?? block.list.group)) ||
         (block.codeLine && next.codeLine) ||
         (block.quote && next.quote && !block.list && !next.list && !next.heading));
     const style: Record<string, unknown> = { ...PARAGRAPH_STYLE, ps_sa: together ? 0 : PARAGRAPH_SPACE };

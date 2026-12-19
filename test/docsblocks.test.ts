@@ -99,4 +99,5 @@ test("a nested list of the other kind starts its own Docs list; deeper lists fol
   assert.deepEqual(groups, { a: 0, x: 0, b: 0, y: 1, q: 1, c: 0, z: 0 });
   const y = blocks.find((b) => (b.runs[0] as { text: string }).text === "y")!;
   assert.deepEqual(y.list!.kinds, [false, false, true]);
+  assert.equal(y.list!.top, 0);
 });

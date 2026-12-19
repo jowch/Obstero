@@ -255,3 +255,14 @@ test("a list's own level kinds, when given, set its glyphs", () => {
   assert.deepEqual([own.nl_1.b_gt, own.nl_2.b_gt, own.nl_2.b_gf], [9, 10, "%2."]);
   assert.equal(resolved.dsl_entitymap[lists[5].ls_id].le_nb.nl_1.b_gt, 10);
 });
+
+test("items of one top-level list stay tight across a nested list of its own", () => {
+  const { json } = buildSlice([
+    { runs: ["b"], list: { group: 0, ordered: false, nest: 0 } },
+    { runs: ["y"], list: { group: 1, ordered: false, nest: 1, top: 0 } },
+    { runs: ["c"], list: { group: 0, ordered: false, nest: 0 } },
+    ["after"],
+  ]);
+  const para = resolvedOf(json).slice("paragraph").stsl_styles;
+  assert.deepEqual([1, 3, 5].map((i) => para[i].ps_sa), [0, 0, 8]);
+});

@@ -129,10 +129,12 @@ export function noteBlocks(root: DomNode, citations: (ClipCitation | undefined)[
       if (parent && (parent.kinds![Math.min(nest, 8)] ?? ordered) === ordered) {
         parent.kinds![Math.min(nest, 8)] = ordered;
         ctx.list = { group: parent.group, ordered, nest, kinds: parent.kinds };
+        if (parent.top !== undefined) ctx.list.top = parent.top;
       } else {
         const kinds = parent ? parent.kinds!.slice(0, Math.min(nest, 8)) : [];
         kinds[Math.min(nest, 8)] = ordered;
         ctx.list = { group: groups++, ordered, nest, kinds };
+        if (parent) ctx.list.top = parent.top ?? parent.group;
       }
       const start = Number(node.getAttribute?.("start") ?? 1);
       if (!outer.list && tag === "OL" && Number.isInteger(start) && start > 1) ctx.list.start = start;
