@@ -217,14 +217,15 @@ export function matchRenderedLinks(
   const score = (i: number, j: number): number => {
     const links = groups[i].links;
     if (j + links.length > m) return -1;
-    let s = 0;
+    // Matched links count most, then matching text; each group costs a little, so that one group
+    // wins over two with the same links.
+    let s = -1;
     for (let k = 0; k < links.length; k++) {
       const r = rendered[j + k];
       if (itemId(r.item) !== itemId(links[k].item) || (k > 0 && !r.joined)) return -1;
-      s += r.text === links[k].text ? 3 : 2;
+      s += r.text === links[k].text ? 10_010 : 10_000;
     }
-    // One group over two with the same links: the parsed grouping wins ties.
-    return s - 1;
+    return s;
   };
   // best[i][j]: best total score for groups i.. against rendered links j..
   const best = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0));

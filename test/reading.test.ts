@@ -140,3 +140,10 @@ test("footnoteGroups keeps groups in inline footnotes", () => {
   const keys = footnoteGroups(groups, text).map((g) => g.links.map((l) => l.item.key[0]).join(""));
   assert.deepEqual(keys, ["BC"]);
 });
+
+test("matching more links wins over matching text", () => {
+  const groups = indexCitations(`[x](${uri(B)}) and [x](${uri(B)}) and [y](${uri(A)})`).groups;
+  const r = (k: string, joined: boolean) => ({ item: parseItemUri(uri(k))!, text: "y", joined });
+  const got = matchRenderedLinks(groups, [r(A, false), r(B, true), r(B, false), r(B, false)]);
+  assert.equal(got.flatMap((g) => g.positions).length, 2);
+});
