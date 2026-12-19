@@ -164,12 +164,17 @@ export class LibraryIndex {
     let changed = false;
     let groups: { id: string; name: string }[] | null = null;
     let groupsError: unknown = null;
+    const before = this.source.server().id;
     try {
       groups = await this.source.groups();
     } catch (e) {
       groupsError = e;
     }
     if (this.destroyed) return;
+    // A group list from one server must not prune another's libraries: if the source switched
+    // while it was read, read it again.
+    const after = this.source.server().id;
+    if (before !== null && after !== null && before !== after) throw new ServerSwitched();
     // Another server (a Zotero profile, or the web API) has its own versions, which could look
     // unchanged: put this one's libraries aside and carry on from what was last read from that one.
     // Done before pruning, so the libraries put aside keep the groups only their server can read.

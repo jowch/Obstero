@@ -92,6 +92,7 @@ export class ZoteroClient {
     annotationItems: (groupId, keys) => this.annotationItems(groupId, keys),
   });
   private switchListeners = new Set<(target: Target) => void>();
+  private warmListeners = new Set<() => void>();
   /** Until when the web API asked Zite to send nothing (Backoff, Retry-After), as Date.now() */
   private webPausedUntil = 0;
   /** The user the current API key belongs to, once looked up */
@@ -117,6 +118,12 @@ export class ZoteroClient {
     const source = this.options.getSource();
     if (source === "auto") return this.options.getApiKey() ? this.active : "local";
     return source;
+  }
+
+  /** Hears when the app, back in use after the web, has warmed up, so items can come from it again. */
+  onWarm(listener: () => void): () => void {
+    this.warmListeners.add(listener);
+    return () => this.warmListeners.delete(listener);
   }
 
   /** Hears when auto mode moves between the Zotero app and the web API. */
@@ -222,8 +229,8 @@ export class ZoteroClient {
         if (this.localWarm || this.target() !== "local") return;
         this.localWarm = true;
         // Entries formatted by the web meanwhile, and items the web didn't have yet, come from the
-        // app now: tell listeners, as for a switch, so they fetch again.
-        this.switchListeners.forEach((l) => l("local"));
+        // app now: tell listeners so they fetch again.
+        this.warmListeners.forEach((l) => l());
       })
       .catch(() => {});
   }
@@ -285,23 +292,33 @@ export class ZoteroClient {
     if (!key) {
       throw new ZoteroError("Add a Zotero API key in Zite's settings to read your library from the web.", "api-off");
     }
+    const access = await this.access(key);
+    await this.waitForWeb();
+    const res = await this.sendWebRaw(webPath(path, access.userId), params, headers, key, slow);
+    this.webResponses.add(res);
+    this.noteWait(res);
+    if (res.status !== 200 && res.status !== 304) {
+      // The key's access may have changed on zotero.org: look it up again next time.
+      if (res.status === 403 && !path.startsWith("/groups/")) this.keyAccess = null;
+      throw webError(res.status, res.text, path);
+    }
+    return res;
+  }
+
+  /** Waits out a short pause the web API asked for, or fails if it is long. */
+  private async waitForWeb(): Promise<void> {
     const pause = this.webPausedUntil - Date.now();
     if (pause > MAX_WAIT_MS) {
       throw new ZoteroError("Zotero's web API asked Zite to wait a while. Zite will try again later.", "unreachable");
     }
     // A short pause is waited out, so a long load (every annotation, a big library) can go on.
     if (pause > 0) await new Promise((resolve) => window.setTimeout(resolve, pause));
-    const access = await this.access(key);
-    const res = await this.sendWebRaw(webPath(path, access.userId), params, headers, key, slow);
-    this.webResponses.add(res);
+  }
+
+  /** Remembers a Backoff or Retry-After the web API sent. */
+  private noteWait(res: RequestUrlResponse): void {
     const wait = waitSeconds(res);
-    if (wait > 0) this.webPausedUntil = Date.now() + wait * 1000;
-    if (res.status !== 200 && res.status !== 304) {
-      // The key's access may have changed on zotero.org: look it up again next time.
-      if (res.status === 403) this.keyAccess = null;
-      throw webError(res.status, res.text, path);
-    }
-    return res;
+    if (wait > 0) this.webPausedUntil = Math.max(this.webPausedUntil, Date.now() + wait * 1000);
   }
 
   private async sendWebRaw(
@@ -331,7 +348,10 @@ export class ZoteroClient {
     if (this.keyAccess?.key !== key) {
       // Another key may be another user: what was read with the old one doesn't carry over.
       if (this.keyAccess) this.webAnnotations.clear();
-      const access = this.sendWebRaw("/keys/current", {}, {}, key, false).then((res) => {
+      const access = this.waitForWeb()
+        .then(() => this.sendWebRaw("/keys/current", {}, {}, key, false))
+        .then((res) => {
+        this.noteWait(res);
         if (res.status !== 200) throw webError(res.status, res.text, "/keys/current");
         const parsed = parseKeyAccess(res.json);
         if (this.webUserId !== parsed.userId) this.webAnnotations.clear();
@@ -489,11 +509,24 @@ export class ZoteroClient {
   }
 
   async groups(): Promise<{ id: string; name: string }[]> {
-    const res = (await this.get("/users/0/groups", { limit: "100" })) as unknown as {
-      id: number;
-      data: { name: string };
-    }[];
-    const groups = res.map((g) => ({ id: String(g.id), name: g.data.name }));
+    const groups: { id: string; name: string }[] = [];
+    const seen = new Set<string>();
+    // The web API sends at most 100 a page, so page until a page brings nothing new.
+    for (let start = 0; ; ) {
+      const page = (await this.get("/users/0/groups", { start: String(start), limit: "100" })) as unknown as {
+        id: number;
+        data: { name: string };
+      }[];
+      const before = seen.size;
+      for (const g of page) {
+        const id = String(g.id);
+        if (seen.has(id)) continue;
+        seen.add(id);
+        groups.push({ id, name: g.data.name });
+      }
+      if (seen.size === before || page.length < 100) break;
+      start += page.length;
+    }
     // The web API lists every group the user is in, but a key may read only some of them.
     if (this.target() !== "web") return groups;
     const key = this.options.getApiKey();
@@ -554,7 +587,7 @@ export class ZoteroClient {
   /** The web API doesn't search annotation text, so search a copy of every annotation here. */
   private async searchWebAnnotations(groupId: string | null, query: string, limit: number): Promise<AnnotationInfo[]> {
     const found = await this.webAnnotations.search(groupId, query, limit);
-    return this.withParents(groupId, found);
+    return this.withParents(groupId, found, true);
   }
 
   private async annotationVersions(
@@ -599,20 +632,23 @@ export class ZoteroClient {
   }
 
   /** An annotation's parentItem is its file; that file's parentItem is the item it belongs to. */
-  private async withParents(groupId: string | null, api: RawAnnotation[]): Promise<AnnotationInfo[]> {
+  /** viaWeb sends the lookups to the web API whatever the target, as for annotations found there. */
+  private async withParents(groupId: string | null, api: RawAnnotation[], viaWeb = false): Promise<AnnotationInfo[]> {
     const annotations = api.filter((a) => a.data.itemType === "annotation" && a.data.parentItem);
     const files = [...new Set(annotations.map((a) => a.data.parentItem!))];
     const parents = new Map<string, string | null>();
     for (let i = 0; i < files.length; i += 50) {
       const chunk = files.slice(i, i + 50);
-      const res = await this.get(`${this.libraryPath(groupId)}/items`, {
+      const params = {
         itemKey: chunk.join(","),
         // An attachment's key also brings back its annotations (the search includes children), which
         // would crowd the attachment out of the limit.
         itemType: "attachment",
         include: "data",
         limit: String(chunk.length),
-      });
+      };
+      const path = `${this.libraryPath(groupId)}/items`;
+      const res = viaWeb ? ((await this.sendWeb(path, params, {}, false)).json as ApiItem[]) : await this.get(path, params);
       for (const f of res) parents.set(f.key, f.data.parentItem ?? null);
     }
     return toAnnotations(groupId, annotations, parents);
@@ -622,9 +658,12 @@ export class ZoteroClient {
   private styleIsNote(style: string): Promise<boolean | null> {
     let answer = this.noteStyles.get(style);
     if (!answer) {
-      answer = withTimeout(requestUrl({ url: styleUrl(style), throw: false }), REQUEST_TIMEOUT_MS)
-        .then((res) => (res.status === 200 ? cslIsNote(res.text) : null))
-        .catch(() => null);
+      const read = () =>
+        withTimeout(requestUrl({ url: styleUrl(style), throw: false }), REQUEST_TIMEOUT_MS)
+          .then((res) => (res.status === 200 ? cslIsNote(res.text) : null))
+          .catch(() => null);
+      // One retry: without an answer, note styles read from the web show as in-text citations.
+      answer = read().then((note) => note ?? read());
       // Only a clear answer is kept; a failed read is tried again next time.
       void answer.then((note) => {
         if (note === null) this.noteStyles.delete(style);
