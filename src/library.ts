@@ -183,15 +183,19 @@ export class LibraryIndex {
       if (this.serverId !== null && serverId !== this.serverId) {
         const previous = this.libraries;
         if (previous.size) this.snapshots.set(this.serverId, previous);
-        // First visit to this server: it must load in full, but it holds the same synced library,
-        // so the picker keeps searching the old entries until the new ones land.
+        // First visit to this server: it must load in full. Between the app and the web it holds the
+        // same synced library, so the picker keeps searching the old entries until the new ones land.
+        // Another Zotero profile, or another web user, is another library: start empty.
+        const sameLibrary = this.serverId.startsWith("web:") !== serverId.startsWith("web:");
         this.libraries =
           this.snapshots.get(serverId) ??
           new Map(
-            [...previous].map(([id, lib]): [string, Library] => [
-              id,
-              { name: lib.name, version: null, loaded: false, versions: new Map(), entries: new Map(lib.entries) },
-            ]),
+            sameLibrary
+              ? [...previous].map(([id, lib]): [string, Library] => [
+                  id,
+                  { name: lib.name, version: null, loaded: false, versions: new Map(), entries: new Map(lib.entries) },
+                ])
+              : [],
           );
         this.snapshots.delete(serverId);
         changed = true;

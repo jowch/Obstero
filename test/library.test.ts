@@ -384,7 +384,7 @@ test("moving between two servers keeps each one's libraries, fetching only what 
   const app = new FakeZotero();
   app.put("", "AAAAAAAA", "Gut macrophages");
   const web = new FakeZotero();
-  web.serverId = "web";
+  web.serverId = "web:1";
   web.put("", "AAAAAAAA", "Gut macrophages");
   const source: LibrarySource = {} as LibrarySource;
   let current = app;
@@ -412,7 +412,7 @@ test("a switch of server mid-refresh starts the refresh over on the new server",
   const app = new FakeZotero();
   app.put("", "AAAAAAAA", "Gut macrophages");
   const web = new FakeZotero();
-  web.serverId = "web";
+  web.serverId = "web:1";
   web.put("", "BBBBBBBB", "Lung macrophages");
   let current = app;
   const source = {
@@ -453,7 +453,7 @@ test("the first switch to a new server keeps searching the old entries while it 
   const app = new FakeZotero();
   app.put("", "AAAAAAAA", "Gut macrophages");
   const web = new FakeZotero();
-  web.serverId = "web";
+  web.serverId = "web:1";
   web.put("", "AAAAAAAA", "Gut macrophages");
   let current = app;
   let seenDuringLoad: string[] | null = null;
