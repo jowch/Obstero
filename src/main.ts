@@ -293,24 +293,32 @@ export default class ZotsidianPlugin extends Plugin {
       `Copied. Paste it anywhere in a Google Doc. The Zotero Connector links the citations; ` +
       `then choose Zotero → Refresh to format and number them.`;
     if (result.missing.length) msg += `\n\nNot found in Zotero, left out: ${result.missing.join("; ")}`;
-    // Chromium's copy is invisible to Safari; add the entry Safari reads (macOS only).
-    const copy = () => {
-      copyTypes(data);
-      if (Platform.isMacOS) {
-        const bytes = encodeWebKitCustomData(DOCS_ORIGIN, [
-          ["text/plain", null],
-          [SLICE_MIME, result.slice],
-          ["text/html", result.html],
-        ]);
-        addMacPasteboardType(WEBKIT_CUSTOM_TYPE, bytes, plain).then(
-          (ok) => ok || console.warn("Zotsidian: couldn't add Safari's clipboard data"),
-          (err) => console.warn("Zotsidian: couldn't add Safari's clipboard data", err),
-        );
+    // Chromium's copy is invisible to Safari, so on macOS add the entry Safari reads. The
+    // clipboard is rewritten while that runs, so say "Copied" only once it's done.
+    const addForSafari = async (): Promise<boolean> => {
+      if (!Platform.isMacOS) return true;
+      const bytes = encodeWebKitCustomData(DOCS_ORIGIN, [
+        ["text/plain", null],
+        [SLICE_MIME, result.slice],
+        ["text/html", result.html],
+      ]);
+      try {
+        return await addMacPasteboardType(WEBKIT_CUSTOM_TYPE, bytes, plain);
+      } catch (err) {
+        console.warn("Zotsidian: couldn't add Safari's clipboard data", err);
+        return false;
       }
     };
+    const finish = async () => {
+      const safari = await addForSafari();
+      new Notice(
+        safari ? msg : `${msg}\n\nIn Safari the citations won't link: the copy for Safari couldn't be added.`,
+        15000,
+      );
+    };
     try {
-      copy();
-      new Notice(msg, 15000);
+      copyTypes(data);
+      await finish();
     } catch (e) {
       if (!(e instanceof CopyRefusedError)) {
         new Notice(`Copy failed: ${e instanceof Error ? e.message : String(e)}`, 10000);
@@ -324,12 +332,13 @@ export default class ZotsidianPlugin extends Plugin {
         button.addEventListener("click", (event) => {
           event.stopPropagation();
           try {
-            copy();
-            notice.hide();
-            new Notice(msg, 15000);
+            copyTypes(data);
           } catch (err) {
             new Notice(`Copy failed: ${err instanceof Error ? err.message : String(err)}`, 10000);
+            return;
           }
+          notice.hide();
+          void finish();
         });
       });
       const notice = new Notice(fragment, 0);
