@@ -55,15 +55,18 @@ export function renderCitation(
   format: CitationFormat,
 ): HTMLElement {
   const nums = group.refs.map((r) => index.numbers.get(itemId(r)) ?? 0);
+  const noteStyle = styleCitations(index, cache);
   const shown = displayCitation(
     format,
     nums,
     group.refs.map((r) => cache.get(r)?.citation),
+    group.texts,
+    noteStyle[0],
   );
   const el = createSpan({ cls: "zotsidian-cite" });
   if (shown.superscript) el.createEl("sup", { text: shown.text });
   else el.setText(shown.text);
-  const marker = bibliographyMarker(format, styleCitations(index, cache));
+  const marker = bibliographyMarker(format, noteStyle);
   const order = group.refs.map((_, i) => i).sort((a, b) => nums[a] - nums[b]);
   const unique = [
     ...new Set(order.map((i) => tooltipText(group.refs[i], marker?.(nums[i]) ?? "", cache, group.texts[i]))),

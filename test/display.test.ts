@@ -24,18 +24,38 @@ test("author-date citations join into one", () => {
   assert.equal(joinStyleCitations(["(Lee et al., 2019)", "(Kim, 2020)"]), "(Lee et al., 2019; Kim, 2020)");
   assert.equal(joinStyleCitations(["[Lee 2019]", "[Kim 2020]"]), "[Lee 2019; Kim 2020]");
   assert.equal(joinStyleCitations(["Lee, “Title.”", "Kim, “Other.”"]), "Lee, “Title.”; Kim, “Other.”");
-  assert.equal(joinStyleCitations(["(Lee, 2019)", "(Lee, 2019)"]), "(Lee, 2019)");
+  // Two works by Lee from 2019 are both kept; Zotero formats each alone, so neither gets 2019a.
+  assert.equal(joinStyleCitations(["(Lee, 2019)", "(Lee, 2019)"]), "(Lee, 2019; Lee, 2019)");
+  // The same item twice in one group shows once.
+  assert.deepEqual(displayCitation("style", [1, 1], [plain("(Lee, 2019)"), plain("(Lee, 2019)")]), {
+    text: "(Lee, 2019)",
+    superscript: false,
+  });
   assert.deepEqual(displayCitation("style", [1, 2], [plain("(Lee, 2019)"), plain("(Kim, 2020)")]), {
     text: "(Lee, 2019; Kim, 2020)",
     superscript: false,
   });
 });
 
-test("citation style falls back to brackets until every item has loaded", () => {
-  assert.deepEqual(displayCitation("style", [1, 2], [plain("(Lee, 2019)"), undefined]), {
+test("citation style uses brackets until the style's kind is known", () => {
+  assert.deepEqual(displayCitation("style", [1, 2], [undefined, undefined], ["Lee, Nat Immunol, 2019", "Kim"]), {
     text: "[1, 2]",
     superscript: false,
   });
+});
+
+test("an author style shows an unformatted item by its link text, not a number", () => {
+  // The bibliography is unnumbered once any item shows the style is author-date, so no [2] here.
+  assert.deepEqual(
+    displayCitation("style", [1, 2], [plain("(Lee, 2019)"), undefined], ["Lee, Nat Immunol, 2019", "Kim, Cell, 2020"]),
+    { text: "(Lee, 2019; Kim, Cell, 2020)", superscript: false },
+  );
+  assert.deepEqual(
+    displayCitation("style", [3], [undefined], ["Kim, Cell, 2020"], plain("(Lee, 2019)")),
+    { text: "(Kim, Cell, 2020)", superscript: false },
+  );
+  // A numeric style numbers every item, loaded or not.
+  assert.deepEqual(displayCitation("style", [3], [undefined], ["Kim"], plain("[1]")), { text: "[3]", superscript: false });
 });
 
 test("bibliography markers follow the display, and author styles are unnumbered", () => {

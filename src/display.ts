@@ -51,9 +51,13 @@ const WRAPPERS = [
   ["[", "]"],
 ];
 
-/** Joins single-item citations into one: (Lee, 2019) and (Kim, 2020) become (Lee, 2019; Kim, 2020). */
+/**
+ * Joins single-item citations into one: (Lee, 2019) and (Kim, 2020) become (Lee, 2019; Kim, 2020).
+ * Identical texts are kept: Zotero formats each item alone, so two works by Lee from 2019 both read
+ * (Lee, 2019), without the 2019a and 2019b a whole-document citation would give them.
+ */
 export function joinStyleCitations(texts: string[]): string {
-  const unique = [...new Set(texts.map((t) => t.trim()))];
+  const unique = texts.map((t) => t.trim());
   if (unique.length === 1) return unique[0];
   for (const [open, close] of WRAPPERS) {
     if (unique.every((t) => t.startsWith(open) && t.endsWith(close))) {
@@ -64,22 +68,36 @@ export function joinStyleCitations(texts: string[]): string {
 }
 
 /**
- * The in-text citation for a group of items. nums are the items' numbers in the note and styled
- * their citations from Zotero, undefined until loaded. The citation-style format falls back to
- * brackets while any item is still loading or failed to load.
+ * The in-text citation for a group of items. nums are the items' numbers in the note, styled their
+ * citations from Zotero (undefined until loaded, or if the item failed to load) and texts their link
+ * texts. noteStyle is any citation Zotero has returned for the note, which tells the style's kind
+ * before this group's items arrive; it must be the same sample bibliographyMarker sees, so the
+ * citations and the bibliography agree on whether entries are numbered.
  */
 export function displayCitation(
   format: CitationFormat,
   nums: number[],
   styled: (StyleCitation | undefined)[],
+  texts: string[] = [],
+  noteStyle?: StyleCitation,
 ): CitationDisplay {
   const numbers = formatNumbers(nums);
   if (format === "style") {
-    const loaded = styled.filter((c): c is StyleCitation => c !== undefined);
-    if (loaded.length && loaded.length === styled.length) {
-      const numeric = numericWrapper(loaded[0]);
+    const sample = noteStyle ?? styled.find((c) => c !== undefined);
+    if (sample) {
+      const numeric = numericWrapper(sample);
       if (numeric) return { text: numeric.prefix + numbers + numeric.suffix, superscript: numeric.superscript };
-      return { text: joinStyleCitations(loaded.map((c) => c.text)), superscript: false };
+      // An item Zotero has not formatted shows its link text, in the style's parentheses or brackets.
+      const wrap = WRAPPERS.find(([open, close]) => sample.text.startsWith(open) && sample.text.endsWith(close));
+      const seen = new Set<number>();
+      const parts: string[] = [];
+      nums.forEach((n, i) => {
+        if (seen.has(n)) return;
+        seen.add(n);
+        const text = styled[i]?.text ?? texts[i] ?? String(n);
+        parts.push(styled[i] || !wrap ? text : `${wrap[0]}${text}${wrap[1]}`);
+      });
+      return { text: joinStyleCitations(parts), superscript: false };
     }
     format = "brackets";
   }
