@@ -14,9 +14,9 @@ import { type CitationIndex, citationLinkAt, indexCitations, itemId } from "./ci
 import { ItemCache } from "./cache.ts";
 import { copyItemKey } from "./copy.ts";
 import { CITATION_FORMATS, type CitationFormat, isCitationFormat } from "./display.ts";
-import { copyTypes, writeHtml } from "./clipboard.ts";
+import { CopyRefusedError, copyTypes, writeHtml } from "./clipboard.ts";
 import { SLICE_MIME } from "./docsclip.ts";
-import { EXPORT_CLASS, type ExportOptions, buildDocsClip, buildTransferDocument, exportToGoogleDocs } from "./export.ts";
+import { type DocsClipResult, EXPORT_CLASS, type ExportOptions, buildDocsClip, buildTransferDocument, exportToGoogleDocs } from "./export.ts";
 import { LibraryIndex } from "./library.ts";
 import { CitationModal } from "./modal.ts";
 import { livePreviewExtension, processReadingSection, refreshCitations, renderBibliography } from "./render.ts";
@@ -273,16 +273,43 @@ export default class ZotsidianPlugin extends Plugin {
   }
 
   private async copyDocsClip(file: TFile): Promise<void> {
+    let result: DocsClipResult;
     try {
-      const result = await buildDocsClip(this.app, file, this.cache);
-      copyTypes({ "text/plain": result.text, "text/html": result.html, [SLICE_MIME]: result.slice });
-      let msg =
-        `Copied. Paste it anywhere in a Google Doc. The Zotero Connector links the citations; ` +
-        `then choose Zotero → Refresh to format and number them.`;
-      if (result.missing.length) msg += `\n\nNot found in Zotero, left out: ${result.missing.join("; ")}`;
-      new Notice(msg, 15000);
+      result = await buildDocsClip(this.app, file, this.cache);
     } catch (e) {
       new Notice(`Copy failed: ${e instanceof Error ? e.message : String(e)}`, 10000);
+      return;
+    }
+    const data = { "text/plain": result.text, "text/html": result.html, [SLICE_MIME]: result.slice };
+    let msg =
+      `Copied. Paste it anywhere in a Google Doc. The Zotero Connector links the citations; ` +
+      `then choose Zotero → Refresh to format and number them.`;
+    if (result.missing.length) msg += `\n\nNot found in Zotero, left out: ${result.missing.join("; ")}`;
+    try {
+      copyTypes(data);
+      new Notice(msg, 15000);
+    } catch (e) {
+      if (!(e instanceof CopyRefusedError)) {
+        new Notice(`Copy failed: ${e instanceof Error ? e.message : String(e)}`, 10000);
+        return;
+      }
+      // The browser only lets a page write the clipboard right after a keypress or click, and
+      // waiting on Zotero can outlast that. A click on this button is a fresh one.
+      const fragment = createFragment((f) => {
+        f.createDiv({ text: "Your note is ready for Google Docs." });
+        const button = f.createEl("button", { text: "Copy", cls: "mod-cta" });
+        button.addEventListener("click", (event) => {
+          event.stopPropagation();
+          try {
+            copyTypes(data);
+            notice.hide();
+            new Notice(msg, 15000);
+          } catch (err) {
+            new Notice(`Copy failed: ${err instanceof Error ? err.message : String(err)}`, 10000);
+          }
+        });
+      });
+      const notice = new Notice(fragment, 0);
     }
   }
 

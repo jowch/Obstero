@@ -26,6 +26,14 @@ export async function writeHtml(
  * The async clipboard API only writes text, HTML and images; a copy event's DataTransfer takes
  * any type, which Chromium and WebKit hand to the page that receives the paste.
  */
+/** The browser refused a copy because it didn't follow a keypress or click closely enough. */
+export class CopyRefusedError extends Error {
+  constructor() {
+    super("The clipboard refused the copy.");
+    this.name = "CopyRefusedError";
+  }
+}
+
 export function copyTypes(data: Record<string, string>, doc: Document = document): void {
   let written = false;
   const onCopy = (e: ClipboardEvent) => {
@@ -40,5 +48,5 @@ export function copyTypes(data: Record<string, string>, doc: Document = document
   } finally {
     doc.removeEventListener("copy", onCopy, true);
   }
-  if (!written) throw new Error("The clipboard refused the copy.");
+  if (!written) throw new CopyRefusedError();
 }

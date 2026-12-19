@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { copyTypes, writeHtml } from "../src/clipboard.ts";
+import { CopyRefusedError, copyTypes, writeHtml } from "../src/clipboard.ts";
 
 class FakeItem {
   items: Record<string, Blob>;
@@ -51,5 +51,5 @@ test("copyTypes sets every type in the copy event", () => {
 
 test("copyTypes throws when no copy event fired", () => {
   const doc = { addEventListener() {}, removeEventListener() {}, execCommand: () => false };
-  assert.throws(() => copyTypes({ "text/plain": "a" }, doc as never), /refused/);
+  assert.throws(() => copyTypes({ "text/plain": "a" }, doc as never), CopyRefusedError);
 });
