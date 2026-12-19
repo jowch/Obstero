@@ -94,3 +94,19 @@ test("concurrent checks share one ping, and an HTTP error still counts as online
   assert.equal(status.state, "online");
   status.destroy();
 });
+
+test("a ping that finishes after destroy() starts no new retries", async () => {
+  let reject!: (e: Error) => void;
+  let calls = 0;
+  const status = new ZoteroStatus(() => {
+    calls++;
+    return new Promise<void>((_, r) => (reject = r));
+  });
+  const pending = status.check();
+  status.destroy();
+  reject(new ZoteroError("Could not reach Zotero.", "unreachable"));
+  await pending;
+  mock.timers.tick(600000);
+  await flushMicrotasks();
+  assert.equal(calls, 1);
+});

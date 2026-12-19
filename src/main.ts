@@ -106,17 +106,27 @@ export default class ZotsidianPlugin extends Plugin {
     this.statusEl.setText("Zotero offline");
     this.updateStatusBar();
     this.registerDomEvent(this.statusEl, "click", async () => {
-      if (!(await this.status.check()) && this.status.message) new Notice(this.status.message, 8000);
+      if (!(await this.checkZotero()) && this.status.message) new Notice(this.status.message, 8000);
     });
     this.register(
-      this.status.onChange((state, previous) => {
+      this.status.onChange((state) => {
         this.updateStatusBar();
-        if (state === "online" && previous === "offline") this.cache.retryFailed();
+        if (state === "online") this.cache.retryFailed();
       }),
     );
-    this.registerDomEvent(window, "focus", () => void this.status.check());
-    this.registerEvent(this.app.workspace.on("file-open", () => void this.status.check()));
-    this.app.workspace.onLayoutReady(() => void this.status.check());
+    this.registerDomEvent(window, "focus", () => void this.checkZotero());
+    this.registerEvent(this.app.workspace.on("file-open", () => void this.checkZotero()));
+    this.app.workspace.onLayoutReady(() => void this.checkZotero());
+  }
+
+  /**
+   * Pings Zotero now. If it is usable, also retries items whose fetch failed, including ones that
+   * failed with an HTTP error while Zotero stayed online.
+   */
+  private async checkZotero(): Promise<boolean> {
+    const ok = await this.status.check();
+    if (ok) this.cache.retryFailed();
+    return ok;
   }
 
   private updateStatusBar(): void {

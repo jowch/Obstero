@@ -25,6 +25,8 @@ export class ZoteroStatus {
   private delayMs: number;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private inFlight: Promise<boolean> | null = null;
+  /** Set by destroy(), so a ping still under way cannot start the backoff again */
+  private destroyed = false;
   private listeners = new Set<(state: ZoteroState, previous: ZoteroState) => void>();
 
   constructor(ping: () => Promise<void>, options: StatusOptions = {}) {
@@ -65,6 +67,7 @@ export class ZoteroStatus {
 
   /** Any request that reached Zotero proves it is up. */
   reportSuccess(): void {
+    if (this.destroyed) return;
     if (this.timer !== null) clearTimeout(this.timer);
     this.timer = null;
     this.delayMs = this.minDelayMs;
@@ -74,6 +77,7 @@ export class ZoteroStatus {
 
   /** A request found Zotero unusable: go offline and keep retrying in the background. */
   reportFailure(e: ZoteroError): void {
+    if (this.destroyed) return;
     this.message = e.message;
     if (this.state !== "offline") this.delayMs = this.minDelayMs;
     this.set("offline");
@@ -81,6 +85,7 @@ export class ZoteroStatus {
   }
 
   destroy(): void {
+    this.destroyed = true;
     if (this.timer !== null) clearTimeout(this.timer);
     this.timer = null;
     this.listeners.clear();
