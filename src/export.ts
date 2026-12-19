@@ -101,13 +101,37 @@ export async function buildTransferDocument(
 
 const BLOCKS = "p, h1, h2, h3, h4, h5, h6, li, pre, td, th";
 
-/** One paragraph per innermost block, whitespace collapsed as a browser would. */
+/** Docs' character for a line break inside a paragraph (Shift+Enter). */
+const SOFT_BREAK = "\u000b";
+
+/** A block's text with whitespace collapsed as a browser would, and <br> kept as a soft break. */
+function blockText(el: Element): string {
+  let out = "";
+  const walk = (node: Node) => {
+    if (node.nodeType === Node.TEXT_NODE) out += node.textContent ?? "";
+    else if (node.nodeName === "BR") out += SOFT_BREAK;
+    else node.childNodes.forEach(walk);
+  };
+  walk(el);
+  return out
+    .split(SOFT_BREAK)
+    .map((line) => line.replace(/\s+/g, " "))
+    .join(SOFT_BREAK)
+    .replace(/^[ \u000b]+|[ \u000b]+$/g, "")
+    .replace(/ ?\u000b ?/g, SOFT_BREAK);
+}
+
+/** One paragraph per innermost block. */
 function paragraphTexts(root: HTMLElement): string[] {
   const out: string[] = [];
   root.querySelectorAll(BLOCKS).forEach((el) => {
     if (el.querySelector(BLOCKS)) return;
-    const t = el.tagName === "PRE" ? (el.textContent ?? "") : (el.textContent ?? "").replace(/\s+/g, " ").trim();
-    if (t) out.push(...(el.tagName === "PRE" ? t.replace(/\n$/, "").split("\n") : [t]));
+    if (el.tagName === "PRE") {
+      out.push(...(el.textContent ?? "").replace(/\n$/, "").split("\n"));
+      return;
+    }
+    const t = blockText(el);
+    if (t) out.push(t);
   });
   return out;
 }
