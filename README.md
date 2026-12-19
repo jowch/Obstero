@@ -13,7 +13,7 @@ Draft in Obsidian, cite as you write, and hand the draft to Google Docs or Word 
 ### Cite as you type
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/jowch/Zite/main/docs/images/picker.png" width="720" alt="Typing &quot;attention&quot; in the Cite picker lists matching Zotero items">
+  <img src="https://raw.githubusercontent.com/jowch/Zite/main/docs/images/picker.png" alt="Typing &quot;attention&quot; in the Cite picker lists matching Zotero items">
   <br>
   <em>Type a few words to find a paper in Zotero, then press Enter to cite it.</em>
 </p>
@@ -21,7 +21,7 @@ Draft in Obsidian, cite as you write, and hand the draft to Google Docs or Word 
 ### Hover for the reference
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/jowch/Zite/main/docs/images/hover.png" width="720" alt="Hovering a citation shows the formatted reference and the cited highlight">
+  <img src="https://raw.githubusercontent.com/jowch/Zite/main/docs/images/hover.png" alt="Hovering a citation shows the formatted reference and the cited highlight">
   <br>
   <em>Hover a citation to see the full reference and, for a highlight, the passage you cited.</em>
 </p>
@@ -29,7 +29,7 @@ Draft in Obsidian, cite as you write, and hand the draft to Google Docs or Word 
 ### Paste into Google Docs
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/jowch/Zite/main/docs/images/docs-paste.gif" width="720" alt="Pasting a note into Google Docs, choosing Zotero → Refresh, then clicking a citation to show Edit with Zotero">
+  <img src="https://raw.githubusercontent.com/jowch/Zite/main/docs/images/docs-paste.gif" alt="Pasting a note into Google Docs, choosing Zotero → Refresh, then clicking a citation to show Edit with Zotero">
   <br>
   <em>Paste into Google Docs and choose Zotero → Refresh: your citations become live Zotero citations in the document's style, which you can click to edit with Zotero.</em>
 </p>
