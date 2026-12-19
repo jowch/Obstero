@@ -22,4 +22,4 @@ The details behind the short list in the [README](../README.md#limitations).
 
 ## Display
 
-- **Embedded notes and hover previews show link text.** Citations in `![[Other note]]` embeds and page previews keep their readable link text instead of numbers, so they don't clash with the numbering of the note around them.
+- **Embedded notes and hover previews show link text.** Citations in `![[Other note]]` embeds and page previews show their link text, not numbers.

@@ -28,7 +28,7 @@ Draft in Obsidian, cite as you write, and hand the draft to Google Docs or Word 
 
 ## Install
 
-Once Zite is listed in Obsidian's community plugin directory, install it from Settings → Community plugins → Browse by searching for "Zite". Until then, use [BRAT](https://github.com/TfTHacker/obsidian42-brat):
+Once Zite is listed in Obsidian's community plugin directory, install it from Settings → Community plugins → Browse by searching for "Zite". Until then, use [BRAT](https://github.com/TfTHacker/obsidian42-brat). No release has been published yet, so until the first one is out, build Zite from source as described in [CONTRIBUTING.md](https://github.com/jowch/Zite/blob/main/CONTRIBUTING.md).
 
 1. Install and enable BRAT from Settings → Community plugins.
 2. Run **BRAT: Add a beta plugin for testing** and enter `https://github.com/jowch/Zite`.
@@ -76,7 +76,7 @@ Links separated only by spaces form one citation, such as `[1, 2]`. Right-click 
 
 - Zotero needs to be open. With it closed, citations still show their numbers, but hover cards and the bibliography show plain link text until Zotero is back.
 - Desktop only.
-- So far tested only on macOS. It should work on Windows and Linux too.
+- So far tested only on macOS. See Known limitations for what should work elsewhere.
 
 See [Known limitations](https://github.com/jowch/Zite/blob/main/docs/known-limitations.md) for more, mostly about highlights and pasting into Google Docs.
 

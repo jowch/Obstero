@@ -76,7 +76,7 @@ export interface Tokenized {
   missing: string[];
 }
 
-export const TOKEN_RE = /SIMPLEZOTEROCITE(\d+)X/g;
+export const TOKEN_RE = /ZITECITE(\d+)X/g;
 
 /**
  * Swaps citations for tokens that survive Markdown rendering; citations with no items are dropped.
@@ -116,7 +116,7 @@ export function tokenizeCitations(
     codes[i] = code;
     fields[i] = code ? `<a href="${DOCS_URL}">${escapeHtml(code)}</a>` : "";
     labels[i] = `(${[...new Set(group.links.filter((l) => getItem(l.item)).map((l) => l.text))].join("; ")})`;
-    const token = items.length ? `SIMPLEZOTEROCITE${i}X` : "";
+    const token = items.length ? `ZITECITE${i}X` : "";
     // A citation with nothing left to cite also drops the space before it.
     const from = items.length ? group.from : group.from - /[ \t]*$/.exec(md.slice(0, group.from))![0].length;
     md = md.slice(0, from) + token + md.slice(group.to);
