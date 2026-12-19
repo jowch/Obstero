@@ -3,6 +3,7 @@ import {
   type MarkdownPostProcessorContext,
   MarkdownView,
   Notice,
+  Platform,
   Plugin,
   PluginSettingTab,
   Setting,
@@ -14,6 +15,7 @@ import { type CitationIndex, citationLinkAt, indexCitations, itemId } from "./ci
 import { ItemCache } from "./cache.ts";
 import { copyItemKey } from "./copy.ts";
 import { CITATION_FORMATS, type CitationFormat, isCitationFormat } from "./display.ts";
+import { DOCS_ORIGIN, WEBKIT_CUSTOM_TYPE, addMacPasteboardType, encodeWebKitCustomData } from "./webkitclip.ts";
 import { CopyRefusedError, copyTypes, writeHtml } from "./clipboard.ts";
 import { SLICE_MIME } from "./docsclip.ts";
 import { type DocsClipResult, EXPORT_CLASS, type ExportOptions, buildDocsClip, buildTransferDocument, exportToGoogleDocs } from "./export.ts";
@@ -285,8 +287,23 @@ export default class ZotsidianPlugin extends Plugin {
       `Copied. Paste it anywhere in a Google Doc. The Zotero Connector links the citations; ` +
       `then choose Zotero → Refresh to format and number them.`;
     if (result.missing.length) msg += `\n\nNot found in Zotero, left out: ${result.missing.join("; ")}`;
-    try {
+    // Chromium's copy is invisible to Safari; add the entry Safari reads (macOS only).
+    const copy = () => {
       copyTypes(data);
+      if (Platform.isMacOS) {
+        const bytes = encodeWebKitCustomData(DOCS_ORIGIN, [
+          ["text/plain", null],
+          [SLICE_MIME, result.slice],
+          ["text/html", result.html],
+        ]);
+        addMacPasteboardType(WEBKIT_CUSTOM_TYPE, bytes).then(
+          (ok) => ok || console.warn("Zotsidian: couldn't add Safari's clipboard data"),
+          (err) => console.warn("Zotsidian: couldn't add Safari's clipboard data", err),
+        );
+      }
+    };
+    try {
+      copy();
       new Notice(msg, 15000);
     } catch (e) {
       if (!(e instanceof CopyRefusedError)) {
@@ -301,7 +318,7 @@ export default class ZotsidianPlugin extends Plugin {
         button.addEventListener("click", (event) => {
           event.stopPropagation();
           try {
-            copyTypes(data);
+            copy();
             notice.hide();
             new Notice(msg, 15000);
           } catch (err) {
