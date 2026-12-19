@@ -151,7 +151,10 @@ export class AnnotationIndex {
     this.libraries.clear();
     this.running.clear();
     this.partial.clear();
+    const stopped = this.totals.size > 0;
     this.totals.clear();
+    // Loads under way stop here without a word of their own.
+    if (stopped) this.progressed();
   }
 
   private async run(groupId: string | null): Promise<void> {

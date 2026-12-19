@@ -272,12 +272,15 @@ export class CitationModal extends SuggestModal<Suggestion> {
     }
     if (seq !== this.annotationSeq) return;
     this.annotationPending = null;
-    // A download that stopped: show what arrived with its error, and don't wait for more. The next
-    // query tries again.
-    if (partial && this.downloadFailure && !this.zotero.annotationLoading?.()) error ??= this.downloadFailure;
-    this.downloadFailure = null;
-    if (error !== null) partial = false;
     const loading = this.zotero.annotationLoading?.() ?? null;
+    // Nothing downloading any more, and this peek read everything that arrived: it is final. If a
+    // download stopped short, show its error with what arrived; the next query tries again.
+    // (A full search whose download ended meanwhile peeks once more, below.)
+    if (peek && partial && !loading) {
+      partial = false;
+      error ??= this.downloadFailure;
+    }
+    if (!partial && !loading) this.downloadFailure = null;
     const before = this.annotationResults?.query === query ? this.annotationResults : null;
     this.annotationResults = { query, results, error, partial };
     if (this.mode === "annotations") this.showInstructions(partial ? loading : null);
