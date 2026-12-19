@@ -13,6 +13,11 @@
  * 0: UTF-16LE), then the characters; a null string is length 0xFFFFFFFF alone.
  */
 
+import { execFile } from "child_process";
+import { mkdtemp, rm, writeFile } from "fs/promises";
+import { tmpdir } from "os";
+import { join } from "path";
+
 export const WEBKIT_CUSTOM_TYPE = "com.apple.WebKit.custom-pasteboard-data";
 export const DOCS_ORIGIN = "https://docs.google.com";
 
@@ -60,10 +65,6 @@ function run(argv) {
  * JavaScript for Automation. Resolves false if it couldn't.
  */
 export async function addMacPasteboardType(type: string, bytes: Uint8Array): Promise<boolean> {
-  const { execFile } = await import("child_process");
-  const { mkdtemp, rm, writeFile } = await import("fs/promises");
-  const { tmpdir } = await import("os");
-  const { join } = await import("path");
   const dir = await mkdtemp(join(tmpdir(), "zotsidian-"));
   const file = join(dir, "clip.bin");
   try {
