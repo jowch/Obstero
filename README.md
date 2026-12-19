@@ -80,8 +80,7 @@ Links separated only by spaces form one citation, such as `[1, 2]`. Right-click 
 - Desktop only. Zotero's local API isn't reachable from Obsidian on mobile.
 - Copy with citations into Google Docs relies on Google Docs' own clipboard format, which Google doesn't document and could change. If it stops working, use the transfer-format copy or export.
 - Copy with citations has been tested only on macOS: Google Docs in Chrome and Safari, and Word. Nothing in it is specific to macOS except the extra copy for Safari, so Chrome and Word on Windows or Linux should work, but haven't been tried.
-- Citations in embedded notes (`![[Other note]]`) and hover previews show their link text, not numbers, so they don't clash with the host note's numbering.
-- In the note, Zotero formats each item on its own, so two works by the same author and year both read `(Lee, 2019)`, without `2019a` and `2019b`. Zotero gets this right in the document after Refresh.
+- Citations in embedded notes (`![[Other note]]`) and hover previews show their link text, not numbers.
 - Zotero can open a highlight only in a PDF that is on this computer. Annotations on a file that isn't attached to an item can't be cited.
 
 ## Development
