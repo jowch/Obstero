@@ -150,7 +150,7 @@ export function transferDocument(o: DocumentOptions): string {
   return (
     `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${escapeHtml(o.title)}</title></head><body>` +
     `<p>ZOTERO_TRANSFER_DOCUMENT</p><p> </p>` +
-    `<p>Exported from Obsidian by Simple Zotero. In Google Docs, choose Zotero → Refresh to turn the citations into live Zotero citations.</p><p> </p>` +
+    `<p>Exported from Obsidian by Zite. In Google Docs, choose Zotero → Refresh to turn the citations into live Zotero citations.</p><p> </p>` +
     o.bodyHtml +
     (o.hasCitations && o.includeBibliography
       ? (o.bibliographyHeading ? `<h2>${escapeHtml(o.bibliographyHeading)}</h2>` : "") +
