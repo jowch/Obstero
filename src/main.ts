@@ -191,12 +191,25 @@ export default class ZitePlugin extends Plugin {
 
   /** The Zotero API key from Obsidian's secret storage, or null if none is set. */
   apiKey(): string | null {
+    const key = this.readApiKey();
+    // The secret's value can change under the same name (another account, other rights): start over
+    // as for a settings change, after this call returns.
+    if (this.lastApiKey !== undefined && key !== this.lastApiKey) window.setTimeout(() => this.reconnect(), 0);
+    this.lastApiKey = key;
+    return key;
+  }
+
+  private readApiKey(): string | null {
     const name = this.settings.apiKeySecret;
     return name ? this.app.secretStorage.getSecret(name)?.trim() || null : null;
   }
 
+  /** The key apiKey() last returned; undefined before the first call */
+  private lastApiKey: string | null | undefined = undefined;
+
   /** After the source or the API key changes: forget what came from the old one and load again. */
   reconnect(): void {
+    this.lastApiKey = this.readApiKey();
     this.client.reset();
     this.cache.clear();
     this.annotations.clear();
