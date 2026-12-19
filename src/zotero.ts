@@ -248,9 +248,10 @@ export class ZoteroClient {
     void this.sendLocal("/users/0/items/top", params, {}, true)
       .finally(() => (this.warming = false))
       .then(warmed, (e: unknown) => {
-        // Still cold only if it timed out: the next ping tries again, and the web serves meanwhile.
-        // Any other answer means the app is up, and its errors are better seen than hidden by the web.
-        if (!(e instanceof LocalTimeout)) warmed();
+        // Still cold if it timed out: the next ping tries again, and the web serves meanwhile. An error
+        // answer means the app is up, and its errors are better seen than hidden by the web.
+        // A refused connection (Zotero closed again) isn't an answer either.
+        if (e instanceof ZoteroError && e.kind !== "unreachable") warmed();
       });
   }
 
@@ -501,7 +502,8 @@ export class ZoteroClient {
     // Unknown (null) until the key's user is known, so the ID never changes from a placeholder.
     if (this.target() === "web") return { id: this.webUserId === null ? null : `web:${this.webUserId}`, localVersions: true };
     // Zotero before 10 sends no ID; "local" still tells it apart from the web.
-    return { id: this.serverId ?? "local", localVersions: parseInt(this.zoteroVersion, 10) >= 10 };
+    // Until the app has answered, the ID is unknown (null), so it never changes from a placeholder.
+    return { id: this.serverId ?? (this.zoteroVersion ? "local" : null), localVersions: parseInt(this.zoteroVersion, 10) >= 10 };
   }
 
   /** The most recently modified top-level items, newest first. */
