@@ -37,6 +37,10 @@ These matter only if you installed a development build.
 - **Copy for Google Docs** is now **Copy with citations**. Its command ID is unchanged, so hotkeys keep working. ([#18])
 - The build writes a complete plugin folder to `dist/`. Copy or link that folder, not the repository root. ([#5])
 
+### Fixed
+
+- Titles with Zotero's rich-text formatting, such as <i>Balanus amphitrite</i> or α<sub>2</sub>, show in the picker in italics, subscript, superscript, bold or small caps instead of as raw `<i>` and `<sub>` tags with gaps around them. Typing matches the visible words only, so `sub` no longer finds every title with a subscript, and inserted link text never contains tags. ([#PRNUM])
+
 [Unreleased]: https://github.com/jowch/zotsidian/commits/main
 [#1]: https://github.com/jowch/zotsidian/pull/1
 [#2]: https://github.com/jowch/zotsidian/pull/2
