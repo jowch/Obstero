@@ -11,6 +11,7 @@ import {
   parseItemUri,
 } from "./citations.ts";
 import { ItemCache, type ItemState } from "./cache.ts";
+import { articleLink } from "./csl.ts";
 import { type CitationFormat, type StyleCitation, bibliographyMarker, displayCitation } from "./display.ts";
 import { plainText } from "./zotero.ts";
 
@@ -114,10 +115,9 @@ export function renderBibliography(
       body.createSpan({ cls: "zotsidian-bibliography-status", text: STATUS[cache.state(ref)] });
     }
     const links = li.createSpan({ cls: "zotsidian-bibliography-links" });
-    const doi = item?.csl.DOI;
-    if (doi) {
-      const url = `https://doi.org/${encodeURI(doi)}`;
-      links.createEl("a", { text: `doi:${doi}`, href: url, cls: "external-link" });
+    const article = item ? articleLink(item.csl) : null;
+    if (article) {
+      links.createEl("a", { text: "Article", href: article.href, title: article.title, cls: "external-link" });
     }
     links.createEl("a", { text: "Zotero", href: itemUri(ref), cls: "external-link zotsidian-zotero-link" });
   });

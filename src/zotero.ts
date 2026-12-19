@@ -1,5 +1,6 @@
 import { type RequestUrlResponse, requestUrl } from "obsidian";
 import { type ItemRef, itemId } from "./citations.ts";
+import { TimeoutError, withTimeout } from "./timeout.ts";
 import { type CslItem, ZoteroError, type ZoteroItem } from "./csl.ts";
 import type { StyleCitation } from "./display.ts";
 
@@ -19,6 +20,15 @@ export interface LibraryItem {
 }
 
 const BASE = "http://localhost:23119/api";
+/**
+ * Zotero answers in milliseconds when it is ready, but the first formatted-bibliography request
+ * after it starts can hang with no answer at all. Give up after this long and treat it like
+ * Zotero being away, so the status ping and retry recover it. Slow requests get longer: 50
+ * formatted entries in a style Zotero must first download, or a 1,000-item library page, can take
+ * a while without being stuck.
+ */
+const REQUEST_TIMEOUT_MS = 15000;
+const SLOW_TIMEOUT_MS = 30000;
 const SKIP_TYPES = new Set(["attachment", "note", "annotation"]);
 
 export class ZoteroClient {
@@ -28,26 +38,34 @@ export class ZoteroClient {
 
   constructor(private getStyle: () => string) {}
 
-  private async get(path: string, params: Record<string, string>): Promise<ApiItem[]> {
-    const res = await this.request(path, params);
+  private async get(path: string, params: Record<string, string>, slow = false): Promise<ApiItem[]> {
+    const res = await this.request(path, params, {}, slow);
     return res.json as ApiItem[];
   }
 
-  /** Sends a GET and turns failures into ZoteroErrors. A 304 is returned, not thrown. */
+  /**
+   * Sends a GET and turns failures into ZoteroErrors, including no answer within the timeout
+   * (longer for slow requests: formatted entries and 1,000-item library pages). A 304 is
+   * returned, not thrown.
+   */
   private async request(
     path: string,
     params: Record<string, string>,
     headers: Record<string, string> = {},
+    slow = false,
   ): Promise<RequestUrlResponse> {
     const url = `${BASE}${path}?${new URLSearchParams(params)}`;
+    const send = () => requestUrl({ url, headers: { "Zotero-Allowed-Request": "1", ...headers }, throw: false });
+    const timeoutMs = slow ? SLOW_TIMEOUT_MS : REQUEST_TIMEOUT_MS;
     let res;
     try {
-      res = await requestUrl({
-        url,
-        headers: { "Zotero-Allowed-Request": "1", ...headers },
-        throw: false,
-      });
+      // A timed-out request cannot be cancelled (requestUrl takes no AbortSignal); its late answer
+      // is dropped. Retries follow the backoff, so at most one copy goes out per step.
+      res = await withTimeout(send(), timeoutMs);
     } catch (e) {
+      if (e instanceof TimeoutError) {
+        throw new ZoteroError(`Zotero did not answer within ${timeoutMs / 1000} s. It may still be starting up.`, "unreachable");
+      }
       throw new ZoteroError(
         "Could not reach Zotero. Make sure Zotero is running and its local API is on (Settings → Advanced → Allow other applications on this computer to communicate with Zotero).",
         "unreachable",
@@ -132,13 +150,18 @@ export class ZoteroClient {
     start: number,
     limit: number,
   ): Promise<{ items: LibraryItem[]; keys: string[] }> {
-    const res = await this.request(`${this.libraryPath(groupId)}/items/top`, {
-      include: "data,csljson",
-      sort: "dateAdded",
-      direction: "asc",
-      start: String(start),
-      limit: String(limit),
-    });
+    const res = await this.request(
+      `${this.libraryPath(groupId)}/items/top`,
+      {
+        include: "data,csljson",
+        sort: "dateAdded",
+        direction: "asc",
+        start: String(start),
+        limit: String(limit),
+      },
+      {},
+      true,
+    );
     const api = res.json as ApiItem[];
     return { items: this.convertAll(api, groupId), keys: api.map((a) => a.key) };
   }
@@ -211,7 +234,7 @@ export class ZoteroClient {
           // The in-text citation comes along so switching citation display needs no refetch.
           include: "data,csljson,bib,citation",
           style: this.getStyle(),
-        });
+        }, true);
         const wanted = new Set(chunk);
         for (const api of items) {
           if (!wanted.has(api.key)) continue;
