@@ -1,4 +1,4 @@
-<img src="docs/images/logo.svg" width="96" height="96" alt="Zite logo: an orange kite on a string">
+<img src="https://raw.githubusercontent.com/jowch/Zite/main/docs/images/logo.svg" width="96" height="96" alt="Zite logo: an orange kite on a string">
 
 # Zite
 
@@ -6,11 +6,11 @@ Zotero citations you can copy into Google Docs or Word.
 
 Draft in Obsidian, cite as you write, and hand the draft to Google Docs or Word with live Zotero citations. Zite searches your Zotero libraries from inside a note, shows citations as numbered references with a bibliography, and copies the note so Zotero can format and renumber everything in the document. It talks to Zotero directly, so it needs no Better BibTeX, no `.bib` export and no citekeys.
 
-![Typing "attention" in the Cite picker lists matching Zotero items](docs/images/picker.png)
+![Typing "attention" in the Cite picker lists matching Zotero items](https://raw.githubusercontent.com/jowch/Zite/main/docs/images/picker.png)
 
-![Hovering a citation shows the formatted reference and the cited highlight](docs/images/hover.png)
+![Hovering a citation shows the formatted reference and the cited highlight](https://raw.githubusercontent.com/jowch/Zite/main/docs/images/hover.png)
 
-![Pasting a note into Google Docs and choosing Zotero → Refresh](docs/images/docs-paste.gif)
+![Pasting a note into Google Docs and choosing Zotero → Refresh](https://raw.githubusercontent.com/jowch/Zite/main/docs/images/docs-paste.gif)
 
 ## Features
 
@@ -28,13 +28,11 @@ Draft in Obsidian, cite as you write, and hand the draft to Google Docs or Word 
 
 ## Install
 
-Zite isn't in Obsidian's community plugin directory yet. Until it is, install it with [BRAT](https://github.com/TfTHacker/obsidian42-brat). **No release has been published yet**, so until the first one is out, neither BRAT nor the manual install below works; build it from source instead (see [Development](#development)).
+Once Zite is listed in Obsidian's community plugin directory, install it from Settings → Community plugins → Browse by searching for "Zite". Until then, use [BRAT](https://github.com/TfTHacker/obsidian42-brat):
 
 1. Install and enable BRAT from Settings → Community plugins.
 2. Run **BRAT: Add a beta plugin for testing** and enter `https://github.com/jowch/Zite`.
 3. Enable Zite under Settings → Community plugins.
-
-To install by hand instead, download `main.js`, `manifest.json` and `styles.css` from the [latest release](https://github.com/jowch/Zite/releases/latest) into `<vault>/.obsidian/plugins/zite/`, then enable Zite.
 
 ## Set up Zotero
 
@@ -49,10 +47,10 @@ To install by hand instead, download `main.js`, `manifest.json` and `styles.css`
 | **Cite (insert citation)** | Search your libraries and insert a citation at the cursor. Press Tab in the picker to search highlights instead. |
 | **Cite highlight (insert citation of a Zotero annotation)** | Search your PDF highlights, notes and image annotations, and cite one. |
 | **Copy with citations** | Copy the note for Google Docs or Word, with live Zotero citations. Then choose Zotero → Refresh in the document. The copy has no bibliography; add one with Zotero → Add/Edit Bibliography if the document doesn't have one. |
-| **Copy for a new Google Doc (Zotero transfer format)** | Fallback: copy Zotero's transfer document. Paste it into a new, empty Google Doc, then choose Zotero → Refresh. |
-| **Export to Google Docs (file for a new Doc)** | Fallback: write the transfer document to `<note> (Google Docs).html`. Upload it to Google Drive, open it with Google Docs, then choose Zotero → Refresh. |
+| **Copy for a new Google Doc (Zotero transfer format)** | If Copy with citations doesn't paste correctly: paste this into a new, empty Google Doc, then choose Zotero → Refresh. |
+| **Export to Google Docs (file for a new Doc)** | Another fallback: saves `<note> (Google Docs).html` next to the note. Upload it to Google Drive, open it with Google Docs, then choose Zotero → Refresh. |
 | **Copy Zotero item key** | Copy the key of the citation at the cursor, to paste into Zotero → Add/Edit Citation in a document that already uses Zotero. |
-| **Reload citations from Zotero** | Drop cached entries, for example after editing an item in Zotero. |
+| **Reload citations from Zotero** | Fetch citations again, for example after editing an item in Zotero. |
 
 Links separated only by spaces form one citation, such as `[1, 2]`. Right-click a citation number for its item key and, for highlights, each highlight it cites.
 
@@ -63,7 +61,7 @@ Links separated only by spaces form one citation, such as `[1, 2]`. Right-click 
 | Citation display | Brackets | `[1]`, `(1)`, superscript ¹, or the citation style's own in-text form, such as `(Vaswani et al., 2017)`. |
 | Citation style | Nature | A list of common styles, or **Custom…** for any style ID from [zotero.org/styles](https://www.zotero.org/styles). |
 | Bibliography heading | References | |
-| Include bibliography in export | On | For the transfer-format copy and export. |
+| Include bibliography in export | On | For the two Google Docs fallback commands. |
 | Page numbers from highlights | Off | Citations of a highlight show its page, such as `[1, p. 12]`, and pass it to Zotero when you copy or export. |
 | Show image highlights | On | Show an image annotation's picture on hover. Off means Zite reads no files outside your vault. |
 | Zotero data directory | `~/Zotero` | Where image annotations are read from. Match Zotero's Settings → Advanced → Files and Folders. |
@@ -80,23 +78,8 @@ Links separated only by spaces form one citation, such as `[1, 2]`. Right-click 
 - Desktop only.
 - So far tested only on macOS. It should work on Windows and Linux too.
 
-See [Known limitations](https://github.com/jowch/Zite/blob/main/docs/known-limitations.md) for the rest, mostly about highlights and the Google Docs paste.
+See [Known limitations](https://github.com/jowch/Zite/blob/main/docs/known-limitations.md) for more, mostly about highlights and pasting into Google Docs.
 
-## Development
+## Contributing and license
 
-```bash
-npm install
-npm run dev     # rebuilds dist/ on change
-npm test        # unit tests
-npm run lint    # Obsidian's own lint rules, as its plugin review applies them
-```
-
-Link or copy `dist/` to `<vault>/.obsidian/plugins/zite/` to try a build.
-
-To release, set the new version in `manifest.json` and `package.json`, add it to `versions.json` with its `minAppVersion`, move the CHANGELOG's Unreleased entries under it, and push a tag with exactly that version (such as `0.1.0`, without a `v`). The release workflow builds the plugin and creates a draft GitHub release with `main.js`, `manifest.json` and `styles.css`; publish the draft to make it installable.
-
-Each pull request that changes what users see or do adds a line under **Unreleased** in [CHANGELOG.md](CHANGELOG.md), written for users.
-
-## License
-
-[MIT](LICENSE)
+Bug reports and pull requests are welcome. See [CONTRIBUTING.md](https://github.com/jowch/Zite/blob/main/CONTRIBUTING.md) to build Zite from source. Zite is [MIT licensed](https://github.com/jowch/Zite/blob/main/LICENSE).
