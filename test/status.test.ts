@@ -205,3 +205,24 @@ test("wiring: disconnect stops a pending retry", async () => {
   status.destroy();
   cache.destroy();
 });
+
+test("wiring: another note's success does not reset the backoff while a retry is out", async () => {
+  const { cache, status, fetches, disconnect, unreachable, advance } = await wiring();
+  cache.request([{ groupId: "42", key: "GGGGGGGG" }]);
+  await advance(30);
+  fetches[0].reject(unreachable());
+  await advance(5100);
+  assert.equal(fetches.length, 2, "first retry after 5 s");
+  cache.request([{ groupId: null, key: "BBBBBBBB" }]);
+  await advance(30);
+  fetches[2].resolve(new Map());
+  await flushMicrotasks();
+  fetches[1].reject(unreachable());
+  await advance(9900);
+  assert.equal(fetches.length, 3, "the next retry still waits 10 s, not 5 s");
+  await advance(200);
+  assert.equal(fetches.length, 4);
+  disconnect();
+  status.destroy();
+  cache.destroy();
+});

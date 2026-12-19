@@ -1,6 +1,6 @@
 import { requestUrl } from "obsidian";
 import { type ItemRef, itemId } from "./citations.ts";
-import { TimeoutError, withTimeout } from "./timeout.ts";
+import { TimeoutError, TimeoutGuard, withTimeout } from "./timeout.ts";
 import { type CslItem, ZoteroError, type ZoteroItem } from "./csl.ts";
 
 interface ApiItem {
@@ -15,31 +15,31 @@ const BASE = "http://localhost:23119/api";
 /**
  * Zotero answers in milliseconds when it is ready, but the first formatted-bibliography request
  * after it starts can hang with no answer at all. Give up after this long and treat it like
- * Zotero being away, so the status ping and retry recover it.
+ * Zotero being away, so the status ping and retry recover it. Formatted fetches get longer, since
+ * 50 entries in a style Zotero must first download can be slow without being stuck.
  */
-export const REQUEST_TIMEOUT_MS = 15000;
+const REQUEST_TIMEOUT_MS = 15000;
+const FORMATTED_TIMEOUT_MS = 30000;
 const SKIP_TYPES = new Set(["attachment", "note", "annotation"]);
 
 export class ZoteroClient {
   zoteroVersion = "";
 
+  /** Keeps a timed-out formatted fetch from being stacked with copies while Zotero still works on it */
+  private formatted = new TimeoutGuard();
+
   constructor(private getStyle: () => string) {}
 
-  private async get(path: string, params: Record<string, string>): Promise<ApiItem[]> {
+  private async get(path: string, params: Record<string, string>, formatted = false): Promise<ApiItem[]> {
     const url = `${BASE}${path}?${new URLSearchParams(params)}`;
+    const send = () => requestUrl({ url, headers: { "Zotero-Allowed-Request": "1" }, throw: false });
+    const timeoutMs = formatted ? FORMATTED_TIMEOUT_MS : REQUEST_TIMEOUT_MS;
     let res;
     try {
-      res = await withTimeout(
-        requestUrl({
-          url,
-          headers: { "Zotero-Allowed-Request": "1" },
-          throw: false,
-        }),
-        REQUEST_TIMEOUT_MS,
-      );
+      res = await (formatted ? this.formatted.run(send, timeoutMs) : withTimeout(send(), timeoutMs));
     } catch (e) {
       if (e instanceof TimeoutError) {
-        throw new ZoteroError(`Zotero did not answer within ${REQUEST_TIMEOUT_MS / 1000} s. It may still be starting up.`, "unreachable");
+        throw new ZoteroError(`Zotero did not answer within ${timeoutMs / 1000} s. It may still be starting up.`, "unreachable");
       }
       throw new ZoteroError(
         "Could not reach Zotero. Make sure Zotero is running and its local API is on (Settings → Advanced → Allow other applications on this computer to communicate with Zotero).",
@@ -132,7 +132,7 @@ export class ZoteroClient {
           itemKey: chunk.join(","),
           include: "data,csljson,bib",
           style: this.getStyle(),
-        });
+        }, true);
         const wanted = new Set(chunk);
         for (const api of items) {
           if (!wanted.has(api.key)) continue;

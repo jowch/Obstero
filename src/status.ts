@@ -1,4 +1,5 @@
 import type { ItemCache } from "./cache.ts";
+import type { ItemRef } from "./citations.ts";
 import { isUnavailable, type ZoteroError } from "./csl.ts";
 
 export type ZoteroState = "unknown" | "online" | "offline";
@@ -130,12 +131,14 @@ export function connectCacheToStatus(cache: ItemCache, status: ZoteroStatus, opt
   let delayMs = minDelayMs;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let disposed = false;
+  /** Items the last backoff retry sent, until their answer arrives */
+  let retrying: ItemRef[] = [];
 
   const retryLater = () => {
     if (disposed || timer !== null) return;
     timer = setTimeout(() => {
       timer = null;
-      cache.retryFailed();
+      retrying = cache.retryFailed();
     }, delayMs);
     delayMs = Math.min(delayMs * 2, maxDelayMs);
   };
@@ -143,7 +146,11 @@ export function connectCacheToStatus(cache: ItemCache, status: ZoteroStatus, opt
   const offOutcome = cache.onFetchOutcome((e) => {
     if (e === null) {
       status.reportSuccess();
-      if (!cache.hasUnavailableFailures()) delayMs = minDelayMs;
+      // Start the backoff over only once nothing is waiting on it: not when another note's fetch
+      // succeeds while a retried request is still out.
+      const settled = retrying.every((r) => cache.state(r) !== "loading");
+      if (settled) retrying = [];
+      if (settled && !cache.hasUnavailableFailures()) delayMs = minDelayMs;
     } else if (isUnavailable(e)) {
       void status.check().then((ok) => {
         if (ok) retryLater();
