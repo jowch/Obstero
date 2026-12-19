@@ -17,7 +17,7 @@ Draft in Obsidian, cite as you write, and hand the draft to Google Docs or Word 
 - **Cite as you type.** Search every Zotero library you have, personal and group, by any words from the title, authors, journal and year, such as `vaswani attention 2017`. Run **Cite** from the command palette, or type `/cite` with the Slash commands core plugin on.
 - **Cite a highlight.** Search the text and comments of your PDF highlights and cite the highlight itself. Hovering shows the quote (or the image, for an image annotation), and clicking opens the PDF in Zotero at that spot.
 - **Numbered references and a bibliography** in reading view and live preview, in brackets, parentheses, superscript or any citation style Zotero has, such as Nature, APA or IEEE.
-- **Copy with citations** into Google Docs (Chrome or Safari) or Word (macOS). Choose Zotero → Refresh in the document and the citations become live Zotero citations in your document's style.
+- **Copy with citations** into Google Docs or Word. Choose Zotero → Refresh in the document and the citations become live Zotero citations in your document's style.
 - **Plain Markdown in your notes.** A citation is an ordinary link, such as `[Vaswani, NeurIPS, 2017](zotero://select/library/items/ABCD1234)`. Nothing else is written to the note: no numbers, no frontmatter, no companion files. Without the plugin, the note still reads well and the link still opens Zotero.
 
 ## Requirements
@@ -79,7 +79,7 @@ Links separated only by spaces form one citation, such as `[1, 2]`. Right-click 
 - Zotero must be running. Zite doesn't store formatted references in your notes, so with Zotero closed the numbers still show, but hover cards and the bibliography fall back to each citation's link text.
 - Desktop only. Zotero's local API isn't reachable from Obsidian on mobile.
 - Copy with citations into Google Docs relies on Google Docs' own clipboard format, which Google doesn't document and could change. If it stops working, use the transfer-format copy or export.
-- Pasting into Word works on macOS only.
+- Copy with citations has been tested only on macOS: Google Docs in Chrome and Safari, and Word. Nothing in it is specific to macOS except the extra copy for Safari, so Chrome and Word on Windows or Linux should work, but haven't been tried.
 - Citations in embedded notes (`![[Other note]]`) and hover previews show their link text, not numbers, so they don't clash with the host note's numbering.
 - In the note, Zotero formats each item on its own, so two works by the same author and year both read `(Lee, 2019)`, without `2019a` and `2019b`. Zotero gets this right in the document after Refresh.
 - Zotero can open a highlight only in a PDF that is on this computer. Annotations on a file that isn't attached to an item can't be cited.
