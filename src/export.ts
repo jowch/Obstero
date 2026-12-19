@@ -53,12 +53,16 @@ export interface TransferResult {
   text: string;
   citations: number;
   missing: string[];
+  /** With page numbers on: citations of highlights that went out without their page */
+  withoutPage: number;
 }
 
 export interface ExportResult {
   path: string;
   citations: number;
   missing: string[];
+  /** With page numbers on: citations of highlights that went out without their page */
+  withoutPage: number;
 }
 
 interface RenderedNote {
@@ -67,6 +71,7 @@ interface RenderedNote {
   tokens: Tokenized;
   citations: number;
   hasItems: boolean;
+  withoutPage: number;
 }
 
 /**
@@ -90,11 +95,20 @@ async function renderNote(
     // Pages are extra: without the annotations, the citations still go out, just without pages.
     await annotations.load(refs).catch(() => {});
   }
+  // Highlights whose page is unknown (not found in Zotero, moved, or no page label) are counted,
+  // so the copy can say so rather than drop the page unnoticed.
+  let withoutPage = 0;
   const tokens = tokenizeCitations(
     text,
     index,
     (ref) => cache.get(ref),
-    annotations ? (link) => linkPage(link, (ref) => annotations.get(ref)) : undefined,
+    annotations
+      ? (link) => {
+          const page = linkPage(link, (ref) => annotations.get(ref));
+          if (link.annotation && !page && cache.get(link.item)) withoutPage++;
+          return page;
+        }
+      : undefined,
   );
 
   const container = createDiv({ cls: EXPORT_CLASS });
@@ -106,7 +120,7 @@ async function renderNote(
     component.unload();
   }
   simplify(container);
-  return { text, container, tokens, citations: index.groups.length, hasItems: index.items.length > 0 };
+  return { text, container, tokens, citations: index.groups.length, hasItems: index.items.length > 0, withoutPage };
 }
 
 /** Renders the note into Zotero's transfer format, for the file export and the clipboard copy. */
@@ -126,7 +140,7 @@ export async function buildTransferDocument(
     styleId: options.styleId,
     zoteroVersion: options.zoteroVersion(),
   });
-  return { html, text: note.text, citations: note.citations, missing: note.tokens.missing };
+  return { html, text: note.text, citations: note.citations, missing: note.tokens.missing, withoutPage: note.withoutPage };
 }
 
 export interface DocsClipResult {
@@ -138,6 +152,8 @@ export interface DocsClipResult {
   html: string;
   citations: number;
   missing: string[];
+  /** With page numbers on: citations of highlights that went out without their page */
+  withoutPage: number;
 }
 
 /** Builds Docs' own clipboard format, so the note pastes anywhere with citations the Zotero Connector relinks. */
@@ -155,7 +171,14 @@ export async function buildDocsClip(
     const i = Number(n);
     return codes[i] ? wordField(codes[i], labels[i] ?? "") : escapeHtml(labels[i] ?? "");
   });
-  return { slice: slice.json, text: slice.text, html, citations: note.citations, missing: note.tokens.missing };
+  return {
+    slice: slice.json,
+    text: slice.text,
+    html,
+    citations: note.citations,
+    missing: note.tokens.missing,
+    withoutPage: note.withoutPage,
+  };
 }
 
 export async function exportToGoogleDocs(
@@ -164,12 +187,12 @@ export async function exportToGoogleDocs(
   cache: ItemCache,
   options: ExportOptions,
 ): Promise<ExportResult> {
-  const { html, citations, missing } = await buildTransferDocument(app, file, cache, options);
+  const { html, citations, missing, withoutPage } = await buildTransferDocument(app, file, cache, options);
   const dir = file.parent && file.parent.path !== "/" ? `${file.parent.path}/` : "";
   const path = normalizePath(`${dir}${file.basename} (Google Docs).html`);
   const existing = app.vault.getAbstractFileByPath(path);
   if (existing instanceof TFile) await app.vault.modify(existing, html);
   else await app.vault.create(path, html);
 
-  return { path, citations, missing };
+  return { path, citations, missing, withoutPage };
 }

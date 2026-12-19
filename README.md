@@ -56,7 +56,7 @@ Citations of highlights look like any other citation. Hovering shows the referen
 
 Two more settings, under **Zotero highlights**:
 
-- **Page numbers from highlights** (off by default): citations of a highlight show its page, such as `[1, p. 12]` or `(Lee et al., 2019, p. 12)`, and Copy with citations and the Google Docs export pass the page to Zotero, which formats it in the document's citation style. The page is the one printed on the PDF page, so it can read `xii` or `e1234`. In the note, the page is added to Zotero's citation by Zotsidian; in Docs and Word, Zotero formats it.
+- **Page numbers from highlights** (off by default): citations of a highlight show its page, such as `[1, p. 12]` or `(Lee et al., 2019, p. 12)`, and Copy with citations and the Google Docs export pass the page to Zotero, which formats it in the document's citation style. The page is the one printed on the PDF page, so it can read `xii` or `e1234`. In the note, Zotsidian adds the page to Zotero's citation itself, always as `p.` or `pp.`, so a style such as Chicago author-date, which writes `(Lee 2019, 12)`, reads differently in the note than in the document; in Docs and Word, Zotero formats it in the style. If a highlight's page can't be found when you copy or export (the highlight was deleted, or Zotero couldn't be reached), the notice says how many citations went out without their page.
 - **Zotero data directory** (default `~/Zotero`): where image annotations are read from. Change it if Zotero's Settings → Advanced → Files and Folders shows another folder.
 
 The first time you click a citation, Obsidian asks whether to open `zotero://` links. Tick "Always open zotero:// links" to stop the question.

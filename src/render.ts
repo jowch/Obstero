@@ -143,11 +143,13 @@ export function renderCitation(
     e.stopPropagation();
     const menu = new Menu();
     const seen = new Set<string>();
+    let firstHighlight: number | null = null;
     for (const i of order) {
       const ref = annotationRefs[i];
       const a = ref && getAnnotation(ref);
       if (!a || seen.has(a.ref.key)) continue;
       seen.add(a.ref.key);
+      firstHighlight ??= i;
       const summary = annotationSummary(a);
       const short = summary.length > 60 ? `${summary.slice(0, 57)}…` : summary;
       menu.addItem((item) =>
@@ -159,9 +161,10 @@ export function renderCitation(
     }
     // Zotero's reader opens only files on this computer; a highlight on a file that isn't downloaded
     // opens nothing, so offer the item as well.
-    if (seen.size) {
+    if (firstHighlight !== null) {
+      const ref = group.refs[firstHighlight];
       menu.addItem((item) =>
-        item.setTitle("Show item in Zotero").setIcon("book-open").onClick(() => openExternal(itemUri(group.refs[order[0]]))),
+        item.setTitle("Show item in Zotero").setIcon("book-open").onClick(() => openExternal(itemUri(ref))),
       );
     }
     addCopyKeyItems(menu, order.map((i) => group.refs[i]), order.map((i) => group.texts[i]));
@@ -189,7 +192,10 @@ function renderAnnotation(parent: HTMLElement, ref: ItemRef, item: ItemRef, view
     box.createDiv({ cls: "zotsidian-hover-status", text: ANNOTATION_STATUS[state === "loaded" ? "loading" : state] });
     return;
   }
-  if (a.parentKey !== item.key) {
+  if (a.parentKey === null) {
+    // The file lookup found nothing: trashed, deleted, or no longer attached to an item.
+    box.createDiv({ cls: "zotsidian-hover-status", text: "This highlight's file is not in Zotero." });
+  } else if (a.parentKey !== item.key) {
     box.createDiv({
       cls: "zotsidian-hover-status",
       text: "This highlight's file now belongs to a different Zotero item.",

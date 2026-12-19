@@ -126,8 +126,13 @@ ol.zotsidian-bibliography-list {
   border-left: 2px solid var(--background-modifier-border);
 }
 
+/* Long quotes end in an ellipsis rather than running off the card's bottom edge. */
 .zotsidian-hover-quote {
   font-style: italic;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 8;
+  overflow: hidden;
 }
 
 .zotsidian-hover-comment,

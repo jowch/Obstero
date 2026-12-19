@@ -37,6 +37,7 @@ These matter only if you installed a development build.
 - The transfer-format commands are renamed **Copy for a new Google Doc (Zotero transfer format)** and **Export to Google Docs (file for a new Doc)**, and the copy's command ID changed, so re-assign any hotkey you gave it. ([#14])
 - **Insert citation** is renamed **Cite (insert citation)**, so typing `/cite` finds it when Obsidian's Slash commands core plugin is on. Its command ID is unchanged, so hotkeys keep working. ([#17])
 - **Copy for Google Docs** is now **Copy with citations**. Its command ID is unchanged, so hotkeys keep working. ([#18])
+- Copy with citations and the exports cite an item once per citation, even when the citation links it twice, as two highlights of the same paper do. Before, Zotero received the item twice. ([#20])
 - The build writes a complete plugin folder to `dist/`. Copy or link that folder, not the repository root. ([#5])
 
 [Unreleased]: https://github.com/jowch/zotsidian/commits/main

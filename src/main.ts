@@ -276,6 +276,7 @@ export default class ZotsidianPlugin extends Plugin {
         `Saved ${result.path}. Upload it to Google Drive, open it with Google Docs, ` +
         `then choose Zotero → Refresh.`;
       if (result.missing.length) msg += `\n\nNot found in Zotero, left out: ${result.missing.join("; ")}`;
+      msg += withoutPageNote(result.withoutPage);
       new Notice(msg, 15000);
       const showInFolder = (this.app as unknown as { showInFolder?: (p: string) => void }).showInFolder;
       showInFolder?.call(this.app, result.path);
@@ -306,6 +307,7 @@ export default class ZotsidianPlugin extends Plugin {
         `Copied. Paste it into a new, empty Google Doc, then choose Zotero → Refresh. ` +
         `To use it in another Doc, copy the converted text from there; Zotero keeps the citations live.`;
       if (result.missing.length) msg += `\n\nNot found in Zotero, left out: ${result.missing.join("; ")}`;
+      msg += withoutPageNote(result.withoutPage);
       new Notice(msg, 15000);
     } catch (e) {
       notice.hide();
@@ -333,6 +335,7 @@ export default class ZotsidianPlugin extends Plugin {
       `Copied. Paste it anywhere in a Google Doc or Word document, ` +
       `then choose Zotero → Refresh to format and number the citations.`;
     if (result.missing.length) msg += `\n\nNot found in Zotero, left out: ${result.missing.join("; ")}`;
+    msg += withoutPageNote(result.withoutPage);
     // Chromium's copy is invisible to Safari, so on macOS add the entry Safari reads. The
     // clipboard is rewritten while that runs, so say "Copied" only once it's done.
     const addForSafari = async (): Promise<boolean> => {
@@ -416,6 +419,14 @@ export default class ZotsidianPlugin extends Plugin {
     await this.saveData(this.settings);
     this.cache.refresh();
   }
+}
+
+/** Says how many citations of highlights went out without their page, if any. */
+function withoutPageNote(n: number): string {
+  if (!n) return "";
+  return n === 1
+    ? "\n\n1 citation of a highlight went out without its page (highlight not found in Zotero, or it has no page)."
+    : `\n\n${n} citations of highlights went out without their page (highlight not found in Zotero, or it has no page).`;
 }
 
 function isLastSection(info: { text: string; lineEnd: number }): boolean {
