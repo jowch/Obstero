@@ -3,7 +3,26 @@ import { type AnnotationInfo, annotationSummary } from "./annotations.ts";
 import { escapeLinkText, itemUri } from "./citations.ts";
 import { ZoteroError } from "./csl.ts";
 import type { LibraryIndex } from "./library.ts";
+import { type Mark, type Segment, highlightRuns } from "./richtext.ts";
 import { type PickerEntry, matchRanges } from "./search.ts";
+
+const MARK_TAG: Record<Mark, keyof HTMLElementTagNameMap> = { i: "em", b: "strong", sub: "sub", sup: "sup", sc: "span" };
+
+/**
+ * Renders a title's formatted parts as DOM nodes (never innerHTML), with the query's matches in
+ * Obsidian's suggestion-highlight style, so a match can run across italic or subscript parts.
+ */
+function renderRichMatches(el: HTMLElement, segments: Segment[], ranges: [number, number][]): void {
+  for (const run of highlightRuns(segments, ranges)) {
+    let parent: HTMLElement = el;
+    for (const mark of run.marks) {
+      parent = parent.createEl(MARK_TAG[mark], mark === "sc" ? { cls: "zotsidian-small-caps" } : {});
+    }
+    if (run.highlight) parent.createSpan({ cls: "suggestion-highlight", text: run.text });
+    else parent.appendText(run.text);
+  }
+}
+
 
 /** Searches annotations in one library; ZoteroClient.searchAnnotations. */
 export interface AnnotationSearch {
@@ -190,7 +209,8 @@ export class CitationModal extends SuggestModal<Suggestion> {
     el.addClass("zotsidian-suggestion");
     const { entry } = suggestion;
     if (suggestion.kind === "item") {
-      renderMatches(el.createDiv({ cls: "zotsidian-suggestion-title" }), entry.title, matchRanges(entry.title, query));
+      const titleEl = el.createDiv({ cls: "zotsidian-suggestion-title" });
+      renderRichMatches(titleEl, entry.titleSegments, matchRanges(entry.title, query));
       renderMatches(el.createDiv({ cls: "zotsidian-suggestion-meta" }), entry.meta, matchRanges(entry.meta, query));
     } else {
       const a = suggestion.annotation;

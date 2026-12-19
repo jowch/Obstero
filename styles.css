@@ -146,4 +146,7 @@ ol.zotsidian-bibliography-list {
   max-width: 100%;
   max-height: 30vh;
   margin: 2px 0;
+
+.zotsidian-small-caps {
+  font-variant: small-caps;
 }

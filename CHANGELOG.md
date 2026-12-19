@@ -40,6 +40,10 @@ These matter only if you installed a development build.
 - Copy with citations and the exports cite an item once per citation, even when the citation links it twice, as two highlights of the same paper do. Before, Zotero received the item twice. ([#20])
 - The build writes a complete plugin folder to `dist/`. Copy or link that folder, not the repository root. ([#5])
 
+### Fixed
+
+- Titles with Zotero's rich-text formatting, such as *Balanus amphitrite* or α₂, show in the picker in italics, subscript, superscript, bold or small caps instead of as raw `<i>` and `<sub>` tags with gaps around them. Typing matches the visible words only, so `sub` no longer finds every title with a subscript, and inserted link text never contains tags. ([#19])
+
 [Unreleased]: https://github.com/jowch/zotsidian/commits/main
 [#1]: https://github.com/jowch/zotsidian/pull/1
 [#2]: https://github.com/jowch/zotsidian/pull/2
@@ -57,4 +61,5 @@ These matter only if you installed a development build.
 [#16]: https://github.com/jowch/zotsidian/pull/16
 [#17]: https://github.com/jowch/zotsidian/pull/17
 [#18]: https://github.com/jowch/zotsidian/pull/18
+[#19]: https://github.com/jowch/zotsidian/pull/19
 [#20]: https://github.com/jowch/zotsidian/pull/20
