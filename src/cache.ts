@@ -206,11 +206,8 @@ export class ItemCache<T = ZoteroItem> {
       this.retriedRefused.delete(id);
       const item = got.get(id);
       if (item) this.items.set(id, item);
-      else {
-        // A refetch can find an item gone that was loaded before.
-        this.items.delete(id);
-        this.missing.add(id);
-      }
+      // A refetch answered by the web lacks items the app has but hasn't synced: keep what is shown.
+      else if (!this.items.has(id)) this.missing.add(id);
     }
     this.notify(ids);
     this.requeueRefetches(refs);

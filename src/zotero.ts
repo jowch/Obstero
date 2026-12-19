@@ -115,6 +115,10 @@ export class ZoteroClient {
   private localWarm = true;
   /** A warm-up request is out */
   private warming = false;
+  /** When the app last counted as warm, and how long to wait before warming it again after it stuck once more */
+  private warmedAt = 0;
+  private warmBackoff = 0;
+  private warmNotBefore = 0;
 
   constructor(private options: ClientOptions) {}
 
@@ -151,6 +155,8 @@ export class ZoteroClient {
     this.keyAccess = null;
     this.noteStyles.clear();
     this.localWarm = true;
+    this.warmBackoff = 0;
+    this.warmNotBefore = 0;
     this.webUserId = null;
     this.webPausedUntil = 0;
     this.webAnnotations.clear();
@@ -192,7 +198,9 @@ export class ZoteroClient {
       }
     }
     try {
-      return await this.sendLocal(path, params, headers, slow);
+      const res = await this.sendLocal(path, params, headers, slow);
+      if (formatted) this.warmBackoff = 0;
+      return res;
     } catch (e) {
       if (!this.canFallBack(e)) throw e;
       // Zotero away: this request and the ones after it go to the web. Zotero running but stuck on
@@ -208,7 +216,15 @@ export class ZoteroClient {
       if (away) this.setActive("web");
       // Stuck on a formatted request while answering pings: send the next ones to the web too,
       // until the app formats again.
-      else if (formatted) this.warmUp();
+      else if (formatted) {
+        // Warm for a one-item request but stuck again on real ones: back off before warming (and
+        // refetching everything) again, or the two would loop.
+        if (Date.now() - this.warmedAt < 120_000) {
+          this.warmBackoff = Math.min(Math.max(this.warmBackoff * 2, 60_000), 600_000);
+          this.warmNotBefore = Date.now() + this.warmBackoff;
+        }
+        this.warmUp();
+      }
       return res;
     }
   }
@@ -241,7 +257,7 @@ export class ZoteroClient {
   /** Sends one formatted request to the app in the background, so it is warm before Zite relies on it. */
   private warmUp(): void {
     this.localWarm = false;
-    if (this.warming) return;
+    if (this.warming || Date.now() < this.warmNotBefore) return;
     this.warming = true;
     // The same formatting a real fetch asks for: Zotero can answer bib alone at once and still hang
     // on its first citation.
@@ -249,6 +265,7 @@ export class ZoteroClient {
     const warmed = () => {
       if (this.localWarm || this.target() !== "local") return;
       this.localWarm = true;
+      this.warmedAt = Date.now();
       // Entries formatted by the web meanwhile, and items the web didn't have yet, come from the
       // app now: tell listeners so they fetch again.
       this.warmListeners.forEach((l) => l());
