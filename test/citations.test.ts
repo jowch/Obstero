@@ -82,3 +82,9 @@ test("a lone backtick does not pair across paragraphs", () => {
   const text = "Press the ` key.\n\nAs shown " + A + ".\n\nUse `foo`.\n";
   assert.deepEqual(indexCitations(text).items.map((i) => i.key), ["UJJS8NPL"]);
 });
+
+test("an escaped bracket does not start a citation", () => {
+  const idx = indexCitations(`\\${A} \\\\${B} \\\\\\${G}`);
+  assert.deepEqual(idx.items.map((i) => i.key), ["L4XYR7PD"]);
+  assert.equal(indexCitations(`x\\${A}`).items.length, 0);
+});

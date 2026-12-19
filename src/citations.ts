@@ -17,8 +17,9 @@ export interface CitationGroup {
   to: number;
 }
 
+// A `[` after an odd number of backslashes is escaped, so it does not start a link.
 const LINK_RE =
-  /\[((?:\\[^\n]|[^\[\]\\\n])*)\]\((zotero:\/\/select\/(?:library|groups\/(\d+))\/items\/([A-Z0-9]{8}))\)/g;
+  /(?<=(?:^|[^\\])(?:\\\\)*)\[((?:\\[^\n]|[^\[\]\\\n])*)\]\((zotero:\/\/select\/(?:library|groups\/(\d+))\/items\/([A-Z0-9]{8}))\)/g;
 
 export function itemUri(item: ItemRef): string {
   return item.groupId

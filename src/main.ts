@@ -89,6 +89,12 @@ export default class ZotsidianPlugin extends Plugin {
     this.readingOrder.set(sourcePath, order);
     if (previous !== undefined && previous !== order) this.scheduleReadingRerender();
     if (hasCitations) {
+      // Obsidian renders footnote definitions in a footnotes block whose section lines are not the
+      // definitions' lines, and in reference order. So each footnote is matched on its own against
+      // all of the note's groups; groups with the same items render the same.
+      el.querySelectorAll<HTMLElement>("section.footnotes li").forEach((li) =>
+        processReadingSection(li, index.groups, index, this.cache),
+      );
       const groups = groupsInLines(index.groups, lines, info.lineStart, info.lineEnd);
       processReadingSection(el, groups, index, this.cache);
     }

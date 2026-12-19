@@ -75,8 +75,8 @@ test("a group with a link that did not render stays as links", () => {
 });
 
 test("a parsed link that did not render does not take a later group's link", () => {
-  // The escaped link is parsed, but renders as text.
-  const text = `\\${link(A)} then ${link(A)} ${link(B)}`;
+  // A link in inline math is parsed, but renders as math.
+  const text = `$${link(A)}$ then ${link(A)} ${link(B)}`;
   assert.deepEqual(match(text, ["A", "B"]), ["AB:0,1"]);
 });
 
