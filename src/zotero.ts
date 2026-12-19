@@ -1,6 +1,6 @@
 import { requestUrl } from "obsidian";
 import { type ItemRef, itemId } from "./citations.ts";
-import { TimeoutError, TimeoutGuard, withTimeout } from "./timeout.ts";
+import { TimeoutError, withTimeout } from "./timeout.ts";
 import { type CslItem, ZoteroError, type ZoteroItem } from "./csl.ts";
 
 interface ApiItem {
@@ -25,9 +25,6 @@ const SKIP_TYPES = new Set(["attachment", "note", "annotation"]);
 export class ZoteroClient {
   zoteroVersion = "";
 
-  /** While a formatted fetch that timed out still runs in Zotero, retries join it rather than stack copies */
-  private formatted = new TimeoutGuard();
-
   constructor(private getStyle: () => string) {}
 
   private async get(path: string, params: Record<string, string>, formatted = false): Promise<ApiItem[]> {
@@ -36,7 +33,9 @@ export class ZoteroClient {
     const timeoutMs = formatted ? FORMATTED_TIMEOUT_MS : REQUEST_TIMEOUT_MS;
     let res;
     try {
-      res = await (formatted ? this.formatted.run(url, send, timeoutMs) : withTimeout(send(), timeoutMs));
+      // A timed-out request cannot be cancelled (requestUrl takes no AbortSignal); its late answer
+      // is dropped. Retries follow the backoff, so at most one copy goes out per step.
+      res = await withTimeout(send(), timeoutMs);
     } catch (e) {
       if (e instanceof TimeoutError) {
         throw new ZoteroError(`Zotero did not answer within ${timeoutMs / 1000} s. It may still be starting up.`, "unreachable");
