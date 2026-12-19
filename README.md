@@ -12,7 +12,7 @@ Draft in Obsidian, cite as you write, and hand the draft to Google Docs or Word 
 
 ![Hovering a citation shows the formatted reference and the cited highlight](https://raw.githubusercontent.com/jowch/Zite/main/docs/images/hover.png)
 
-*Hover a citation to see the full reference, and for a highlight, the passage you cited.*
+*Hover a citation to see the full reference and, for a highlight, the passage you cited.*
 
 ![Pasting a note into Google Docs, choosing Zotero → Refresh, then clicking a citation to show Edit with Zotero](https://raw.githubusercontent.com/jowch/Zite/main/docs/images/docs-paste.gif)
 
