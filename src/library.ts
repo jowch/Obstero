@@ -208,6 +208,14 @@ export class LibraryIndex {
         }
       }
     } else {
+      // Without the group list, a group never read from this server (one copied over at a switch)
+      // may be one it can't read: drop it rather than show the old server's entries for it.
+      for (const [id, lib] of this.libraries) {
+        if (id && !lib.loaded) {
+          this.libraries.delete(id);
+          changed = true;
+        }
+      }
       // Still refresh the personal library and the groups already known.
       wanted = new Map([["", null], ...[...this.libraries].map(([id, lib]): [string, string | null] => [id, lib.name])]);
     }
