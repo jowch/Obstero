@@ -51,18 +51,27 @@ export function encodeWebKitCustomData(origin: string, data: [string, string | n
   return Uint8Array.from(parts);
 }
 
+// A process can only add to a pasteboard it owns, and Chromium (Obsidian) wrote this one. So
+// take ownership: save every type's data, clear, declare them plus the new type, and set them
+// all again, byte for byte.
 const ADD_TYPE_SCRIPT = `
 ObjC.import("AppKit");
 function run(argv) {
   const data = $.NSData.dataWithContentsOfFile(argv[0]);
   const board = $.NSPasteboard.generalPasteboard;
-  board.addTypesOwner([argv[1]], $());
+  const types = ObjC.deepUnwrap(board.types).filter((t) => t !== argv[1]);
+  // Something else was copied since our copy: leave it alone.
+  if (!types.includes("org.chromium.web-custom-data")) return "changed";
+  const saved = types.map((t) => [t, board.dataForType(t)]);
+  board.clearContents;
+  board.declareTypesOwner(types.concat([argv[1]]), $());
+  for (const [t, d] of saved) if (!d.isNil()) board.setDataForType(d, t);
   return board.setDataForType(data, argv[1]) ? "ok" : "failed";
 }`;
 
 /**
- * Adds a type to the macOS clipboard without clearing what is there, through the system's
- * JavaScript for Automation. Resolves false if it couldn't.
+ * Adds a type to the macOS clipboard, keeping what is there, through the system's JavaScript
+ * for Automation. Resolves false if it couldn't.
  */
 export async function addMacPasteboardType(type: string, bytes: Uint8Array): Promise<boolean> {
   const dir = await mkdtemp(join(tmpdir(), "zotsidian-"));
