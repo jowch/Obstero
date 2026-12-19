@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildSlice, encodeRangeNames, toRuns } from "../src/docsclip.ts";
+import { buildSlice, encodeRangeNames } from "../src/docsclip.ts";
 
 const FIELD_URL = "https://www.zotero.org/google-docs/?";
 
@@ -117,8 +117,64 @@ test("a citation at the very end keeps its whole text", () => {
   assert.deepEqual(Object.values(connectorLinks(json)).map((v) => v.text), ["(X)"]);
 });
 
-test("runs split text at citation tokens and drop unknown ones", () => {
-  const c0 = { label: "(A)", code: "c0" };
-  assert.deepEqual(toRuns("x ZOTSIDIANCITE0X y ZOTSIDIANCITE5Xz", [c0]), ["x ", c0, " y ", "z"]);
-  assert.deepEqual(toRuns("plain", []), ["plain"]);
+function resolvedOf(json: string) {
+  const resolved = JSON.parse(JSON.parse(json).data).resolved;
+  const slice = (t: string) => resolved.dsl_styleslices.find((s: { stsl_type: string }) => s.stsl_type === t);
+  return { resolved, slice };
+}
+
+test("headings, bold, italic, code and links carry Docs text and paragraph styles", () => {
+  const { text, json } = buildSlice([
+    { runs: [{ text: "Title" }], heading: 1 },
+    { runs: [{ text: "a " }, { text: "bold", bold: true }, { text: " " }, { text: "it", italic: true }, { text: " " }, { text: "x()", mono: true }] },
+    { runs: [{ text: "site", link: "https://example.org/" }, { label: "(X)", code: "ITEM CSL_CITATION {}" }] },
+  ]);
+  assert.equal(text, "Title\na bold it x()\nsite (X)");
+  const { slice } = resolvedOf(json);
+  const ts = slice("text").stsl_styles;
+  assert.equal(ts[0].ts_fs, 20);
+  assert.equal(ts[6].ts_fs, 11);
+  assert.equal(ts[8].ts_bd, true);
+  assert.equal(ts[12].ts_bd, false);
+  assert.equal(ts[13].ts_it, true);
+  assert.equal(ts[16].ts_ff, "Courier New");
+  assert.equal(ts[20].ts_un, true);
+  assert.equal(ts[25].ts_un, false);
+  const para = slice("paragraph").stsl_styles;
+  assert.equal(para[5].ps_hd, 1);
+  assert.match(para[5].ps_hdid, /^h\.[a-z0-9]{12}$/);
+  assert.equal(para[5].ps_sb, 20);
+  assert.equal(para[19].ps_hd, 0);
+  const links = slice("link").stsl_styles;
+  assert.equal(links[20].lnks_link.ulnk_url, "https://example.org/");
+  assert.deepEqual(links[24], { lnks_link: null });
+  // The space between the link and the citation keeps the citation separate for the Connector.
+  assert.deepEqual(Object.values(connectorLinks(json)).map((v) => v.text), ["(X)"]);
+});
+
+test("list items share a list entity per list and nest with indents", () => {
+  const { json } = buildSlice([
+    { runs: ["one"], list: { group: 0, ordered: false, nest: 0 } },
+    { runs: ["two"], list: { group: 0, ordered: false, nest: 1 } },
+    { runs: ["first"], list: { group: 1, ordered: true, nest: 0 } },
+    { runs: ["quoted"], quote: true },
+  ]);
+  const { resolved, slice } = resolvedOf(json);
+  const lists = slice("list").stsl_styles;
+  const para = slice("paragraph").stsl_styles;
+  assert.equal(lists[3].ls_nest, 0);
+  assert.equal(lists[7].ls_nest, 1);
+  assert.equal(lists[3].ls_id, lists[7].ls_id);
+  assert.notEqual(lists[13].ls_id, lists[3].ls_id);
+  assert.deepEqual([para[3].ps_il, para[3].ps_ifl, para[7].ps_il, para[7].ps_ifl], [36, 18, 72, 54]);
+  const bullet = resolved.dsl_entitymap[lists[3].ls_id].le_nb;
+  const numbered = resolved.dsl_entitymap[lists[13].ls_id].le_nb;
+  assert.equal(resolved.dsl_entitytypemap[lists[3].ls_id], "list");
+  assert.deepEqual([bullet.nl_1.b_gt, bullet.nl_1.b_gs, bullet.nl_1.b_gf], [9, "○", "%1"]);
+  assert.deepEqual([numbered.nl_2.b_gt, numbered.nl_2.b_a, numbered.nl_2.b_gf], [15, 2, "%2."]);
+  assert.equal(numbered.nl_0.b_ts.ts_un_i, false);
+  assert.equal(numbered.nl_0.b_ts.ts_bd_i, true);
+  const trailing = slice("paragraph").stsl_trailing;
+  assert.deepEqual([trailing.ps_il, trailing.ps_ifl], [36, 36]);
+  assert.equal(slice("list").stsl_trailing.ls_id, null);
 });

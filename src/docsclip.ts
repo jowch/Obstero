@@ -22,8 +22,42 @@ export interface ClipCitation {
   code: string;
 }
 
-/** A paragraph as runs of plain text and citations. */
-export type ClipParagraph = (string | ClipCitation)[];
+/** A run of text with inline formatting. */
+export interface ClipRun {
+  text: string;
+  bold?: boolean;
+  italic?: boolean;
+  strike?: boolean;
+  /** Inline code, set in Courier New */
+  mono?: boolean;
+  /** http(s) URL */
+  link?: string;
+}
+
+export type ClipInline = string | ClipRun | ClipCitation;
+
+export interface ClipList {
+  /** Items with the same group share one Docs list (and its numbering) */
+  group: number;
+  ordered: boolean;
+  /** 0 for a top-level item */
+  nest: number;
+}
+
+export interface ClipBlock {
+  runs: ClipInline[];
+  /** 1–6 */
+  heading?: number;
+  list?: ClipList;
+  /** Inside a blockquote */
+  quote?: boolean;
+}
+
+/** A paragraph: a block, or just its runs. */
+export type ClipParagraph = ClipBlock | ClipInline[];
+
+const isCitation = (run: ClipInline): run is ClipCitation =>
+  typeof run !== "string" && typeof (run as ClipCitation).code === "string";
 
 function random(chars: string, n: number, rnd: () => number): string {
   let s = "";
@@ -110,44 +144,159 @@ export interface Slice {
   json: string;
 }
 
+const LINK_COLOR = "#1155cc";
+/** Points per list level or quote */
+const INDENT = 36;
+
+/** A list's glyph text style: inherits everything from the item's text except underline. */
+const GLYPH_STYLE = Object.fromEntries(
+  Object.entries(TEXT_STYLE).map(([k, v]) => [k, k.endsWith("_i") ? k !== "ts_un_i" : v]),
+);
+
+const BULLETS = ["●", "○", "■"];
+/** Docs' glyph types for 1., a., i. */
+const NUMBERS = [10, 13, 15];
+
+/** A list entity with Docs' default nine levels, as captured. */
+function listEntity(ordered: boolean): unknown {
+  const levels: Record<string, unknown> = {};
+  for (let n = 0; n < 9; n++) {
+    levels[`nl_${n}`] = {
+      b_a: ordered && n % 3 === 2 ? 2 : 0,
+      b_ifl: INDENT * (n + 1) - INDENT / 2,
+      b_il: INDENT * (n + 1),
+      b_gt: ordered ? NUMBERS[n % 3] : 9,
+      b_sn: 1,
+      b_ts: GLYPH_STYLE,
+      b_gf: ordered ? `%${n}.` : `%${n}`,
+      b_gs: ordered ? "" : BULLETS[n % 3],
+    };
+  }
+  return { le_nb: levels };
+}
+
+/** Heading sizes and spacing, from Docs' default named styles (H1, H2 as captured). */
+const HEADINGS: Record<number, { size: number; before: number; after: number }> = {
+  1: { size: 20, before: 20, after: 6 },
+  2: { size: 16, before: 18, after: 6 },
+  3: { size: 14, before: 16, after: 4 },
+  4: { size: 12, before: 14, after: 4 },
+  5: { size: 11, before: 12, after: 4 },
+  6: { size: 11, before: 12, after: 4 },
+};
+
+function textStyle(run: ClipInline, heading: number | undefined): unknown {
+  const r: ClipRun = typeof run === "string" || isCitation(run) ? { text: "" } : run;
+  return {
+    ...TEXT_STYLE,
+    ts_bd: !!r.bold,
+    ts_it: !!r.italic,
+    ts_st: !!r.strike,
+    ts_un: !!r.link,
+    ts_ff: r.mono ? "Courier New" : "Arial",
+    ts_fs: heading ? HEADINGS[heading].size : 11,
+    ts_fgc2: { clr_type: 0, hclr_color: r.link ? LINK_COLOR : "#000000" },
+  };
+}
+
+const runText = (run: ClipInline): string =>
+  typeof run === "string" ? run : isCitation(run) ? run.label : run.text;
+
 export function buildSlice(paragraphs: ClipParagraph[], options: SliceOptions = {}): Slice {
   const rnd = options.random ?? Math.random;
   let text = "";
   const links = new Map<number, unknown>([[0, { lnks_link: null }]]);
   const ranges = new Map<number, unknown>([[0, { nrs_ei: set([]) }]]);
+  const textStyles = new Map<number, unknown>();
   const paragraphStyles = new Map<number, unknown>();
   const listStyles = new Map<number, unknown>();
-  const entities: Record<string, { nre_n: string }> = {};
+  const entities: Record<string, unknown> = {};
   const entityTypes: Record<string, string> = {};
   const usedKeys = new Set<string>();
+  const lists = new Map<number, string>();
+  const newEntity = (): string => {
+    let id: string;
+    do id = `kix.${random(ENTITY_CHARS, 12, rnd)}`;
+    while (id in entities);
+    return id;
+  };
 
-  paragraphs.forEach((runs, p) => {
+  const paragraphStyle = (block: ClipBlock): unknown => {
+    const style: Record<string, unknown> = { ...PARAGRAPH_STYLE };
+    const h = block.heading && HEADINGS[block.heading] ? block.heading : 0;
+    if (h) {
+      Object.assign(style, {
+        ps_hd: h, ps_hdid: `h.${random(ENTITY_CHARS, 12, rnd)}`, ps_klt: true, ps_kwn: true,
+        ps_sb: HEADINGS[h].before, ps_sa: HEADINGS[h].after,
+      });
+    }
+    let indent = block.quote ? INDENT : 0;
+    let first = indent;
+    if (block.list) {
+      indent += INDENT * (block.list.nest + 1);
+      first = indent - INDENT / 2;
+      // Items sit close together, as in a Docs list.
+      style.ps_sa = 0;
+    }
+    style.ps_il = indent;
+    style.ps_ifl = first;
+    return style;
+  };
+
+  const listStyle = (block: ClipBlock): unknown => {
+    if (!block.list) return LIST_STYLE;
+    let id = lists.get(block.list.group);
+    if (!id) {
+      id = newEntity();
+      lists.set(block.list.group, id);
+      entities[id] = listEntity(block.list.ordered);
+      entityTypes[id] = "list";
+    }
+    return { ...LIST_STYLE, ls_id: id, ls_nest: Math.min(block.list.nest, 8) };
+  };
+
+  let lastParagraph: unknown = PARAGRAPH_STYLE;
+  let lastList: unknown = LIST_STYLE;
+  paragraphs.forEach((paragraph, p) => {
+    const block: ClipBlock = Array.isArray(paragraph) ? { runs: paragraph } : paragraph;
     if (p > 0) {
-      // Docs keeps a paragraph's style on the newline that ends it.
-      paragraphStyles.set(text.length, PARAGRAPH_STYLE);
-      listStyles.set(text.length, LIST_STYLE);
+      // Docs keeps a paragraph's style on the newline that ends it, and the last one's in
+      // the slice's trailing style.
+      paragraphStyles.set(text.length, lastParagraph);
+      listStyles.set(text.length, lastList);
       text += "\n";
     }
-    let afterCitation = false;
-    for (const run of runs) {
-      if (typeof run === "string") {
-        text += run;
-        afterCitation = false;
+    lastParagraph = paragraphStyle(block);
+    lastList = listStyle(block);
+    textStyles.set(text.length, textStyle("", block.heading));
+    // The Connector reads a link up to the next link break, so a link that directly follows
+    // another would be swallowed by it. A space keeps them apart.
+    let linkEnd = -1;
+    const startLink = () => {
+      if (text.length === linkEnd) text += " ";
+    };
+    for (const run of block.runs) {
+      if (!runText(run)) continue;
+      if (!isCitation(run)) {
+        const link = typeof run !== "string" ? run.link : undefined;
+        if (link) startLink();
+        textStyles.set(text.length, textStyle(run, block.heading));
+        if (link) links.set(text.length, { lnks_link: { lnk_type: 0, ulnk_url: link } });
+        text += runText(run);
+        if (link) {
+          links.set(text.length, { lnks_link: null });
+          linkEnd = text.length;
+        }
         continue;
       }
-      if (!run.label) continue;
-      // The Connector reads a link up to the next link break, so a citation that directly
-      // follows another would be swallowed by it. A space keeps them apart.
-      if (afterCitation) text += " ";
-      afterCitation = true;
+      startLink();
+      textStyles.set(text.length, textStyle(run, block.heading));
       let key: string;
       do key = random(KEY_CHARS, 6, rnd);
       while (usedKeys.has(key));
       usedKeys.add(key);
       const ids = encodeRangeNames(FIELD_PREFIX + key, run.code).map((name) => {
-        let id: string;
-        do id = `kix.${random(ENTITY_CHARS, 12, rnd)}`;
-        while (id in entities);
+        const id = newEntity();
         entities[id] = { nre_n: name };
         entityTypes[id] = "named-range";
         return id;
@@ -156,13 +305,13 @@ export function buildSlice(paragraphs: ClipParagraph[], options: SliceOptions = 
       text += run.label;
       links.set(start, { lnks_link: { lnk_type: 0, ulnk_url: FIELD_URL + key } });
       ranges.set(start, { nrs_ei: set(ids) });
+      // A citation that ends the text keeps its link break one past the end: the Connector
+      // reads a link up to the next break and would otherwise take only its first character.
       links.set(text.length, { lnks_link: null });
       ranges.set(text.length, { nrs_ei: set([]) });
+      linkEnd = text.length;
     }
   });
-  // A citation that ends the text keeps its link break one past the end: the Connector reads a
-  // link up to the next break and would otherwise take only its first character.
-
   const resolved = {
     dsl_spacers: text,
     dsl_styleslices: [
@@ -189,14 +338,14 @@ export function buildSlice(paragraphs: ClipParagraph[], options: SliceOptions = 
       { stsl_type: "import_warnings", stsl_styles: [{ iws_iwids: set([]) }] },
       { stsl_type: "language", stsl_styles: [] },
       { stsl_type: "link", stsl_styles: sparse(links) },
-      { stsl_type: "list", stsl_trailing: LIST_STYLE, stsl_trailingType: "list", stsl_styles: sparse(listStyles) },
+      { stsl_type: "list", stsl_trailing: lastList, stsl_trailingType: "list", stsl_styles: sparse(listStyles) },
       { stsl_type: "markup", stsl_styles: [{ ms_id: set([]) }] },
       { stsl_type: "named_range", stsl_styles: sparse(ranges) },
-      { stsl_type: "paragraph", stsl_trailing: PARAGRAPH_STYLE, stsl_trailingType: "paragraph", stsl_styles: sparse(paragraphStyles) },
+      { stsl_type: "paragraph", stsl_trailing: lastParagraph, stsl_trailingType: "paragraph", stsl_styles: sparse(paragraphStyles) },
       { stsl_type: "row", stsl_styles: [] },
       { stsl_type: "suppress_feature", stsl_styles: [{ sfs_sst: false }] },
       { stsl_type: "tbl", stsl_styles: [] },
-      { stsl_type: "text", stsl_styles: [TEXT_STYLE] },
+      { stsl_type: "text", stsl_styles: sparse(textStyles) },
     ],
     dsl_metastyleslices: META_STYLE_SLICES,
     dsl_suggestedinsertions: { sgsl_sugg: [] },
@@ -220,20 +369,4 @@ export function buildSlice(paragraphs: ClipParagraph[], options: SliceOptions = 
     si: "",
   };
   return { text, json: JSON.stringify(wrapped) };
-}
-
-const TOKEN = /ZOTSIDIANCITE(\d+)X/g;
-
-/** Splits text holding citation tokens (see tokenizeCitations) into runs. */
-export function toRuns(text: string, citations: (ClipCitation | undefined)[]): ClipParagraph {
-  const runs: ClipParagraph = [];
-  let last = 0;
-  for (const m of text.matchAll(TOKEN)) {
-    if (m.index > last) runs.push(text.slice(last, m.index));
-    const c = citations[Number(m[1])];
-    if (c) runs.push(c);
-    last = m.index + m[0].length;
-  }
-  if (last < text.length) runs.push(text.slice(last));
-  return runs;
 }

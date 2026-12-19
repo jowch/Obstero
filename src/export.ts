@@ -1,7 +1,8 @@
 import { App, Component, MarkdownRenderer, TFile, normalizePath } from "obsidian";
 import { indexCitations } from "./citations.ts";
 import { ItemCache } from "./cache.ts";
-import { buildSlice, toRuns } from "./docsclip.ts";
+import { buildSlice } from "./docsclip.ts";
+import { noteBlocks } from "./docsblocks.ts";
 import {
   TOKEN_RE,
   type Tokenized,
@@ -99,43 +100,6 @@ export async function buildTransferDocument(
   return { html, text: note.text, citations: note.citations, missing: note.tokens.missing };
 }
 
-const BLOCKS = "p, h1, h2, h3, h4, h5, h6, li, pre, td, th";
-
-/** Docs' character for a line break inside a paragraph (Shift+Enter). */
-const SOFT_BREAK = "\u000b";
-
-/** A block's text with whitespace collapsed as a browser would, and <br> kept as a soft break. */
-function blockText(el: Element): string {
-  let out = "";
-  const walk = (node: Node) => {
-    if (node.nodeType === Node.TEXT_NODE) out += node.textContent ?? "";
-    else if (node.nodeName === "BR") out += SOFT_BREAK;
-    else node.childNodes.forEach(walk);
-  };
-  walk(el);
-  return out
-    .split(SOFT_BREAK)
-    .map((line) => line.replace(/\s+/g, " "))
-    .join(SOFT_BREAK)
-    .replace(/^[ \u000b]+|[ \u000b]+$/g, "")
-    .replace(/ ?\u000b ?/g, SOFT_BREAK);
-}
-
-/** One paragraph per innermost block. */
-function paragraphTexts(root: HTMLElement): string[] {
-  const out: string[] = [];
-  root.querySelectorAll(BLOCKS).forEach((el) => {
-    if (el.querySelector(BLOCKS)) return;
-    if (el.tagName === "PRE") {
-      out.push(...(el.textContent ?? "").replace(/\n$/, "").split("\n"));
-      return;
-    }
-    const t = blockText(el);
-    if (t) out.push(t);
-  });
-  return out;
-}
-
 export interface DocsClipResult {
   /** Google Docs' slice JSON, for SLICE_MIME */
   slice: string;
@@ -152,7 +116,7 @@ export async function buildDocsClip(app: App, file: TFile, cache: ItemCache): Pr
   const note = await renderNote(app, file, cache);
   const { codes, labels } = note.tokens;
   const cites = codes.map((code, i) => (code ? { code, label: labels[i] } : undefined));
-  const slice = buildSlice(paragraphTexts(note.container).map((t) => toRuns(t, cites)));
+  const slice = buildSlice(noteBlocks(note.container, cites));
   const html = note.container.innerHTML.replace(TOKEN_RE, (_, n) => escapeHtml(labels[Number(n)] ?? ""));
   return { slice: slice.json, text: slice.text, html, citations: note.citations, missing: note.tokens.missing };
 }
