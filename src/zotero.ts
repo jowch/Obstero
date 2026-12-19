@@ -373,7 +373,8 @@ export class ZoteroClient {
         this.noteWait(res);
         if (res.status !== 200) throw webError(res.status, res.text, "/keys/current");
         const parsed = parseKeyAccess(res.json);
-        if (this.webUserId !== parsed.userId) this.webAnnotations.clear();
+        // Only a different known user: the first lookup must not throw away the load that asked for it.
+        if (this.webUserId !== null && this.webUserId !== parsed.userId) this.webAnnotations.clear();
         this.webUserId = parsed.userId;
         return parsed;
       });
