@@ -45,6 +45,9 @@ export interface ClipList {
   nest: number;
   /** First number of a numbered list, when not 1 */
   start?: number;
+  /** Which nested list this item is in (one id per nested list), for a nested list whose kind
+   *  differs from the rest of its level */
+  sublist?: number;
 }
 
 export interface ClipBlock {
@@ -226,7 +229,7 @@ export function buildSlice(paragraphs: ClipParagraph[], options: SliceOptions = 
   const entities: Record<string, unknown> = {};
   const entityTypes: Record<string, string> = {};
   const usedKeys = new Set<string>();
-  const lists = new Map<number, string>();
+  const lists = new Map<string, string>();
   const blocks: ClipBlock[] = paragraphs.map((p) => (Array.isArray(p) ? { runs: p } : p));
   // Each nesting level of a list keeps the kind (bullets or numbers) of its first item.
   const kinds = new Map<number, (boolean | undefined)[]>();
@@ -272,11 +275,19 @@ export function buildSlice(paragraphs: ClipParagraph[], options: SliceOptions = 
 
   const listStyle = (block: ClipBlock): unknown => {
     if (!block.list) return LIST_STYLE;
-    let id = lists.get(block.list.group);
+    const { group, nest, ordered, sublist } = block.list;
+    const groupKinds = kinds.get(group) ?? [];
+    // A Docs list sets one kind per level. A nested list of the other kind gets a list of its
+    // own at the same level, so its glyphs and numbering are its own.
+    const own = sublist !== undefined && groupKinds[Math.min(nest, 8)] !== ordered;
+    const key = own ? `s${sublist}` : `g${group}`;
+    let id = lists.get(key);
     if (!id) {
       id = newEntity();
-      lists.set(block.list.group, id);
-      entities[id] = listEntity(kinds.get(block.list.group) ?? [], block.list.start);
+      lists.set(key, id);
+      const levelKinds = [...groupKinds];
+      if (own) levelKinds[Math.min(nest, 8)] = ordered;
+      entities[id] = listEntity(levelKinds, own ? 1 : block.list.start);
       entityTypes[id] = "list";
     }
     return { ...LIST_STYLE, ls_id: id, ls_nest: Math.min(block.list.nest, 8) };

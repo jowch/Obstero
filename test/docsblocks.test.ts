@@ -44,7 +44,7 @@ test("nested lists continue their top list one level down; each top list is its 
   const blocks = noteBlocks(root, []);
   assert.deepEqual(blocks.map((b) => [b.runs.map((r) => (r as { text: string }).text).join(""), b.list, b.quote]), [
     ["one", { group: 0, ordered: false, nest: 0 }, undefined],
-    ["inner", { group: 0, ordered: false, nest: 1 }, undefined],
+    ["inner", { group: 0, ordered: false, nest: 1, sublist: 0 }, undefined],
     ["two", { group: 0, ordered: false, nest: 0 }, undefined],
     ["first", { group: 1, ordered: true, nest: 0 }, undefined],
     ["quoted", undefined, true],
