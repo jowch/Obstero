@@ -33,7 +33,9 @@ export class ZoteroClient {
         "unreachable",
       );
     }
-    if (res.status === 403) {
+    // The local API answers 403 to everything when it is turned off. A group library has no
+    // separate permissions locally, but a 403 there is not proof the whole API is off.
+    if (res.status === 403 && path.startsWith("/users/0")) {
       throw new ZoteroError(
         "Zotero's local API is off. Turn it on in Zotero: Settings → Advanced → Allow other applications on this computer to communicate with Zotero.",
         "api-off",
@@ -45,7 +47,12 @@ export class ZoteroClient {
         "unsupported",
       );
     }
-    if (res.status !== 200) throw new ZoteroError(`Zotero returned ${res.status}: ${res.text.slice(0, 200)}`);
+    if (res.status !== 200) {
+      // 5xx and 429 are usually passing (Zotero starting up or busy), so treat them like Zotero being
+      // away: the status backoff retries them. Other errors, like a bad style, would only repeat.
+      const busy = res.status >= 500 || res.status === 429;
+      throw new ZoteroError(`Zotero returned ${res.status}: ${res.text.slice(0, 200)}`, busy ? "busy" : "http");
+    }
     this.zoteroVersion = res.headers["x-zotero-version"] ?? res.headers["X-Zotero-Version"] ?? this.zoteroVersion;
     return res.json as ApiItem[];
   }

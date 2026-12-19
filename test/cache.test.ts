@@ -128,3 +128,15 @@ test("clear() also discards a stale failure", async () => {
   assert.equal(cache.state(ref("AAAAAAAA")), "loading");
   assert.equal(cache.lastError, null);
 });
+
+test("a passing server error (busy) is retried like an outage", async () => {
+  const src = new FakeSource();
+  const cache = new ItemCache(src, 30);
+  cache.request([ref("AAAAAAAA")]);
+  mock.timers.tick(30);
+  src.calls[0].reject(new ZoteroError("Zotero returned 503", "busy"));
+  await flushMicrotasks();
+  cache.retryFailed();
+  mock.timers.tick(30);
+  assert.equal(src.calls.length, 2);
+});
