@@ -629,6 +629,11 @@ export class ZoteroClient {
     return this.withParents(groupId, res.json as ApiItem[]);
   }
 
+  /** How far the first download of annotations from the web has got, or null if none is under way. */
+  annotationLoading(): { loaded: number; total: number } | null {
+    return this.webAnnotations.loading();
+  }
+
   /** The web API doesn't search annotation text, so search a copy of every annotation here. */
   private async searchWebAnnotations(groupId: string | null, query: string, limit: number): Promise<AnnotationInfo[]> {
     const found = await this.webAnnotations.search(groupId, query, limit);

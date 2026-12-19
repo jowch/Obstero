@@ -27,7 +27,12 @@ function renderRichMatches(el: HTMLElement, segments: Segment[], ranges: [number
 /** Searches annotations in one library; ZoteroClient.searchAnnotations. */
 export interface AnnotationSearch {
   searchAnnotations(groupId: string | null, query: string, limit: number): Promise<AnnotationInfo[]>;
+  /** A download of every annotation under way (reading from the web), so results so far are partial */
+  annotationLoading?(): { loaded: number; total: number } | null;
 }
+
+/** While highlights are still downloading, search again this often to show more results. */
+const LOADING_RESEARCH_MS = 3000;
 
 /** What the picker lists: items from the in-memory index, or annotations from Zotero. */
 export type PickerMode = "items" | "annotations";
@@ -82,12 +87,22 @@ export class CitationModal extends SuggestModal<Suggestion> {
 
   private applyMode(): void {
     this.setPlaceholder(PLACEHOLDER[this.mode]);
-    this.setInstructions([
+    this.showInstructions(null);
+  }
+
+  /** The key hints, led by how far a highlight download has got while one is under way. */
+  private showInstructions(loading: { loaded: number; total: number } | null): void {
+    const hints = [
       { command: "↑↓", purpose: "to navigate" },
       { command: "↵", purpose: "to cite" },
       { command: "tab", purpose: this.mode === "items" ? "to search highlights" : "to search items" },
       { command: "esc", purpose: "to dismiss" },
-    ]);
+    ];
+    if (loading && this.mode === "annotations") {
+      const n = (x: number) => x.toLocaleString();
+      hints.unshift({ command: "", purpose: `Loading highlights from zotero.org: ${n(loading.loaded)} of ${n(loading.total)}, results so far` });
+    }
+    this.setInstructions(hints);
   }
 
   onOpen(): void {
@@ -198,9 +213,22 @@ export class CitationModal extends SuggestModal<Suggestion> {
     }
     if (seq !== this.annotationSeq) return;
     this.annotationPending = null;
+    const before = this.annotationResults?.query === query ? this.annotationResults.results : null;
     this.annotationResults = { query, results, error };
-    if (this.mode === "annotations" && this.inputEl.value.trim() === query) {
+    const loading = this.zotero.annotationLoading?.() ?? null;
+    if (this.mode === "annotations") this.showInstructions(loading);
+    // Redraw only if something changed, so a search again while loading doesn't move the selection
+    // for nothing.
+    const same = before !== null && sameAnnotations(before, results);
+    if (!same && this.mode === "annotations" && this.inputEl.value.trim() === query) {
       this.inputEl.dispatchEvent(new Event("input"));
+    }
+    if (loading) {
+      this.annotationTimer = window.setTimeout(() => {
+        this.annotationTimer = null;
+        if (this.mode !== "annotations" || this.inputEl.value.trim() !== query) return;
+        void this.searchAnnotations(query, ++this.annotationSeq);
+      }, LOADING_RESEARCH_MS);
     }
   }
 
@@ -234,4 +262,9 @@ export class CitationModal extends SuggestModal<Suggestion> {
     const prefix = before.length && !/\s$/.test(before) ? " " : "";
     this.editor.replaceSelection(prefix + link);
   }
+}
+
+function sameAnnotations(a: Suggestion[], b: Suggestion[]): boolean {
+  const key = (s: Suggestion) => (s.kind === "annotation" ? `${s.annotation.ref.groupId ?? ""}/${s.annotation.ref.key}` : "");
+  return a.length === b.length && a.every((s, i) => key(s) === key(b[i]));
 }
