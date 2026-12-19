@@ -39,7 +39,7 @@ const PAIRED = new Set(["i", "em", "b", "strong", "sub", "sup", "span"]);
 /**
  * Whitespace that holds a line break and touches <sub> or <sup> is layout from the source: Crossref
  * titles arrive indented, one tag per line. It is dropped only where it can't be a word break: just
- * inside the tag, before a <sub> that follows a character ("α₂", "CO₂"), and after the closing tag
+ * inside the tag, before a <sub> that follows a character or a closing tag ("α₂", "CO₂", "<i>K</i><sub>d</sub>"), and after the closing tag
  * before joining punctuation ("α₂-macroglobulin"). Everywhere else it becomes one space, so the
  * worst case is a stray space ("Ca ²⁺"), never two words run together.
  */
@@ -49,7 +49,7 @@ function tidy(raw: string): string {
   return raw
     .replace(new RegExp(`(<su[bp]\\b[^<>]*>)${LAYOUT}`, "gi"), "$1")
     .replace(new RegExp(`${LAYOUT}(</su[bp]>)`, "gi"), "$1")
-    .replace(new RegExp(`(?<=[^\\s>])${LAYOUT}(?=<sub\\b)`, "gi"), "")
+    .replace(new RegExp(`(?<=[^\\s>]|</(?:i|b|em|strong|span)>)${LAYOUT}(?=<sub\\b)`, "gi"), "")
     .replace(new RegExp(`(</su[bp]>)${LAYOUT}(?=[-–—,.;:!?)\\]])`, "gi"), "$1");
 }
 
@@ -66,28 +66,38 @@ export function parseRichText(raw: string): Segment[] {
     if (prev && prev.marks.join() === uniq.join()) prev.text += text;
     else segments.push({ text, marks: uniq });
   };
-  let at = 0;
-  for (const m of src.matchAll(TAG_RE)) {
-    const [, close, rawName, attrs] = m;
-    const name = rawName.toLowerCase();
-    // Only Zotero's own tags are markup; "Optional<T>" or "Role of <T> cells" stay text. <i>, <b>,
-    // <sub> and <sup> never carry attributes, so "a<b and c>d" stays text too.
-    if (!PAIRED.has(name) || (name !== "span" && attrs.trim())) continue;
-    push(src.slice(at, m.index));
-    at = m.index! + m[0].length;
-    const normal = name === "em" ? "i" : name === "strong" ? "b" : name;
-    if (close) {
-      // Close the innermost matching tag, and anything left open inside it.
-      for (let k = stack.length - 1; k >= 0; k--) {
-        if (stack[k].name === normal) {
-          stack.length = k;
-          break;
-        }
+  // Only Zotero's own tags are markup; "Optional<T>" or "Role of <T> cells" stay text. <i>, <b>,
+  // <sub> and <sup> never carry attributes, so "a<b and c>d" stays text too.
+  const tags = [...src.matchAll(TAG_RE)]
+    .map((m) => {
+      const [whole, close, rawName, attrs] = m;
+      const name = rawName.toLowerCase();
+      if (!PAIRED.has(name) || (name !== "span" && attrs.trim()) || whole.endsWith("/>")) return null;
+      const normal = name === "em" ? "i" : name === "strong" ? "b" : name;
+      return { at: m.index!, end: m.index! + whole.length, close: !!close, name: normal, raw: name, attrs };
+    })
+    .filter((t) => t !== null);
+  // A tag is markup only with its partner: a stray "<b>" or "</i>" is literal text.
+  const paired = new Set<number>();
+  const open: number[] = [];
+  tags.forEach((t, k) => {
+    if (!t.close) return void open.push(k);
+    for (let j = open.length - 1; j >= 0; j--) {
+      if (tags[open[j]].name === t.name) {
+        paired.add(open[j]).add(k);
+        open.length = j;
+        return;
       }
-    } else if (!m[0].endsWith("/>")) {
-      stack.push({ name: normal, mark: markOf(name, attrs) });
     }
-  }
+  });
+  let at = 0;
+  tags.forEach((t, k) => {
+    if (!paired.has(k)) return;
+    push(src.slice(at, t.at));
+    at = t.end;
+    if (t.close) stack.pop();
+    else stack.push({ name: t.name, mark: markOf(t.raw, t.attrs) });
+  });
   push(src.slice(at));
   // Collapse whitespace across segment boundaries, then drop the ends.
   let prevSpace = true;

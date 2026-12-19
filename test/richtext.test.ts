@@ -43,6 +43,12 @@ test("drops layout whitespace next to sub and superscripts, and collapses the re
   // Superscripts are ambiguous (Ca²⁺ vs ¹³C), so they keep a space rather than risk gluing words.
   assert.equal(plainRichText(lay("Tracing By|<sup>13</sup>|C NMR")), "Tracing By 13 C NMR");
   assert.equal(plainRichText(lay("Ca|<sup>2+</sup>|-dependent")), "Ca 2+-dependent");
+  assert.deepEqual(parseRichText(lay("Constants <i>K</i>|<sub>d</sub>| of")), [
+    { text: "Constants ", marks: [] },
+    { text: "K", marks: ["i"] },
+    { text: "d", marks: ["sub"] },
+    { text: " of", marks: [] },
+  ]);
   assert.equal(plainRichText(lay("Effects of H|<sub>2</sub>|<i>in vivo</i>")), "Effects of H2 in vivo");
   assert.equal(plainRichText(lay("Elevated CO|<sub>2</sub>|(700 ppm)")), "Elevated CO2 (700 ppm)");
   assert.equal(plainRichText(lay("Growth of <i>E. coli</i>|<sup>13</sup>|C labelling")), "Growth of E. coli 13 C labelling");
@@ -57,8 +63,13 @@ test("anything but Zotero's tags stays literal text; nothing runs as markup", ()
   ]);
   assert.equal(plainRichText("Role of <T> cells"), "Role of <T> cells");
   assert.equal(plainRichText("Typing Optional<T> and List<String> in <i>Java</i>"), "Typing Optional<T> and List<String> in Java");
-  assert.deepEqual(parseRichText("<sup>unclosed"), [{ text: "unclosed", marks: ["sup"] }]);
-  assert.deepEqual(parseRichText("stray</i> close"), [{ text: "stray close", marks: [] }]);
+  // Tags without a partner are literal, and don't format the rest of the title.
+  assert.equal(plainRichText("Effects of <b> quark tagging"), "Effects of <b> quark tagging");
+  assert.deepEqual(parseRichText("stray</i> close"), [{ text: "stray</i> close", marks: [] }]);
+  assert.deepEqual(parseRichText("<i>a <b>b</i> c"), [
+    { text: "a <b>b", marks: ["i"] },
+    { text: " c", marks: [] },
+  ]);
 });
 
 test("text that only looks like a tag stays", () => {
