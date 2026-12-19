@@ -5,6 +5,7 @@ The details behind the short list in the [README](../README.md#limitations).
 ## Zotero and platforms
 
 - **Zotero has to be running.** Zite doesn't store formatted references in your notes. With Zotero closed, citations still show their numbers, but hover cards and the bibliography fall back to each citation's link text. "Zotero offline" appears in the status bar, and everything fills in on its own once Zotero is back.
+- **Reading from zotero.org.** With an API key, Zite reads your synced library from Zotero's web API while the app is closed. It sees only what Zotero has synced, so a new item or highlight shows up after the next sync. Citation styles installed only in the Zotero app aren't available there; use a style from zotero.org/styles. Image highlights still come from the app's cache folder. Highlight search downloads all your annotations once per session, then only what changed, so the first search in a big library can take a moment.
 - **Desktop only.** Zotero's local API runs on your computer and isn't reachable from Obsidian on a phone or tablet.
 - **Tested on macOS only.** Copy with citations has been tried with Google Docs in Chrome and Safari, and with Word, all on macOS. Nothing in it is specific to macOS except the extra copy for Safari, so Chrome on Windows and Linux, and Word on Windows, should work, but haven't been tried. Neither has Firefox.
 - **Zotero versions.** Zotero 7 is the minimum, since it introduced the local API. Only Zotero 10 has been tested.

@@ -35,6 +35,7 @@ import {
 } from "./render.ts";
 import { ZoteroStatus, connectCacheToStatus } from "./status.ts";
 import { ZoteroClient } from "./zotero.ts";
+import { ZOTERO_SOURCES, type ZoteroSource, isZoteroSource } from "./webapi.ts";
 
 interface ZiteSettings {
   style: string;
@@ -48,6 +49,10 @@ interface ZiteSettings {
   imagePreviews: boolean;
   /** Zotero's data directory, where it keeps image-annotation crops; empty for ~/Zotero */
   zoteroDataDir: string;
+  /** Where Zite reads Zotero from: the app's local API, the web API, or the app with the web as fallback */
+  source: ZoteroSource;
+  /** The name of the Zotero API key in Obsidian's secret storage, not the key itself; empty for none */
+  apiKeySecret: string;
 }
 
 const DEFAULT_SETTINGS: ZiteSettings = {
@@ -58,7 +63,12 @@ const DEFAULT_SETTINGS: ZiteSettings = {
   annotationPages: false,
   imagePreviews: true,
   zoteroDataDir: "",
+  source: "auto",
+  apiKeySecret: "",
 };
+
+/** How often auto mode checks for the Zotero app while it reads from the web */
+const LOCAL_PROBE_MS = 60 * 1000;
 
 export default class ZitePlugin extends Plugin {
   settings: ZiteSettings = DEFAULT_SETTINGS;
@@ -80,7 +90,11 @@ export default class ZitePlugin extends Plugin {
 
   async onload(): Promise<void> {
     await this.loadSettings();
-    this.client = new ZoteroClient(() => this.settings.style);
+    this.client = new ZoteroClient({
+      getStyle: () => this.settings.style,
+      getSource: () => this.settings.source,
+      getApiKey: () => this.apiKey(),
+    });
     this.status = new ZoteroStatus(() => this.client.ping());
     this.cache = new ItemCache(this.client);
     this.annotations = new ItemCache<AnnotationInfo>({ fetch: (refs) => this.client.annotations(refs) });
@@ -171,6 +185,21 @@ export default class ZitePlugin extends Plugin {
     this.addSettingTab(new ZiteSettingTab(this.app, this));
   }
 
+  /** The Zotero API key from Obsidian's secret storage, or null if none is set. */
+  apiKey(): string | null {
+    const name = this.settings.apiKeySecret;
+    return name ? this.app.secretStorage.getSecret(name)?.trim() || null : null;
+  }
+
+  /** After the source or the API key changes: forget what came from the old one and load again. */
+  reconnect(): void {
+    this.client.reset();
+    this.cache.clear();
+    this.annotations.clear();
+    this.library.reload().catch(() => {});
+    void this.checkZotero();
+  }
+
   onunload(): void {
     closeHoverCards();
     this.status.destroy();
@@ -198,6 +227,19 @@ export default class ZitePlugin extends Plugin {
     this.register(connectCacheToStatus(this.cache, this.status));
     this.register(connectCacheToStatus(this.annotations, this.status));
     this.register(this.status.onChange(() => this.updateStatusBar()));
+    this.register(
+      this.client.onSwitch(() => {
+        this.updateStatusBar();
+        // The web API and the Zotero app count versions differently, so the picker's index reloads.
+        this.library.refresh().catch(() => {});
+      }),
+    );
+    // While auto mode reads from the web, look for the Zotero app now and then, and go back to it.
+    this.registerInterval(
+      window.setInterval(() => {
+        if (this.settings.source === "auto" && this.client.target() === "web") void this.checkZotero();
+      }, LOCAL_PROBE_MS),
+    );
     this.registerDomEvent(window, "focus", () => void this.checkZotero());
     this.registerEvent(this.app.workspace.on("file-open", () => void this.checkZotero()));
     this.registerEvent(this.app.workspace.on("layout-change", () => this.checkReadingBibliography()));
@@ -219,8 +261,20 @@ export default class ZitePlugin extends Plugin {
 
   private updateStatusBar(): void {
     const offline = this.status.state === "offline";
-    this.statusEl.toggle(offline);
-    if (offline) setTooltip(this.statusEl, `${this.status.message ?? "Zotero is not reachable."} Click to retry.`, { placement: "top" });
+    // In auto mode, say so while reading from the web: changes made in Zotero show only once it syncs.
+    const fallback = !offline && this.settings.source === "auto" && this.client.target() === "web";
+    this.statusEl.toggle(offline || fallback);
+    if (offline) {
+      this.statusEl.setText("Zotero offline");
+      setTooltip(this.statusEl, `${this.status.message ?? "Zotero is not reachable."} Click to retry.`, { placement: "top" });
+    } else if (fallback) {
+      this.statusEl.setText("Zotero web");
+      setTooltip(
+        this.statusEl,
+        "The Zotero app isn't reachable, so Zite reads your library from zotero.org. Changes show up once Zotero syncs. Click to look for the app again.",
+        { placement: "top" },
+      );
+    }
   }
 
   private indexFor(text: string): CitationIndex {
@@ -448,6 +502,8 @@ export default class ZitePlugin extends Plugin {
     if (typeof this.settings.annotationPages !== "boolean") this.settings.annotationPages = DEFAULT_SETTINGS.annotationPages;
     if (typeof this.settings.imagePreviews !== "boolean") this.settings.imagePreviews = DEFAULT_SETTINGS.imagePreviews;
     if (typeof this.settings.zoteroDataDir !== "string") this.settings.zoteroDataDir = DEFAULT_SETTINGS.zoteroDataDir;
+    if (!isZoteroSource(this.settings.source)) this.settings.source = DEFAULT_SETTINGS.source;
+    if (typeof this.settings.apiKeySecret !== "string") this.settings.apiKeySecret = DEFAULT_SETTINGS.apiKeySecret;
   }
 
   async setCitationFormat(format: CitationFormat): Promise<void> {
@@ -509,6 +565,20 @@ const COMMON_STYLES: Record<string, string> = {
 };
 const CUSTOM_STYLE = "custom";
 
+/** The API key setting's description, with a link to Zotero's new-key page. */
+function apiKeyDesc(): DocumentFragment {
+  const frag = createFragment();
+  frag.appendText("A read-only key, used only to read your library from zotero.org. ");
+  frag.createEl("a", {
+    text: "Create one",
+    href: "https://www.zotero.org/settings/keys/new",
+  });
+  frag.appendText(
+    " with “Allow library access” on, and read access to the groups you cite from. It's kept in Obsidian's secret storage on this device, not in Zite's settings file.",
+  );
+  return frag;
+}
+
 class ZiteSettingTab extends PluginSettingTab {
   private styleTimer: number | null = null;
   private commitStyle: (() => void) | null = null;
@@ -560,6 +630,25 @@ class ZiteSettingTab extends PluginSettingTab {
             name: "Include bibliography in export",
             desc: "When off, Export to Google Docs leaves out the bibliography and its heading, so Zotero → Refresh adds none.",
             control: { type: "toggle", key: "exportBibliography" },
+          },
+        ],
+      },
+      {
+        type: "group",
+        heading: "Zotero connection",
+        items: [
+          {
+            name: "Read Zotero from",
+            desc: "The Zotero app on this computer, or your synced library on zotero.org. With the app first, Zite uses the web only while the app isn't running, and needs an API key for it.",
+            aliases: ["web", "API", "sync", "offline"],
+            control: { type: "dropdown", key: "source", options: ZOTERO_SOURCES },
+          },
+          {
+            name: "Zotero API key",
+            desc: apiKeyDesc(),
+            aliases: ["web", "API", "key", "token"],
+            visible: () => this.plugin.settings.source !== "local",
+            control: { type: "secret", key: "apiKeySecret" },
           },
         ],
       },
@@ -623,6 +712,19 @@ class ZiteSettingTab extends PluginSettingTab {
         settings.imagePreviews = value;
         this.refreshDomState();
         await this.plugin.saveData(settings);
+        return;
+      case "source":
+        if (!isZoteroSource(value) || value === settings.source) return;
+        settings.source = value;
+        this.refreshDomState();
+        await this.plugin.saveData(settings);
+        this.plugin.reconnect();
+        return;
+      case "apiKeySecret":
+        if (typeof value !== "string" || value === settings.apiKeySecret) return;
+        settings.apiKeySecret = value;
+        await this.plugin.saveData(settings);
+        this.plugin.reconnect();
         return;
       case "zoteroDataDir":
         if (typeof value !== "string") return;

@@ -4,6 +4,8 @@ import { TimeoutError, withTimeout } from "./timeout.ts";
 import { type CslItem, ZoteroError, type ZoteroItem } from "./csl.ts";
 import type { StyleCitation } from "./display.ts";
 import { type AnnotationData, type AnnotationInfo, toAnnotations } from "./annotations.ts";
+import { AnnotationIndex, type RawAnnotation } from "./annotationindex.ts";
+import { type KeyAccess, WEB_BASE, type ZoteroSource, canReadGroup, parseKeyAccess, webError, webPath } from "./webapi.ts";
 
 interface ApiItem {
   key: string;
@@ -21,6 +23,15 @@ export interface LibraryItem {
 }
 
 const BASE = "http://localhost:23119/api";
+/** Which API a request goes to */
+export type Target = "local" | "web";
+
+export interface ClientOptions {
+  getStyle: () => string;
+  getSource: () => ZoteroSource;
+  /** The web API key, or null if none is set */
+  getApiKey: () => string | null;
+}
 /**
  * Zotero answers in milliseconds when it is ready, but the first formatted-bibliography request
  * after it starts can hang with no answer at all. Give up after this long and treat it like
@@ -37,7 +48,49 @@ export class ZoteroClient {
   /** Identifies the Zotero instance (Zotero 10+), so cached versions from another profile are not trusted */
   serverId: string | null = null;
 
-  constructor(private getStyle: () => string) {}
+  /** In auto mode, the API that answered last; requests go there first */
+  private active: Target = "local";
+  /** What the current API key can read, looked up once per key */
+  private keyAccess: { key: string; access: Promise<KeyAccess> } | null = null;
+  /** Highlights searched through the web API, which can't search annotation text itself */
+  private webAnnotations = new AnnotationIndex({
+    annotationVersions: (groupId, since) => this.annotationVersions(groupId, since),
+    annotationPage: (groupId, start, limit) => this.annotationPage(groupId, start, limit),
+    annotationItems: (groupId, keys) => this.annotationItems(groupId, keys),
+  });
+  private switchListeners = new Set<(target: Target) => void>();
+
+  constructor(private options: ClientOptions) {}
+
+  private getStyle(): string {
+    return this.options.getStyle();
+  }
+
+  /** Where requests go now: always local or web, or in auto mode the one that answered last. */
+  target(): Target {
+    const source = this.options.getSource();
+    if (source === "auto") return this.options.getApiKey() ? this.active : "local";
+    return source;
+  }
+
+  /** Hears when auto mode moves between the Zotero app and the web API. */
+  onSwitch(listener: (target: Target) => void): () => void {
+    this.switchListeners.add(listener);
+    return () => this.switchListeners.delete(listener);
+  }
+
+  /** Forgets the key lookup, web annotations and which API answered last, after a settings change. */
+  reset(): void {
+    this.keyAccess = null;
+    this.webAnnotations.clear();
+    this.setActive("local");
+  }
+
+  private setActive(target: Target): void {
+    if (target === this.active) return;
+    this.active = target;
+    this.switchListeners.forEach((l) => l(target));
+  }
 
   private async get(path: string, params: Record<string, string>, slow = false): Promise<ApiItem[]> {
     const res = await this.request(path, params, {}, slow);
@@ -54,6 +107,31 @@ export class ZoteroClient {
     params: Record<string, string>,
     headers: Record<string, string> = {},
     slow = false,
+  ): Promise<RequestUrlResponse> {
+    const target = this.target();
+    if (target === "web") return this.sendWeb(path, params, headers, slow);
+    try {
+      return await this.sendLocal(path, params, headers, slow);
+    } catch (e) {
+      // In auto mode, Zotero being away sends this request, and the ones after it, to the web API.
+      if (!this.canFallBack(e)) throw e;
+      // The app's library versions mean nothing to the web API, so ask unconditionally.
+      const { "If-Modified-Since-Version": _since, ...rest } = headers;
+      const res = await this.sendWeb(path, params, rest, slow);
+      this.setActive("web");
+      return res;
+    }
+  }
+
+  private canFallBack(e: unknown): boolean {
+    return this.options.getSource() === "auto" && !!this.options.getApiKey() && e instanceof ZoteroError && e.kind !== "http";
+  }
+
+  private async sendLocal(
+    path: string,
+    params: Record<string, string>,
+    headers: Record<string, string>,
+    slow: boolean,
   ): Promise<RequestUrlResponse> {
     const url = `${BASE}${path}?${new URLSearchParams(params)}`;
     const send = () => requestUrl({ url, headers: { "Zotero-Allowed-Request": "1", ...headers }, throw: false });
@@ -95,6 +173,61 @@ export class ZoteroClient {
     return res;
   }
 
+  /** Sends a GET to the web API with the API key, turning failures into ZoteroErrors like sendLocal. */
+  private async sendWeb(
+    path: string,
+    params: Record<string, string>,
+    headers: Record<string, string>,
+    slow: boolean,
+  ): Promise<RequestUrlResponse> {
+    const key = this.options.getApiKey();
+    if (!key) {
+      throw new ZoteroError("Add a Zotero API key in Zite's settings to read your library from the web.", "api-off");
+    }
+    const access = await this.access(key);
+    const res = await this.sendWebRaw(webPath(path, access.userId), params, headers, key, slow);
+    if (res.status !== 200 && res.status !== 304) throw webError(res.status, res.text, path);
+    return res;
+  }
+
+  private async sendWebRaw(
+    path: string,
+    params: Record<string, string>,
+    headers: Record<string, string>,
+    key: string,
+    slow: boolean,
+  ): Promise<RequestUrlResponse> {
+    const query = new URLSearchParams(params).toString();
+    const url = `${WEB_BASE}${path}${query ? `?${query}` : ""}`;
+    const send = () =>
+      requestUrl({ url, headers: { "Zotero-API-Key": key, "Zotero-API-Version": "3", ...headers }, throw: false });
+    const timeoutMs = slow ? SLOW_TIMEOUT_MS : REQUEST_TIMEOUT_MS;
+    try {
+      return await withTimeout(send(), timeoutMs);
+    } catch (e) {
+      if (e instanceof TimeoutError) {
+        throw new ZoteroError(`Zotero's web API did not answer within ${timeoutMs / 1000} s.`, "unreachable");
+      }
+      throw new ZoteroError("Could not reach Zotero's web API. Check your internet connection.", "unreachable");
+    }
+  }
+
+  /** Who the API key belongs to and what it reads, asked once per key. */
+  private access(key: string): Promise<KeyAccess> {
+    if (this.keyAccess?.key !== key) {
+      const access = this.sendWebRaw("/keys/current", {}, {}, key, false).then((res) => {
+        if (res.status !== 200) throw webError(res.status, res.text, "/keys/current");
+        return parseKeyAccess(res.json);
+      });
+      // A failed lookup is asked again next time, rather than remembered.
+      access.catch(() => {
+        if (this.keyAccess?.access === access) this.keyAccess = null;
+      });
+      this.keyAccess = { key, access };
+    }
+    return this.keyAccess.access;
+  }
+
   private convert(api: ApiItem, groupId: string | null): ZoteroItem | null {
     if (SKIP_TYPES.has(api.data.itemType)) return null;
     let csl = api.csljson;
@@ -123,7 +256,20 @@ export class ZoteroClient {
 
   /** One tiny request through the local API: resolves if Zotero is usable, throws ZoteroError if not. */
   async ping(): Promise<void> {
-    await this.get("/users/0/items/top", { limit: "1" });
+    const params = { limit: "1" };
+    if (this.options.getSource() === "web") {
+      await this.sendWeb("/users/0/items/top", params, {}, false);
+      return;
+    }
+    // In auto mode, try the Zotero app first even while on the web, so Zite goes back once it opens.
+    try {
+      await this.sendLocal("/users/0/items/top", params, {}, false);
+      this.setActive("local");
+    } catch (e) {
+      if (!this.canFallBack(e)) throw e;
+      await this.sendWeb("/users/0/items/top", params, {}, false);
+      this.setActive("web");
+    }
   }
 
   /**
@@ -172,6 +318,9 @@ export class ZoteroClient {
    * synced versions that only move when Zotero syncs.
    */
   server(): { id: string | null; localVersions: boolean } {
+    // The web API's versions move on every synced change. Its own ID keeps the picker from reusing
+    // versions from the Zotero app, which count differently.
+    if (this.target() === "web") return { id: "web", localVersions: true };
     return { id: this.serverId, localVersions: parseInt(this.zoteroVersion, 10) >= 10 };
   }
 
@@ -211,11 +360,17 @@ export class ZoteroClient {
   }
 
   async groups(): Promise<{ id: string; name: string }[]> {
-    const res = (await this.get("/users/0/groups", {})) as unknown as {
+    const res = (await this.get("/users/0/groups", { limit: "100" })) as unknown as {
       id: number;
       data: { name: string };
     }[];
-    return res.map((g) => ({ id: String(g.id), name: g.data.name }));
+    const groups = res.map((g) => ({ id: String(g.id), name: g.data.name }));
+    // The web API lists every group the user is in, but a key may read only some of them.
+    if (this.target() !== "web") return groups;
+    const key = this.options.getApiKey();
+    if (!key) return groups;
+    const access = await this.access(key);
+    return groups.filter((g) => canReadGroup(access, g.id));
   }
 
   /**
@@ -240,19 +395,71 @@ export class ZoteroClient {
 
   /** Annotations whose text or comment contains every word of the query, in one library. */
   async searchAnnotations(groupId: string | null, query: string, limit: number): Promise<AnnotationInfo[]> {
-    const api = await this.get(`${this.libraryPath(groupId)}/items`, {
+    if (this.target() === "web") {
+      // The web API doesn't search annotation text, so search a copy of every annotation here.
+      const found = await this.webAnnotations.search(groupId, query, limit);
+      return this.withParents(groupId, found);
+    }
+    const params = {
       itemType: "annotation",
       q: query,
-      // Searches fields, tags, notes and annotation text and comments, but not full text.
+      // Searches fields, tags, notes and annotation text and comments, but not full text. Only the
+      // local API has this mode, so this request goes there alone, never through request()'s fallback.
       qmode: "fields",
       include: "data",
       limit: String(limit),
-    });
-    return this.withParents(groupId, api);
+    };
+    let res;
+    try {
+      res = await this.sendLocal(`${this.libraryPath(groupId)}/items`, params, {}, false);
+    } catch (e) {
+      if (!this.canFallBack(e)) throw e;
+      this.setActive("web");
+      return this.searchAnnotations(groupId, query, limit);
+    }
+    return this.withParents(groupId, res.json as ApiItem[]);
+  }
+
+  private async annotationVersions(
+    groupId: string | null,
+    sinceVersion: number | null,
+  ): Promise<{ version: number | null; versions: Record<string, number> } | null> {
+    const res = await this.request(
+      `${this.libraryPath(groupId)}/items`,
+      { itemType: "annotation", format: "versions" },
+      sinceVersion === null ? {} : { "If-Modified-Since-Version": String(sinceVersion) },
+    );
+    if (res.status === 304) return null;
+    const version = Number(header(res, "Last-Modified-Version"));
+    return { version: Number.isFinite(version) ? version : null, versions: res.json as Record<string, number> };
+  }
+
+  private async annotationPage(groupId: string | null, start: number, limit: number): Promise<RawAnnotation[]> {
+    const api = await this.get(
+      `${this.libraryPath(groupId)}/items`,
+      { itemType: "annotation", include: "data", start: String(start), limit: String(limit) },
+      true,
+    );
+    return api.filter((a) => a.data.itemType === "annotation");
+  }
+
+  private async annotationItems(groupId: string | null, keys: string[]): Promise<RawAnnotation[]> {
+    const out: RawAnnotation[] = [];
+    for (let i = 0; i < keys.length; i += 50) {
+      const chunk = keys.slice(i, i + 50);
+      const api = await this.get(`${this.libraryPath(groupId)}/items`, {
+        itemKey: chunk.join(","),
+        itemType: "annotation",
+        include: "data",
+        limit: String(chunk.length),
+      });
+      out.push(...api.filter((a) => a.data.itemType === "annotation"));
+    }
+    return out;
   }
 
   /** An annotation's parentItem is its file; that file's parentItem is the item it belongs to. */
-  private async withParents(groupId: string | null, api: ApiItem[]): Promise<AnnotationInfo[]> {
+  private async withParents(groupId: string | null, api: RawAnnotation[]): Promise<AnnotationInfo[]> {
     const annotations = api.filter((a) => a.data.itemType === "annotation" && a.data.parentItem);
     const files = [...new Set(annotations.map((a) => a.data.parentItem!))];
     const parents = new Map<string, string | null>();
@@ -288,6 +495,8 @@ export class ZoteroClient {
           // The in-text citation comes along so switching citation display needs no refetch.
           include: "data,csljson,bib,citation",
           style: this.getStyle(),
+          // The web API returns 25 items unless asked for more.
+          limit: String(chunk.length),
         }, true);
         const wanted = new Set(chunk);
         for (const api of items) {
