@@ -77,14 +77,15 @@ export function renderBibliography(index: CitationIndex, cache: ItemCache, headi
   const list = root.createEl("ol", { cls: "zotsidian-bibliography-list" });
   index.items.forEach((ref, i) => {
     const li = list.createEl("li", { cls: "zotsidian-bibliography-entry" });
-    li.addEventListener("contextmenu", (e) => {
+    // Only on the number, so the entry's text and links keep their usual menu.
+    const number = li.createSpan({ cls: "zotsidian-bibliography-number", text: `[${i + 1}]` });
+    number.addEventListener("contextmenu", (e) => {
       e.preventDefault();
       e.stopPropagation();
       const menu = new Menu();
       addCopyKeyItems(menu, [ref], [ref.key]);
       menu.showAtMouseEvent(e);
     });
-    li.createSpan({ cls: "zotsidian-bibliography-number", text: `[${i + 1}]` });
     const body = li.createSpan({ cls: "zotsidian-bibliography-text" });
     const item = cache.get(ref);
     if (item?.bibHtml) {

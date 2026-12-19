@@ -12,7 +12,7 @@ import {
 import type { EditorView } from "@codemirror/view";
 import { type CitationIndex, citationLinkAt, indexCitations, itemId } from "./citations.ts";
 import { ItemCache } from "./cache.ts";
-import { addCopyKeyItems, copyItemKey } from "./copy.ts";
+import { copyItemKey } from "./copy.ts";
 import { EXPORT_CLASS, exportToGoogleDocs } from "./export.ts";
 import { LibraryIndex } from "./library.ts";
 import { CitationModal } from "./modal.ts";
@@ -82,12 +82,6 @@ export default class ZotsidianPlugin extends Plugin {
         return true;
       },
     });
-    this.registerEvent(
-      this.app.workspace.on("editor-menu", (menu, editor) => {
-        const link = citationLinkAt(indexCitations(editor.getValue()), editor.posToOffset(editor.getCursor()));
-        if (link) addCopyKeyItems(menu, [link.item], [link.text]);
-      }),
-    );
     this.addCommand({
       id: "refresh-citations",
       name: "Reload citations from Zotero",
