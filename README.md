@@ -83,7 +83,7 @@ Links separated only by spaces form one citation, such as `[1, 2]`. Right-click 
 - Citations in embedded notes (`![[Other note]]`) and hover previews show their link text, not numbers.
 - Clicking a highlight citation does nothing if the PDF hasn't been downloaded to this computer yet, because Zotero's `zotero://open-pdf` link doesn't fetch synced files. Open the PDF once in Zotero (right-click the citation → **Show item in Zotero**) and the link works from then on.
 - An image annotation's picture shows on hover only after Zotero has displayed that PDF's annotations on this computer. Until then the hover says "Image will load after opening the PDF in Zotero."
-- Highlights in a standalone PDF, one with no parent item in Zotero, can't be cited: there's no item for the bibliography to list. Create a parent item for the PDF in Zotero first.
+- Highlights in a standalone PDF, one with no parent item in Zotero, don't appear in the picker, since there's no item for the bibliography to list. In Zotero, right-click the PDF and choose **Retrieve Metadata for PDF** or **Create Parent Item…**, and they become citable.
 
 ## Development
 
