@@ -36,7 +36,13 @@ Citations inside embedded notes (`![[Other note]]`) and hover previews keep thei
 
 If Zotero is closed or its local API is off, "Zotero offline" appears in the status bar; it is hidden otherwise. While offline, the plugin checks Zotero in the background (after 5 s, then 10 s, 20 s and so on, up to every 5 minutes) and whenever Obsidian gets focus or you open a note. Click the indicator to check now. When Zotero comes back, only the citations that failed are fetched again.
 
-The citation style (default `nature`) and the bibliography heading are in the plugin settings. Any style ID from [zotero.org/styles](https://www.zotero.org/styles) works; Zotero downloads it on first use.
+The plugin settings hold:
+
+- **Citation display**: brackets `[1]` (the default), parentheses `(1)`, superscript ¹, or **citation style**, which shows the style's own in-text citation as Zotero formats it. A numeric style such as IEEE or Nature keeps the note's numbers in the style's form, and an author-date style shows citations such as `(Lee et al., 2019; Kim, 2020)` with an alphabetical, unnumbered bibliography. While an item is loading or Zotero is offline, its citation shows as `[1]`.
+- **Citation style** (default Nature): a list of common styles, or **Custom…** for any style ID from [zotero.org/styles](https://www.zotero.org/styles), which Zotero downloads on first use. Zotero's local API has no way to list the styles installed in Zotero, so the list is fixed.
+- **Bibliography heading**.
+
+Changing the display needs no new requests to Zotero. Export to Google Docs always uses the citation style, since Zotero formats the citations there.
 
 The first time you click a citation, Obsidian asks whether to open `zotero://` links. Tick "Always open zotero:// links" to stop the question.
 
