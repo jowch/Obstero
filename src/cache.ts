@@ -162,7 +162,16 @@ export class ItemCache<T = ZoteroItem> {
       this.failed.delete(id);
       refs.push(ref);
     }
+    // A failed refetch still shows its old entry, which request() would skip: queue those directly.
+    const shown = refs.filter((r) => this.items.has(itemId(r)) && !this.pending.has(itemId(r)));
+    for (const ref of shown) {
+      this.pending.add(itemId(ref));
+      this.queue.push(ref);
+    }
     this.request(refs);
+    if (this.queue.length && this.flushTimer === null) {
+      this.flushTimer = window.setTimeout(() => void this.flush(), this.flushDelayMs);
+    }
     return refs;
   }
 
@@ -197,7 +206,11 @@ export class ItemCache<T = ZoteroItem> {
       this.retriedRefused.delete(id);
       const item = got.get(id);
       if (item) this.items.set(id, item);
-      else this.missing.add(id);
+      else {
+        // A refetch can find an item gone that was loaded before.
+        this.items.delete(id);
+        this.missing.add(id);
+      }
     }
     this.notify(ids);
     this.requeueRefetches(refs);
