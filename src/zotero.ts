@@ -423,13 +423,21 @@ export class ZoteroClient {
       return;
     }
     // In auto mode, try the Zotero app first even while on the web, so Zite goes back once it opens.
-    try {
-      await this.sendLocal("/users/0/items/top", params, {}, false);
+    const appAnswered = () => {
       if ((this.active === "web" || !this.localWarm) && this.canUseWeb()) this.warmUp();
       this.setActive("local");
+    };
+    try {
+      await this.sendLocal("/users/0/items/top", params, {}, false);
+      appAnswered();
     } catch (e) {
-      // A slow answer alone doesn't make the app gone: shouldFallBack asks it once more.
-      if (!(await this.shouldFallBack(e))) throw e;
+      if (!this.canFallBack(e)) throw e;
+      // A slow answer alone doesn't make the app gone: shouldFallBack asks it once more, and if it
+      // answers then, it is running.
+      if (!(await this.shouldFallBack(e))) {
+        appAnswered();
+        return;
+      }
       try {
         await this.sendWeb("/users/0/items/top", params, {}, false);
       } catch (web) {
