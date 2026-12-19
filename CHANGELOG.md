@@ -9,6 +9,7 @@ Each pull request that changes what users see or do adds a line under **Unreleas
 ### Added
 
 - Zite can read your synced library from zotero.org when the Zotero app isn't running. Add a read-only Zotero API key in the new **Zotero connection** settings; Obsidian keeps it in its secret storage. "Zotero web" shows in the status bar while Zite reads from the web, and it goes back to the app once it's open. **Read Zotero from** can also be set to the app only or the web only. ([#34])
+- **Sign in with Zotero** in Zite's settings creates that read-only key for you: approve Zite on zotero.org and the browser hands the key back to Obsidian, with nothing to copy or paste.
 
 ### Fixed
 
