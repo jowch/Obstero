@@ -1,6 +1,6 @@
 import { Prec, RangeSetBuilder, StateEffect, StateField, EditorState, Transaction } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, WidgetType } from "@codemirror/view";
-import { editorLivePreviewField, sanitizeHTMLToDom, setTooltip } from "obsidian";
+import { Menu, editorLivePreviewField, sanitizeHTMLToDom, setTooltip } from "obsidian";
 import {
   type CitationGroup,
   type CitationIndex,
@@ -11,6 +11,7 @@ import {
   parseItemUri,
 } from "./citations.ts";
 import { ItemCache, type ItemState } from "./cache.ts";
+import { addCopyKeyItems } from "./copy.ts";
 import { articleLink } from "./csl.ts";
 import { type CitationFormat, type StyleCitation, bibliographyMarker, displayCitation } from "./display.ts";
 import { plainText } from "./zotero.ts";
@@ -80,6 +81,13 @@ export function renderCitation(
     e.stopPropagation();
     openExternal(itemUri(group.refs[0]));
   });
+  el.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const menu = new Menu();
+    addCopyKeyItems(menu, order.map((i) => group.refs[i]), order.map((i) => group.texts[i]));
+    menu.showAtMouseEvent(e);
+  });
   return el;
 }
 
@@ -110,7 +118,17 @@ export function renderBibliography(
   }
   entries.forEach(({ ref, n }) => {
     const li = list.createEl("li", { cls: "zotsidian-bibliography-entry" });
-    if (marker) li.createSpan({ cls: "zotsidian-bibliography-number", text: marker(n) });
+    if (marker) {
+      // Only on the number, so the entry's text and links keep their usual menu.
+      const number = li.createSpan({ cls: "zotsidian-bibliography-number", text: marker(n) });
+      number.addEventListener("contextmenu", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const menu = new Menu();
+        addCopyKeyItems(menu, [ref], [ref.key]);
+        menu.showAtMouseEvent(e);
+      });
+    }
     const body = li.createSpan({ cls: "zotsidian-bibliography-text" });
     const item = cache.get(ref);
     if (item?.bibHtml) {
