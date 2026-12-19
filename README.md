@@ -81,7 +81,8 @@ Links separated only by spaces form one citation, such as `[1, 2]`. Right-click 
 - Copy with citations into Google Docs relies on Google Docs' own clipboard format, which Google doesn't document and could change. If it stops working, use the transfer-format copy or export.
 - Copy with citations has been tested only on macOS: Google Docs in Chrome and Safari, and Word. Nothing in it is specific to macOS except the extra copy for Safari, so Chrome and Word on Windows or Linux should work, but haven't been tried.
 - Citations in embedded notes (`![[Other note]]`) and hover previews show their link text, not numbers.
-- Zotero can open a highlight only in a PDF that is on this computer. Annotations on a file that isn't attached to an item can't be cited.
+- Clicking a highlight citation does nothing if the PDF hasn't been downloaded to this computer yet, because Zotero's `zotero://open-pdf` link doesn't fetch synced files. Open the PDF once in Zotero (right-click the citation → **Show item in Zotero**) and the link works from then on.
+- Highlights in a standalone PDF, one with no parent item in Zotero, can't be cited: there's no item for the bibliography to list. Create a parent item for the PDF in Zotero first.
 
 ## Development
 
