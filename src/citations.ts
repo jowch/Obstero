@@ -83,9 +83,11 @@ export function excludedRanges(text: string): [number, number][] {
   const front = /^---\r?\n[\s\S]*?\r?\n---[ \t]*(?=\r?\n|$)/.exec(text);
   if (front) ranges.push([0, front[0].length]);
   // CommonMark lets the closing fence be indented 0–3 spaces, whatever the opening indent was.
-  const fence = /^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:\n {0,3}\1[`~]*[ \t]*(?=\n|$)|$)/gm;
+  // An unclosed fence runs to the end of the note; `$` would end it at the next line under the m flag.
+  const fence = /^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:\n {0,3}\1[`~]*[ \t]*(?=\n|$)|(?![\s\S]))/gm;
   for (const m of text.matchAll(fence)) if (!inside(m.index!)) ranges.push([m.index!, m.index! + m[0].length]);
-  const other = /(`+)(?!`)[\s\S]*?[^`]\1(?!`)|%%[\s\S]*?(?:%%|$)|<!--[\s\S]*?(?:-->|$)/g;
+  const other = /(`+)(?!`)(?:(?!\n[ \t]*\n)[\s\S])*?[^`]\1(?!`)|%%[\s\S]*?(?:%%|$)|<!--[\s\S]*?(?:-->|$)/g;
+  // Inline code cannot cross a blank line, so a lone backtick stays literal.
   for (const m of text.matchAll(other)) {
     if (!inside(m.index!)) ranges.push([m.index!, m.index! + m[0].length]);
   }

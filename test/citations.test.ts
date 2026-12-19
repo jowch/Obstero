@@ -68,3 +68,17 @@ test("ignores links in frontmatter and comments", () => {
   const text = `---\nsource: ${A}\n---\n%% ${A} %%\n<!-- ${G} -->\n${B}`;
   assert.deepEqual(indexCitations(text).items.map((i) => i.key), ["L4XYR7PD"]);
 });
+
+test("a multi-line code block ends at its closing fence", () => {
+  const code = "```python\nimport x\n" + A + "\nfit(x)\n```\nThe method follows " + B + ".\n";
+  assert.deepEqual(indexCitations(code).items.map((i) => i.key), ["L4XYR7PD"]);
+});
+
+test("an unclosed fence runs to the end of the note", () => {
+  assert.deepEqual(indexCitations("```\none\ntwo " + A + "\n").items, []);
+});
+
+test("a lone backtick does not pair across paragraphs", () => {
+  const text = "Press the ` key.\n\nAs shown " + A + ".\n\nUse `foo`.\n";
+  assert.deepEqual(indexCitations(text).items.map((i) => i.key), ["UJJS8NPL"]);
+});
