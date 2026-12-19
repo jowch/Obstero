@@ -48,6 +48,11 @@ export class ItemCache {
     return this.items.get(itemId(ref));
   }
 
+  /** True while the item has been requested and its answer has not arrived. */
+  isPending(ref: ItemRef): boolean {
+    return this.pending.has(itemId(ref));
+  }
+
   /** True while some item is held because Zotero could not be reached. */
   hasUnavailableFailures(): boolean {
     for (const f of this.failed.values()) if (f.unavailable) return true;

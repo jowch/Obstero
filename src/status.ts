@@ -148,7 +148,7 @@ export function connectCacheToStatus(cache: ItemCache, status: ZoteroStatus, opt
       status.reportSuccess();
       // Start the backoff over only once nothing is waiting on it: not when another note's fetch
       // succeeds while a retried request is still out.
-      const settled = retrying.every((r) => cache.state(r) !== "loading");
+      const settled = !retrying.some((r) => cache.isPending(r));
       if (settled) retrying = [];
       if (settled && !cache.hasUnavailableFailures()) delayMs = minDelayMs;
     } else if (isUnavailable(e)) {

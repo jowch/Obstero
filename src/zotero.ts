@@ -25,7 +25,7 @@ const SKIP_TYPES = new Set(["attachment", "note", "annotation"]);
 export class ZoteroClient {
   zoteroVersion = "";
 
-  /** Keeps a timed-out formatted fetch from being stacked with copies while Zotero still works on it */
+  /** While a formatted fetch that timed out still runs in Zotero, retries join it rather than stack copies */
   private formatted = new TimeoutGuard();
 
   constructor(private getStyle: () => string) {}
@@ -36,7 +36,7 @@ export class ZoteroClient {
     const timeoutMs = formatted ? FORMATTED_TIMEOUT_MS : REQUEST_TIMEOUT_MS;
     let res;
     try {
-      res = await (formatted ? this.formatted.run(send, timeoutMs) : withTimeout(send(), timeoutMs));
+      res = await (formatted ? this.formatted.run(url, send, timeoutMs) : withTimeout(send(), timeoutMs));
     } catch (e) {
       if (e instanceof TimeoutError) {
         throw new ZoteroError(`Zotero did not answer within ${timeoutMs / 1000} s. It may still be starting up.`, "unreachable");
