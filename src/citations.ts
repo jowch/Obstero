@@ -155,6 +155,30 @@ export function groupsInLines(
   return groups.filter((g) => g.from >= from && g.from < to);
 }
 
+/**
+ * Groups inside footnote definitions (`[^label]: …` and the indented lines that continue it).
+ * A definition ends at the next definition, or at a line that is not indented after a blank line.
+ */
+export function footnoteGroups(groups: CitationGroup[], text: string): CitationGroup[] {
+  const ranges: [number, number][] = [];
+  let open: number | null = null;
+  let blank = false;
+  let pos = 0;
+  for (const line of text.split("\n")) {
+    const isDef = /^ {0,3}\[\^[^\]\s]+\]:/.test(line);
+    const ends = isDef || (blank && line.trim() !== "" && !/^[ \t]/.test(line));
+    if (open !== null && ends) {
+      ranges.push([open, pos]);
+      open = null;
+    }
+    if (isDef) open = pos;
+    blank = line.trim() === "";
+    pos += line.length + 1;
+  }
+  if (open !== null) ranges.push([open, pos]);
+  return groups.filter((g) => ranges.some(([a, b]) => g.from >= a && g.from < b));
+}
+
 export interface RenderedLink {
   item: ItemRef;
   text: string;
@@ -165,7 +189,7 @@ export interface RenderedLink {
  * groups, in order. A group matches a run of consecutive rendered links with the same items. The
  * match covers as many parsed links as it can, so rendered links the parser does not read (such
  * as reference-style links) and parsed links that did not render as links are both skipped; among
- * equal matches it prefers links whose text matches. Returns each matched group with the
+ * equal matches it prefers links whose text matches, then fewer, longer groups. Returns each matched group with the
  * positions of its rendered links; the caller leaves the rest as links.
  */
 export function matchRenderedLinks(
@@ -184,7 +208,8 @@ export function matchRenderedLinks(
       if (itemId(r.item) !== itemId(links[k].item)) return -1;
       s += r.text === links[k].text ? 3 : 2;
     }
-    return s;
+    // One group over two with the same links: the parsed grouping wins ties.
+    return s - 1;
   };
   // best[i][j]: best total score for groups i.. against rendered links j..
   const best = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0));

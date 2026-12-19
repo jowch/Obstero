@@ -1,6 +1,6 @@
 import { App, type MarkdownPostProcessorContext, MarkdownView, Notice, Plugin, PluginSettingTab, Setting, TFile } from "obsidian";
 import type { EditorView } from "@codemirror/view";
-import { type CitationIndex, groupsInLines, indexCitations, itemId, lineStarts } from "./citations.ts";
+import { type CitationIndex, footnoteGroups, groupsInLines, indexCitations, itemId, lineStarts } from "./citations.ts";
 import { ItemCache } from "./cache.ts";
 import { EXPORT_CLASS, exportToGoogleDocs } from "./export.ts";
 import { CitationModal } from "./modal.ts";
@@ -91,10 +91,12 @@ export default class ZotsidianPlugin extends Plugin {
     if (hasCitations) {
       // Obsidian renders footnote definitions in a footnotes block whose section lines are not the
       // definitions' lines, and in reference order. So each footnote is matched on its own against
-      // all of the note's groups; groups with the same items render the same.
-      el.querySelectorAll<HTMLElement>("section.footnotes li").forEach((li) =>
-        processReadingSection(li, index.groups, index, this.cache),
-      );
+      // the groups of all footnote definitions; groups with the same items render the same.
+      const footnotes = el.querySelectorAll<HTMLElement>("section.footnotes li");
+      if (footnotes.length) {
+        const groups = footnoteGroups(index.groups, info.text);
+        footnotes.forEach((li) => processReadingSection(li, groups, index, this.cache));
+      }
       const groups = groupsInLines(index.groups, lines, info.lineStart, info.lineEnd);
       processReadingSection(el, groups, index, this.cache);
     }

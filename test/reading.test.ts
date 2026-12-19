@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   type RenderedLink,
+  footnoteGroups,
   groupsInLines,
   indexCitations,
   lineStarts,
@@ -97,4 +98,30 @@ test("items in group libraries are told apart from the personal library", () => 
   const group = { item: parseItemUri("zotero://select/groups/42/items/AAAAAAAA")!, text: "S" };
   const got = matchRenderedLinks(groups, [personal, group, personal]);
   assert.deepEqual(got.map((g) => g.positions), [[1, 2]]);
+});
+
+test("one group beats two groups with the same links", () => {
+  const text = `Body ${link(A)} and ${link(B)}. Then ${link(A)} ${link(B)}.`;
+  const { groups } = indexCitations(text);
+  const ab = { item: parseItemUri(uri(A))!, text: "A" };
+  const bb = { item: parseItemUri(uri(B))!, text: "B" };
+  const got = matchRenderedLinks(groups, [ab, bb]);
+  assert.deepEqual(got.map((g) => g.group.links.length), [2]);
+});
+
+test("footnoteGroups keeps groups in footnote definitions", () => {
+  const text = [
+    `Body ${link(A)}[^1] and more[^n].`,
+    "",
+    `[^1]: See ${link(B)} ${link(C)}`,
+    `    continued ${link(D)}`,
+    "",
+    `  still the footnote ${link(A)}`,
+    "",
+    `After ${link(C)}`,
+    `[^n]: ${link(D)}`,
+  ].join("\n");
+  const { groups } = indexCitations(text);
+  const keys = footnoteGroups(groups, text).map((g) => g.links.map((l) => l.item.key[0]).join(""));
+  assert.deepEqual(keys, ["BC", "D", "A", "D"]);
 });
