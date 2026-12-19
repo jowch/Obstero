@@ -32,7 +32,7 @@ export interface AnnotationSearch {
 }
 
 /** While highlights are still downloading, search again this often to show more results. */
-const LOADING_RESEARCH_MS = 3000;
+const LOADING_RESEARCH_MS = 750;
 
 /** What the picker lists: items from the in-memory index, or annotations from Zotero. */
 export type PickerMode = "items" | "annotations";
