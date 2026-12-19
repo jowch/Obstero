@@ -58,6 +58,21 @@ test("an author style shows an unformatted item by its link text, not a number",
   assert.deepEqual(displayCitation("style", [3], [undefined], ["Kim"], plain("[1]")), { text: "[3]", superscript: false });
 });
 
+test("note styles show superscript numbers, like footnote markers", () => {
+  const note = { text: "Lee, “Title,” Cell 3 (2019): 12.", superscript: false, note: true };
+  assert.deepEqual(displayCitation("style", [2, 3], [note, note]), { text: "2, 3", superscript: true });
+  assert.equal(bibliographyMarker("style", [note])?.(2), "2.");
+});
+
+test("numeric styles that name the author number each item", () => {
+  assert.deepEqual(displayCitation("style", [1, 2], [plain("Lee [1]"), plain("Kim [1]")]), {
+    text: "Lee [1]; Kim [2]",
+    superscript: false,
+  });
+  assert.equal(bibliographyMarker("style", [plain("Lee [1]")])?.(2), "[2]");
+  assert.equal(bibliographyMarker("style", [plain("(Lee, 2011)")]), null);
+});
+
 test("bibliography markers follow the display, and author styles are unnumbered", () => {
   assert.equal(bibliographyMarker("brackets", [])?.(2), "[2]");
   assert.equal(bibliographyMarker("parentheses", [])?.(2), "(2)");

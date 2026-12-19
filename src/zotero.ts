@@ -266,7 +266,8 @@ function cleanCitation(html: string): StyleCitation | undefined {
   const doc = new DOMParser().parseFromString(html, "text/html");
   const text = (doc.body.textContent ?? "").replace(/\s+/g, " ").trim();
   if (!text) return undefined;
-  return { text, superscript: doc.querySelector("sup") !== null };
+  // Zotero lists a note style's citations as footnotes in an <ol>.
+  return { text, superscript: doc.querySelector("sup") !== null, note: doc.querySelector("ol") !== null };
 }
 
 export function plainText(html: string): string {

@@ -64,6 +64,8 @@ export function renderCitation(
     noteStyle[0],
   );
   const el = createSpan({ cls: "zotsidian-cite" });
+  // Author-date text can be long, so let it wrap like prose; numbers stay together.
+  if (/\p{L}/u.test(shown.text)) el.addClass("zotsidian-cite-text");
   if (shown.superscript) el.createEl("sup", { text: shown.text });
   else el.setText(shown.text);
   const marker = bibliographyMarker(format, noteStyle);

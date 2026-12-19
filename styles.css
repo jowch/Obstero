@@ -4,6 +4,10 @@
   white-space: nowrap;
 }
 
+.zotsidian-cite.zotsidian-cite-text {
+  white-space: normal;
+}
+
 .zotsidian-cite:hover {
   color: var(--link-color-hover);
   text-decoration: underline;

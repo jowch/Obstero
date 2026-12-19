@@ -23,6 +23,8 @@ export interface StyleCitation {
   text: string;
   /** The style sets it in superscript, as Nature does with its numbers */
   superscript: boolean;
+  /** A note style, such as Chicago notes: the text is a whole footnote */
+  note?: boolean;
 }
 
 /** What a citation shows: its text, and whether to set it in superscript. */
@@ -40,10 +42,22 @@ interface NumericWrapper {
 /**
  * Zotero formats each item's citation on its own, so a numeric style numbers every item 1, as in
  * "[1]", "(1)" or a superscript 1. Returns what surrounds that 1, or null for any other style.
+ * Note styles count as numeric: inline, a footnote reads as a superscript number.
  */
 export function numericWrapper(c: StyleCitation): NumericWrapper | null {
+  if (c.note) return { prefix: "", suffix: "", superscript: true };
   const m = /^([^\p{L}\p{N}]*)1([^\p{L}\p{N}]*)$/u.exec(c.text.trim());
   return m ? { prefix: m[1], suffix: m[2], superscript: c.superscript } : null;
+}
+
+/**
+ * A numeric style that also names the author, such as "Lee [1]": the number is the only digit and
+ * stands apart from the words. Returns the text before and after it, or null.
+ */
+function namedNumber(c: StyleCitation): { before: string; after: string } | null {
+  const m = /^(.*[^\p{L}\p{N}])1([^\p{L}\p{N}]*)$/u.exec(c.text.trim());
+  if (!m || /\p{N}/u.test(m[1])) return null;
+  return { before: m[1], after: m[2] };
 }
 
 const WRAPPERS = [
@@ -87,6 +101,19 @@ export function displayCitation(
     if (sample) {
       const numeric = numericWrapper(sample);
       if (numeric) return { text: numeric.prefix + numbers + numeric.suffix, superscript: numeric.superscript };
+      if (namedNumber(sample)) {
+        // Each item keeps its own words with its own number: "Lee [1]; Kim [2]".
+        return {
+          text: nums
+            .map((n, i) => {
+              const own = styled[i] && namedNumber(styled[i]!);
+              return own ? `${own.before}${n}${own.after}` : `${texts[i] ?? ""} [${n}]`.trim();
+            })
+            .filter((t, i, all) => all.indexOf(t) === i)
+            .join("; "),
+          superscript: false,
+        };
+      }
       // An item Zotero has not formatted shows its link text, in the style's parentheses or brackets.
       const wrap = WRAPPERS.find(([open, close]) => sample.text.startsWith(open) && sample.text.endsWith(close));
       const seen = new Set<number>();
@@ -122,6 +149,7 @@ export function bibliographyMarker(
 ): ((n: number) => string) | null {
   if (format === "style") {
     if (!styled.length) return (n) => `[${n}]`;
+    if (namedNumber(styled[0])) return (n) => `[${n}]`;
     const numeric = numericWrapper(styled[0]);
     if (!numeric) return null;
     // A superscript reads badly as a list marker; Nature-like styles list entries as "1."
