@@ -18,12 +18,13 @@ const D = "DDDDDDDD";
 
 /**
  * Matches text's groups against rendered citation links, each written "K" (item K, text "K") or
- * "K:text". Results read as group letters, then the matched positions.
+ * "K:text", with a leading "|" when other text separates it from the previous link. Results read
+ * as group letters, then the matched positions.
  */
 function match(text: string, rendered: string[]): string[] {
-  const links: RenderedLink[] = rendered.map((r) => {
-    const [k, t] = r.split(":");
-    return { item: parseItemUri(uri(k.repeat(8)))!, text: t ?? k };
+  const links: RenderedLink[] = rendered.map((r, i) => {
+    const [k, t] = r.replace(/^\|/, "").split(":");
+    return { item: parseItemUri(uri(k.repeat(8)))!, text: t ?? k, joined: i > 0 && !r.startsWith("|") };
   });
   return matchRenderedLinks(indexCitations(text).groups, links).map(
     ({ group, positions }) => `${group.links.map((l) => l.item.key[0]).join("")}:${positions.join(",")}`,
@@ -49,30 +50,30 @@ test("groupsInLines picks the groups that start in a section", () => {
 
 test("matches rendered links to groups in order", () => {
   const text = `${link(A)} ${link(B)} and ${link(C)}, then ${link(A)}`;
-  assert.deepEqual(match(text, ["A", "B", "C", "A"]), ["AB:0,1", "C:2", "A:3"]);
+  assert.deepEqual(match(text, ["A", "B", "|C", "|A"]), ["AB:0,1", "C:2", "A:3"]);
 });
 
 test("a rendered link the parser did not read stays a link", () => {
   // Such as a reference-style link.
   const text = `${link(A)} see [x][1] then ${link(B)} ${link(A)}.\n\n[1]: ${uri(C)}`;
-  assert.deepEqual(match(text, ["A", "C:x", "B", "A"]), ["A:0", "BA:2,3"]);
+  assert.deepEqual(match(text, ["A", "|C:x", "|B", "A"]), ["A:0", "BA:2,3"]);
 });
 
 test("an unread link to the same item does not take a group's first link", () => {
   const text = `see [x][1] and ${link(A)} ${link(B)}\n\n[1]: ${uri(A)}`;
-  assert.deepEqual(match(text, ["A:x", "A", "B"]), ["AB:1,2"]);
+  assert.deepEqual(match(text, ["A:x", "|A", "B"]), ["AB:1,2"]);
 });
 
 test("link text decides between an unread link and a parsed one to the same item", () => {
   const text = `${link(A)} and [x][1]\n\n[1]: ${uri(A)}`;
-  assert.deepEqual(match(text, ["A", "A:x"]), ["A:0"]);
+  assert.deepEqual(match(text, ["A", "|A:x"]), ["A:0"]);
   const after = `[x][1] and ${link(A)}\n\n[1]: ${uri(A)}`;
-  assert.deepEqual(match(after, ["A:x", "A"]), ["A:1"]);
+  assert.deepEqual(match(after, ["A:x", "|A"]), ["A:1"]);
 });
 
 test("a group with a link that did not render stays as links", () => {
   const text = `${link(A)} ${link(B)} and ${link(C)}`;
-  assert.deepEqual(match(text, ["A", "C"]), ["C:1"]);
+  assert.deepEqual(match(text, ["A", "|C"]), ["C:1"]);
 });
 
 test("a parsed link that did not render does not take a later group's link", () => {
@@ -94,8 +95,8 @@ test("links in code are not expected", () => {
 test("items in group libraries are told apart from the personal library", () => {
   const G = "[S](zotero://select/groups/42/items/AAAAAAAA)";
   const { groups } = indexCitations(`${G} ${link(A)}`);
-  const personal = { item: parseItemUri(uri(A))!, text: "A" };
-  const group = { item: parseItemUri("zotero://select/groups/42/items/AAAAAAAA")!, text: "S" };
+  const personal = { item: parseItemUri(uri(A))!, text: "A", joined: true };
+  const group = { item: parseItemUri("zotero://select/groups/42/items/AAAAAAAA")!, text: "S", joined: true };
   const got = matchRenderedLinks(groups, [personal, group, personal]);
   assert.deepEqual(got.map((g) => g.positions), [[1, 2]]);
 });
@@ -103,8 +104,8 @@ test("items in group libraries are told apart from the personal library", () => 
 test("one group beats two groups with the same links", () => {
   const text = `Body ${link(A)} and ${link(B)}. Then ${link(A)} ${link(B)}.`;
   const { groups } = indexCitations(text);
-  const ab = { item: parseItemUri(uri(A))!, text: "A" };
-  const bb = { item: parseItemUri(uri(B))!, text: "B" };
+  const ab = { item: parseItemUri(uri(A))!, text: "A", joined: false };
+  const bb = { item: parseItemUri(uri(B))!, text: "B", joined: true };
   const got = matchRenderedLinks(groups, [ab, bb]);
   assert.deepEqual(got.map((g) => g.group.links.length), [2]);
 });
@@ -124,4 +125,11 @@ test("footnoteGroups keeps groups in footnote definitions", () => {
   const { groups } = indexCitations(text);
   const keys = footnoteGroups(groups, text).map((g) => g.links.map((l) => l.item.key[0]).join(""));
   assert.deepEqual(keys, ["BC", "D", "A", "D"]);
+});
+
+test("a group only matches links that render side by side", () => {
+  // A group AB elsewhere must not take two separate citations of A and B.
+  const text = `${link(A)} ${link(B)}. Later ${link(A)}, and ${link(B)}.`;
+  assert.deepEqual(match(text, ["A", "|B"]), ["A:0", "B:1"]);
+  assert.deepEqual(match(text, ["A", "B"]), ["AB:0,1"]);
 });

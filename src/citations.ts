@@ -182,11 +182,13 @@ export function footnoteGroups(groups: CitationGroup[], text: string): CitationG
 export interface RenderedLink {
   item: ItemRef;
   text: string;
+  /** Only spaces or tabs separate this link from the previous rendered citation link. */
+  joined: boolean;
 }
 
 /**
  * Matches the rendered citation links of a section (in document order) to the section's parsed
- * groups, in order. A group matches a run of consecutive rendered links with the same items. The
+ * groups, in order. A group matches a run of joined rendered links with the same items. The
  * match covers as many parsed links as it can, so rendered links the parser does not read (such
  * as reference-style links) and parsed links that did not render as links are both skipped; among
  * equal matches it prefers links whose text matches, then fewer, longer groups. Returns each matched group with the
@@ -205,7 +207,7 @@ export function matchRenderedLinks(
     let s = 0;
     for (let k = 0; k < links.length; k++) {
       const r = rendered[j + k];
-      if (itemId(r.item) !== itemId(links[k].item)) return -1;
+      if (itemId(r.item) !== itemId(links[k].item) || (k > 0 && !r.joined)) return -1;
       s += r.text === links[k].text ? 3 : 2;
     }
     // One group over two with the same links: the parsed grouping wins ties.

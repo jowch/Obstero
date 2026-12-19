@@ -129,20 +129,20 @@ export function processReadingSection(
   for (const a of Array.from(el.querySelectorAll("a"))) {
     const item = parseItemUri(a.getAttr("href") ?? "");
     if (!item) continue;
+    const prev = anchors.at(-1);
+    rendered.push({ item, text: a.textContent ?? "", joined: !!prev && gapBetween(prev, a) !== null });
     anchors.push(a);
-    rendered.push({ item, text: a.textContent ?? "" });
   }
   for (const { group, positions } of matchRenderedLinks(groups, rendered)) {
     const members = positions.map((p) => anchors[p]);
-    // A group's links render side by side; if these do not, the match is wrong, so leave them.
-    const gaps = members.slice(1).map((m, i) => gapBetween(members[i], m));
-    if (gaps.some((g) => g === null)) continue;
+    // The matcher only joins links that gapBetween accepts.
+    const gaps = members.slice(1).flatMap((m, i) => gapBetween(members[i], m) ?? []);
     cache.request(group.links.map((l) => l.item));
     members[0].replaceWith(
       renderCitation({ refs: group.links.map((l) => l.item), texts: group.links.map((l) => l.text) }, index, cache),
     );
     for (const a of members.slice(1)) a.remove();
-    for (const n of gaps.flat()) n?.parentNode?.removeChild(n);
+    for (const n of gaps) n.parentNode?.removeChild(n);
   }
 }
 
