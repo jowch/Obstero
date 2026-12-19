@@ -145,6 +145,8 @@ export interface Slice {
 }
 
 const LINK_COLOR = "#1155cc";
+/** Points after a paragraph */
+const PARAGRAPH_SPACE = 8;
 /** Points per list level or quote */
 const INDENT = 36;
 
@@ -221,8 +223,14 @@ export function buildSlice(paragraphs: ClipParagraph[], options: SliceOptions = 
     return id;
   };
 
-  const paragraphStyle = (block: ClipBlock): unknown => {
-    const style: Record<string, unknown> = { ...PARAGRAPH_STYLE };
+  const paragraphStyle = (block: ClipBlock, next: ClipBlock | undefined): unknown => {
+    // Space after each paragraph, as between paragraphs in the note, but not between the
+    // items of one list or the lines of one quote.
+    const together =
+      next &&
+      ((block.list && next.list?.group === block.list.group) ||
+        (block.quote && next.quote && !block.list && !next.list && !next.heading));
+    const style: Record<string, unknown> = { ...PARAGRAPH_STYLE, ps_sa: together ? 0 : PARAGRAPH_SPACE };
     const h = block.heading && HEADINGS[block.heading] ? block.heading : 0;
     if (h) {
       Object.assign(style, {
@@ -264,7 +272,8 @@ export function buildSlice(paragraphs: ClipParagraph[], options: SliceOptions = 
   paragraphs.forEach((paragraph, p) => {
     const block: ClipBlock = Array.isArray(paragraph) ? { runs: paragraph } : paragraph;
     if (p > 0) endParagraph();
-    lastParagraph = paragraphStyle(block);
+    const next = paragraphs[p + 1];
+    lastParagraph = paragraphStyle(block, next && (Array.isArray(next) ? { runs: next } : next));
     lastList = listStyle(block);
     textStyles.set(text.length, textStyle("", block.heading));
     // The Connector reads a link up to the next link break, so a link that directly follows

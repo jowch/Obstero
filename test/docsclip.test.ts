@@ -180,3 +180,16 @@ test("list items share a list entity per list and nest with indents", () => {
   assert.deepEqual([para[20].ps_il, para[20].ps_ifl], [36, 36]);
   assert.equal(lists[20].ls_id, null);
 });
+
+test("paragraphs get space after, except between items of one list or lines of one quote", () => {
+  const { json } = buildSlice([
+    ["a"],
+    { runs: ["b"], list: { group: 0, ordered: false, nest: 0 } },
+    { runs: ["c"], list: { group: 0, ordered: false, nest: 1 } },
+    { runs: ["d"], quote: true },
+    { runs: ["e"], quote: true },
+    ["f"],
+  ]);
+  const para = resolvedOf(json).slice("paragraph").stsl_styles;
+  assert.deepEqual([1, 3, 5, 7, 9, 11].map((i) => para[i].ps_sa), [8, 0, 8, 0, 8, 8]);
+});
