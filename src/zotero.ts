@@ -260,6 +260,9 @@ export class ZoteroClient {
       const chunk = files.slice(i, i + 50);
       const res = await this.get(`${this.libraryPath(groupId)}/items`, {
         itemKey: chunk.join(","),
+        // An attachment's key also brings back its annotations (the search includes children), which
+        // would crowd the attachment out of the limit.
+        itemType: "attachment",
         include: "data",
         limit: String(chunk.length),
       });

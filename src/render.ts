@@ -157,6 +157,13 @@ export function renderCitation(
           .onClick(() => openExternal(annotationOpenUri(a.ref.groupId, a.attachmentKey, a.ref.key))),
       );
     }
+    // Zotero's reader opens only files on this computer; a highlight on a file that isn't downloaded
+    // opens nothing, so offer the item as well.
+    if (seen.size) {
+      menu.addItem((item) =>
+        item.setTitle("Show item in Zotero").setIcon("book-open").onClick(() => openExternal(itemUri(group.refs[order[0]]))),
+      );
+    }
     addCopyKeyItems(menu, order.map((i) => group.refs[i]), order.map((i) => group.texts[i]));
     menu.showAtMouseEvent(e);
   });
