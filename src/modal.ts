@@ -192,7 +192,7 @@ export class CitationModal extends SuggestModal<Suggestion> {
   /** peek: a search again while highlights download, which reads what has arrived and asks for nothing new */
   private async searchAnnotations(query: string, seq: number, peek = false): Promise<void> {
     // Read before searching: a download that ends during the search still needs one more search.
-    const loadingBefore = this.zotero.annotationLoading?.() ?? null;
+    let loadingSeen = !!this.zotero.annotationLoading?.();
     let results: Suggestion[] = [];
     let error: string | null = null;
     try {
@@ -200,10 +200,15 @@ export class CitationModal extends SuggestModal<Suggestion> {
       // the picker started on opening), which picks up items added since.
       // Once the index knows the libraries, search them while it refreshes: a first search over the
       // web has to download every highlight, and shouldn't wait for the item index first.
-      const search = () =>
-        Promise.allSettled(
+      const search = () => {
+        const all = Promise.allSettled(
           this.index.libraryIds().map((groupId) => this.zotero.searchAnnotations(groupId, query, ANNOTATION_LIMIT, peek)),
         );
+        // A first download starts with the search: if it ends during the search, the results may
+        // still be from part of it, so one more search is needed then.
+        loadingSeen ||= !!this.zotero.annotationLoading?.();
+        return all;
+      };
       const early = this.index.ready ? search() : null;
       if (!peek) {
         await this.index.refresh().catch((e) => {
@@ -237,7 +242,7 @@ export class CitationModal extends SuggestModal<Suggestion> {
     if (!same && this.mode === "annotations" && this.inputEl.value.trim() === query) {
       this.inputEl.dispatchEvent(new Event("input"));
     }
-    if (loading || loadingBefore) {
+    if (loading || loadingSeen) {
       this.annotationTimer = window.setTimeout(() => {
         this.annotationTimer = null;
         if (this.mode !== "annotations" || this.inputEl.value.trim() !== query) return;
