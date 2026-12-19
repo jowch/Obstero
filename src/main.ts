@@ -310,7 +310,10 @@ export default class ZotsidianPlugin extends Plugin {
       }
     };
     const finish = async () => {
+      // The Safari step usually takes well under a second, but can take longer on a busy Mac.
+      const working = Platform.isMacOS ? new Notice("Copying…", 0) : null;
       const safari = await addForSafari();
+      working?.hide();
       new Notice(
         safari ? msg : `${msg}\n\nIn Safari the citations won't link: the copy for Safari couldn't be added.`,
         15000,

@@ -125,7 +125,7 @@ export function noteBlocks(root: DomNode, citations: (ClipCitation | undefined)[
         ? { group: outer.list.group, ordered: tag === "OL", nest: outer.list.nest + 1 }
         : { group: groups++, ordered: tag === "OL", nest: 0 };
       const start = Number(node.getAttribute?.("start") ?? 1);
-      if (!outer.list && tag === "OL" && Number.isInteger(start) && start !== 1) ctx.list.start = start;
+      if (!outer.list && tag === "OL" && Number.isInteger(start) && start > 1) ctx.list.start = start;
       ctx.item = undefined;
       // Text directly in the list (not in an item) isn't a list item.
       for (let i = 0; i < node.childNodes.length; i++) {
