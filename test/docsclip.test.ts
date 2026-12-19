@@ -240,28 +240,18 @@ test("a numbered list keeps its start number", () => {
   assert.deepEqual([levels.nl_0.b_sn, levels.nl_1.b_sn], [2, 1]);
 });
 
-test("a nested list of the other kind gets its own list, numbered from 1 each time", () => {
-  const item = (t: string, nest: number, ordered: boolean, sublist?: number) => ({
-    runs: [t],
-    list: { group: 0, ordered, nest, ...(sublist === undefined ? {} : { sublist }) },
-  });
+test("a list's own level kinds, when given, set its glyphs", () => {
+  const kinds = [false, true, true];
   const { json } = buildSlice([
-    item("a", 0, false),
-    item("x", 1, true, 0),
-    item("b", 0, false),
-    item("y", 1, false, 1),
-    item("c", 0, false),
-    item("z", 1, true, 2),
+    { runs: ["y"], list: { group: 1, ordered: false, nest: 1, kinds: [false, false, true] } },
+    { runs: ["q"], list: { group: 1, ordered: true, nest: 2, kinds: [false, false, true] } },
+    { runs: ["a"], list: { group: 0, ordered: false, nest: 0, kinds } },
   ]);
   const { resolved, slice } = resolvedOf(json);
   const lists = slice("list").stsl_styles;
-  const [a, x, b, y, c, z] = [1, 3, 5, 7, 9, 11].map((i) => lists[i].ls_id);
-  // The first nested list sets level 1 to numbers, so the bullet sub-list gets its own list.
-  assert.equal(x, a);
-  assert.equal(z, a);
-  assert.notEqual(y, a);
-  assert.deepEqual([a, b, c].every((id) => id === a), true);
-  assert.equal(resolved.dsl_entitymap[y].le_nb.nl_1.b_gt, 9);
-  assert.equal(resolved.dsl_entitymap[a].le_nb.nl_1.b_gt, 10);
-  assert.equal(lists[7].ls_nest, 1);
+  assert.equal(lists[1].ls_id, lists[3].ls_id);
+  assert.notEqual(lists[1].ls_id, lists[5].ls_id);
+  const own = resolved.dsl_entitymap[lists[1].ls_id].le_nb;
+  assert.deepEqual([own.nl_1.b_gt, own.nl_2.b_gt, own.nl_2.b_gf], [9, 10, "%2."]);
+  assert.equal(resolved.dsl_entitymap[lists[5].ls_id].le_nb.nl_1.b_gt, 10);
 });
