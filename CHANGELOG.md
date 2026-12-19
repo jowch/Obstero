@@ -39,7 +39,7 @@ These matter only if you installed a development build.
 
 ### Fixed
 
-- Titles with Zotero's rich-text formatting, such as <i>Balanus amphitrite</i> or α<sub>2</sub>, show in the picker in italics, subscript, superscript, bold or small caps instead of as raw `<i>` and `<sub>` tags with gaps around them. Typing matches the visible words only, so `sub` no longer finds every title with a subscript, and inserted link text never contains tags. ([#19])
+- Titles with Zotero's rich-text formatting, such as *Balanus amphitrite* or α₂, show in the picker in italics, subscript, superscript, bold or small caps instead of as raw `<i>` and `<sub>` tags with gaps around them. Typing matches the visible words only, so `sub` no longer finds every title with a subscript, and inserted link text never contains tags. ([#19])
 
 [Unreleased]: https://github.com/jowch/zotsidian/commits/main
 [#1]: https://github.com/jowch/zotsidian/pull/1
