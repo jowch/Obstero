@@ -1,6 +1,6 @@
 # Simple Zotero
 
-Cite items and highlights from Zotero in your notes, see them as numbered references with a bibliography, and copy the note into Google Docs or Word with live Zotero citations. It talks to Zotero's local API, so it needs Zotero 7 or later running on the same computer. It does not need Better BibTeX. Desktop only.
+Cite items and highlights from Zotero in your notes, see them as numbered references with a bibliography, and copy the note into Google Docs or Word as working Zotero citations. It talks to Zotero's local API, so it needs Zotero 7 or later running on the same computer. It does not need Better BibTeX. Desktop only.
 
 ## Network use and files outside your vault
 

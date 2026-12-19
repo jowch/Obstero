@@ -3,7 +3,7 @@
   "name": "Simple Zotero",
   "version": "0.1.0",
   "minAppVersion": "1.5.0",
-  "description": "Cite Zotero items and highlights, show them as numbered references with a bibliography, and copy notes to Google Docs or Word with live citations.",
+  "description": "Cite Zotero items in your notes, then paste them into Google Docs or Word as working Zotero citations.",
   "author": "Jonathan Chen",
   "isDesktopOnly": true
 }
