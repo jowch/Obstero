@@ -48,6 +48,12 @@ export class ItemCache {
     return this.items.get(itemId(ref));
   }
 
+  /** True while some item is held because Zotero could not be reached. */
+  hasUnavailableFailures(): boolean {
+    for (const f of this.failed.values()) if (f.unavailable) return true;
+    return false;
+  }
+
   /** Why the item's fetch failed, if it did. */
   error(ref: ItemRef): string | undefined {
     return this.failed.get(itemId(ref))?.error;

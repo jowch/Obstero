@@ -1,5 +1,6 @@
 import { requestUrl } from "obsidian";
 import { type ItemRef, itemId } from "./citations.ts";
+import { TimeoutError, withTimeout } from "./timeout.ts";
 import { type CslItem, ZoteroError, type ZoteroItem } from "./csl.ts";
 
 interface ApiItem {
@@ -11,6 +12,12 @@ interface ApiItem {
 }
 
 const BASE = "http://localhost:23119/api";
+/**
+ * Zotero answers in milliseconds when it is ready, but the first formatted-bibliography request
+ * after it starts can hang with no answer at all. Give up after this long and treat it like
+ * Zotero being away, so the status ping and retry recover it.
+ */
+export const REQUEST_TIMEOUT_MS = 15000;
 const SKIP_TYPES = new Set(["attachment", "note", "annotation"]);
 
 export class ZoteroClient {
@@ -22,12 +29,18 @@ export class ZoteroClient {
     const url = `${BASE}${path}?${new URLSearchParams(params)}`;
     let res;
     try {
-      res = await requestUrl({
-        url,
-        headers: { "Zotero-Allowed-Request": "1" },
-        throw: false,
-      });
+      res = await withTimeout(
+        requestUrl({
+          url,
+          headers: { "Zotero-Allowed-Request": "1" },
+          throw: false,
+        }),
+        REQUEST_TIMEOUT_MS,
+      );
     } catch (e) {
+      if (e instanceof TimeoutError) {
+        throw new ZoteroError(`Zotero did not answer within ${REQUEST_TIMEOUT_MS / 1000} s. It may still be starting up.`, "unreachable");
+      }
       throw new ZoteroError(
         "Could not reach Zotero. Make sure Zotero is running and its local API is on (Settings → Advanced → Allow other applications on this computer to communicate with Zotero).",
         "unreachable",
