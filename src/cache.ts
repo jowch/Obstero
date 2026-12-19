@@ -207,6 +207,7 @@ export class ItemCache<T = ZoteroItem> {
       const item = got.get(id);
       if (item) this.items.set(id, item);
       // A refetch answered by the web lacks items the app has but hasn't synced: keep what is shown.
+      // (An item deleted in Zotero stays shown until Reload, as it always has: items are fetched once.)
       else if (!this.items.has(id)) this.missing.add(id);
     }
     this.notify(ids);

@@ -167,6 +167,11 @@ export class ZoteroClient {
     if (target === this.active) return;
     this.active = target;
     this.switches++;
+    // Zotero away: when it comes back, it is a new start, so its warm-up starts afresh.
+    if (target === "web") {
+      this.warmBackoff = 0;
+      this.warmNotBefore = 0;
+    }
     this.switchListeners.forEach((l) => l(target));
   }
 
@@ -198,9 +203,7 @@ export class ZoteroClient {
       }
     }
     try {
-      const res = await this.sendLocal(path, params, headers, slow);
-      if (formatted) this.warmBackoff = 0;
-      return res;
+      return await this.sendLocal(path, params, headers, slow);
     } catch (e) {
       if (!this.canFallBack(e)) throw e;
       // Zotero away: this request and the ones after it go to the web. Zotero running but stuck on
@@ -655,6 +658,9 @@ export class ZoteroClient {
       if (!(await this.shouldFallBack(e))) throw e;
       let found;
       try {
+        // The search can answer from nothing after a short wait: make sure the web answers at all
+        // before moving to it.
+        await this.sendWeb("/users/0/items/top", { limit: "1" }, {}, false);
         found = await this.searchWebAnnotations(groupId, query, limit);
       } catch (web) {
         throw bothFailed(web);
