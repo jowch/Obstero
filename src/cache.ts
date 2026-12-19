@@ -121,10 +121,11 @@ export class ItemCache {
    * retry, since a lasting refusal would only repeat. Views keep showing the failure until the
    * answer arrives, so only notes citing these items re-render, and only once.
    */
-  retryFailed(): ItemRef[] {
+  retryFailed(unavailableOnly = false): ItemRef[] {
     const refs: ItemRef[] = [];
     for (const [id, { ref, unavailable }] of this.failed) {
       if (!unavailable) {
+        if (unavailableOnly) continue;
         if (this.retriedRefused.has(id)) continue;
         this.retriedRefused.add(id);
       }

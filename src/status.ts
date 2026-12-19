@@ -138,7 +138,8 @@ export function connectCacheToStatus(cache: ItemCache, status: ZoteroStatus, opt
     if (disposed || timer !== null) return;
     timer = setTimeout(() => {
       timer = null;
-      retrying = cache.retryFailed();
+      // Only what Zotero did not answer; refused items keep their one retry for a real recovery.
+      retrying = cache.retryFailed(true);
     }, delayMs);
     delayMs = Math.min(delayMs * 2, maxDelayMs);
   };
