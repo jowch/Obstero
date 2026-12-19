@@ -66,7 +66,9 @@ class LocalTimeout extends ZoteroError {
 /** The error to show when the Zotero app and the web API both failed. */
 function bothFailed(web: unknown): unknown {
   if (!(web instanceof ZoteroError)) return web;
-  return new ZoteroError(`The Zotero app isn't reachable, and reading from zotero.org failed too: ${web.message}`, web.kind);
+  // The app can't be reached, so neither source works: never report this as Zotero answering.
+  const kind = web.kind === "http" ? "unreachable" : web.kind;
+  return new ZoteroError(`The Zotero app isn't reachable, and reading from zotero.org failed too: ${web.message}`, kind);
 }
 
 /** Seconds the web API asked clients to wait, from Backoff or, on 429 and 503, Retry-After. */
@@ -197,6 +199,9 @@ export class ZoteroClient {
         throw away ? bothFailed(web) : e;
       }
       if (away) this.setActive("web");
+      // Stuck on a formatted request while answering pings: send the next ones to the web too,
+      // until the app formats again.
+      else if (formatted) this.warmUp();
       return res;
     }
   }
