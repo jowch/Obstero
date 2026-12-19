@@ -52,8 +52,8 @@ export interface ClientOptions {
  */
 const REQUEST_TIMEOUT_MS = 15000;
 const SLOW_TIMEOUT_MS = 30000;
-/** How long a style whose CSL file couldn't be read waits before Zite tries it again */
-const STYLE_RETRY_MS = 5 * 60 * 1000;
+/** How long formatting from the web waits for the style's CSL file */
+const STYLE_TIMEOUT_MS = 5000;
 /** The longest Backoff or Retry-After a web request waits out before failing instead */
 const MAX_WAIT_MS = 30000;
 const SKIP_TYPES = new Set(["attachment", "note", "annotation"]);
@@ -149,6 +149,7 @@ export class ZoteroClient {
   /** Forgets the key lookup, web annotations and which API answered last, after a settings change. */
   reset(): void {
     this.keyAccess = null;
+    this.noteStyles.clear();
     this.localWarm = true;
     this.webUserId = null;
     this.webPausedUntil = 0;
@@ -704,16 +705,11 @@ export class ZoteroClient {
     if (!answer) {
       const url = styleUrl(style);
       if (!url) return Promise.resolve(null);
-      const read = () =>
-        withTimeout(requestUrl({ url, throw: false }), REQUEST_TIMEOUT_MS)
-          .then((res) => (res.status === 200 ? cslIsNote(res.text) : null))
-          .catch(() => null);
-      // One retry: without an answer, note styles read from the web show as in-text citations.
-      answer = read().then((note) => note ?? read());
-      // A failed read is remembered for a while, so formatting doesn't wait on it every time.
-      void answer.then((note) => {
-        if (note === null) window.setTimeout(() => this.noteStyles.delete(style), STYLE_RETRY_MS);
-      });
+      // Formatting waits on this, so it gets little time. A failed read is remembered until the next
+      // reload or settings change: note styles read from the web then show as in-text citations.
+      answer = withTimeout(requestUrl({ url, throw: false }), STYLE_TIMEOUT_MS)
+        .then((res) => (res.status === 200 ? cslIsNote(res.text) : null))
+        .catch(() => null);
       this.noteStyles.set(style, answer);
     }
     return answer;
