@@ -534,7 +534,12 @@ export class ZoteroCache {
       // Another web user or app profile is another library: start empty. Between the app and the
       // web, which hold the same synced library, what is here stays searchable until replaced.
       // Back from the web to another app profile than the one the copy came from: another library too.
-      const otherApp = !sameKind && !!record.versionsFrom && !record.versionsFrom.startsWith("web:") && record.versionsFrom !== authority;
+      const otherApp =
+        !sameKind &&
+        !authority.startsWith("web:") &&
+        !!record.versionsFrom &&
+        !record.versionsFrom.startsWith("web:") &&
+        record.versionsFrom !== authority;
       if (sameKind || otherApp) {
         for (const kind of KINDS) for (const key of [...record[kind].records.keys()]) this.remove(lib, kind, key);
         // A version noted for another app profile or web user says nothing about this one.

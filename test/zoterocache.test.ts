@@ -833,6 +833,22 @@ describe("ZoteroCache", () => {
       assert.ok(server.fetched().some((f) => f.includes("papers")), "the app fetches its items again");
     });
 
+    it("hands over and back twice without losing anything", async () => {
+      const { server, cache, store, setClock } = await handedOver(6 * MINUTE);
+      for (let round = 1; round <= 2; round++) {
+        server.goWeb();
+        await cache.refresh();
+        assert.equal(cache.search("alphafold").length, 1, `web, round ${round}`);
+        assert.equal(cache.searchHighlights("evoformer", 10).length, 1, `web, round ${round}`);
+        server.goApp();
+        setClock(round * 10 * MINUTE);
+        await cache.refresh();
+        assert.equal(cache.search("alphafold").length, 1, `app, round ${round}`);
+        assert.ok(store.records.get("")!.webNoted, `noted again, round ${round}`);
+      }
+      assert.equal(store.records.get("")!.papers.records.size, 2);
+    });
+
     it("an app on another profile after zotero.org took over starts empty", async () => {
       const { server, cache } = await handedOver(6 * MINUTE);
       server.goWeb();
