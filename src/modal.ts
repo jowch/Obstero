@@ -70,6 +70,8 @@ export class CitationModal extends SuggestModal<Suggestion> {
     libraries: string;
   } | null = null;
   private unsubscribeProgress: (() => void) | null = null;
+  /** Counts item index changes, so a search can tell one landed while it was out */
+  private indexChanges = 0;
   private annotationTimer: number | null = null;
   /** Bumped per annotation search, so a late answer to an older query is dropped */
   private annotationSeq = 0;
@@ -124,6 +126,7 @@ export class CitationModal extends SuggestModal<Suggestion> {
     // Re-run the query only while the list is empty (loading, or nothing matched yet), so a refresh
     // landing late never moves the selection the user is arrowing through.
     this.unsubscribe = this.index.onChange(() => {
+      this.indexChanges++;
       // Highlights left out for want of their item may have it now.
       const shown = this.annotationResults;
       const stale = shown && (shown.unindexed || shown.libraries !== libraryKey(this.index.libraryIds()));
@@ -232,6 +235,7 @@ export class CitationModal extends SuggestModal<Suggestion> {
     // loading (the picker refreshes it on opening), and when it changes, the results are searched
     // again if they left anything out (see onOpen).
     const libraries = this.index.libraryIds();
+    const changesAtStart = this.indexChanges;
     try {
       // A library Zotero refuses should not hide the others' highlights.
       const settled = await Promise.allSettled(
@@ -262,6 +266,10 @@ export class CitationModal extends SuggestModal<Suggestion> {
     // Redraw unless the same results are on screen already, so the selection stays put.
     const same = before !== null && this.shown > 0 && before.error === error && sameAnnotations(before.results, results);
     if (!same && this.inputEl.value.trim() === query) this.inputEl.dispatchEvent(new Event("input"));
+    // The index found more libraries, or items, while this search was out: search again.
+    if (libraryKey(this.index.libraryIds()) !== libraryKey(libraries) || (unindexed && this.indexChanges !== changesAtStart)) {
+      void this.searchAnnotations(query, ++this.annotationSeq);
+    }
   }
 
   renderSuggestion(suggestion: Suggestion, el: HTMLElement): void {
