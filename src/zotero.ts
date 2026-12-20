@@ -359,6 +359,7 @@ export class ZoteroClient {
       pageSize: web ? 100 : 1000,
       // Zotero before 10 sends no ID; "local" still tells it apart from the web. Null until known.
       id: () => (web ? (this.webUserId === null ? null : `web:${this.webUserId}`) : (this.serverId ?? (this.zoteroVersion ? "local" : null))),
+      inUse: () => (this.target() === "web") === web,
       localVersions: () => web || parseInt(this.zoteroVersion, 10) >= 10,
       groups: () => this.readGroups(web, async (path, params) => (await send(path, params)).json as unknown),
       versions: async (groupId, kind, since) => {

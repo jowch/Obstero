@@ -272,7 +272,7 @@ export default class ZitePlugin extends Plugin {
    * newKey: the key changed, so what was read with the old one (another user's, maybe) is dropped.
    */
   reconnect(newKey = false): void {
-    if (newKey) this.library.forgetWeb().catch(() => {});
+
     this.reconnecting = true;
     try {
       this.client.reset();
@@ -281,7 +281,10 @@ export default class ZitePlugin extends Plugin {
     }
     this.cache.clear();
     this.annotations.clear();
-    this.library.reload().catch(() => {});
+    // After a new key, drop what the old one read before anything syncs.
+    void (newKey ? this.library.forgetWeb() : Promise.resolve())
+      .then(() => this.library.reload())
+      .catch(() => {});
     void this.checkZotero();
   }
 

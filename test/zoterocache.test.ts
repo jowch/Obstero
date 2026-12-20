@@ -34,6 +34,10 @@ class FakeServer implements CacheServer {
   id(): string | null {
     return this.serverId;
   }
+  inUse(): boolean {
+    return this.serverInUse;
+  }
+  serverInUse = true;
   localVersions(): boolean {
     return this.local;
   }
@@ -353,11 +357,13 @@ describe("ZoteroCache", () => {
     const store = new MemoryStore();
     await make(server, store).cache.refresh();
     store.records.get("")!.format = CACHE_FORMAT - 1;
+    store.records.set("old", { ...store.records.get("")!, id: "old" });
     const { cache } = make(server, store);
     server.log = [];
     await cache.refresh();
     assert.equal(server.fetched().length, 4);
     assert.equal(store.records.get("")!.format, CACHE_FORMAT);
+    assert.equal(store.records.has("old"), false);
   });
 
   it("reload keeps the saved copy while Zotero can't be reached", async () => {
@@ -506,6 +512,19 @@ describe("ZoteroCache", () => {
     release();
     await sync;
     assert.equal(store.records.size, 0);
+  });
+
+  it("stops a fill when auto mode moves to another source", async () => {
+    const server = library();
+    const items = server.items.bind(server);
+    server.items = (groupId, kind, keys) => {
+      server.serverInUse = false;
+      return items(groupId, kind, keys);
+    };
+    const { cache } = make(server);
+    await assert.rejects(cache.refresh(), /Zotero changed/);
+    // One round of papers, then nothing more.
+    assert.ok(server.fetched().every((l) => l.startsWith("items  papers")));
   });
 
   it("forgets what came from the web after a key change", async () => {

@@ -87,6 +87,8 @@ export interface CacheServer {
   pageSize: number;
   /** Which Zotero this is, known once it has answered: the app's server ID, or web:<user ID> */
   id(): string | null;
+  /** Whether requests still go here: false once auto mode moves between the app and the web */
+  inUse(): boolean;
   /** Whether versions move on every edit: the web, and the app from Zotero 10 */
   localVersions(): boolean;
   groups(): Promise<{ id: string; name: string }[]>;
@@ -253,13 +255,11 @@ export class ZoteroCache {
     await (this.loaded ??= this.load());
     // A sync under way may hold one of them: stop it saving it back.
     this.generation++;
-    for (const [id, lib] of [...this.libraries]) {
-      if (!lib.record.authority.startsWith("web:")) continue;
-      this.libraries.delete(id);
-      await this.store.remove(id).catch(() => {});
-    }
+    const gone = [...this.libraries].filter(([, lib]) => lib.record.authority.startsWith("web:")).map(([id]) => id);
+    for (const id of gone) this.libraries.delete(id);
     this.ready = this.libraries.size > 0;
     this.changed();
+    for (const id of gone) await this.store.remove(id).catch(() => {});
   }
 
   destroy(): void {
@@ -298,7 +298,11 @@ export class ZoteroCache {
       // Unreadable (storage off, say): fill from Zotero as if new.
     }
     for (const record of records) {
-      if (record.format !== CACHE_FORMAT) continue;
+      if (record.format !== CACHE_FORMAT) {
+        // Refilled in the current format if still wanted; dropped either way.
+        await this.store.remove(record.id).catch(() => {});
+        continue;
+      }
       const lib = await this.open(record);
       if (generation !== this.generation) return;
       this.libraries.set(record.id, lib);
@@ -469,7 +473,9 @@ export class ZoteroCache {
       if (fill) this.filling = { done: this.filling?.done ?? 0, total: (this.filling?.total ?? 0) + stale.length };
       const landed = (n: number) => {
         // Zotero restarted on another profile meanwhile: what came since isn't this authority's.
-        if (server.id() !== authority) throw new ZoteroError("Zotero changed while Zite was reading it. Try again in a moment.");
+        if (server.id() !== authority || !server.inUse()) {
+          throw new ZoteroError("Zotero changed while Zite was reading it. Try again in a moment.");
+        }
         if (fill && this.filling) this.filling.done = Math.min(this.filling.done + n, this.filling.total);
         changed = true;
         this.ready = true;
