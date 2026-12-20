@@ -440,12 +440,18 @@ export class ZoteroCache {
     if (this.refetch && groups) {
       // Reload, now that this Zotero answers: everything is fetched again from it, from empty.
       this.refetch = false;
+      const personal = this.libraries.get("")?.record;
       const gone = [...this.libraries.keys()];
       this.libraries.clear();
       this.ready = false;
       this.changed();
       for (const id of gone) await this.store.remove(id).catch(() => {});
       if (generation !== this.generation) return;
+      if (personal?.app && personal.appAccount !== undefined) {
+        // Which account the app is signed in to is kept, so zotero.org can't fill another's My Library.
+        const record = { ...emptyRecord("", null), app: personal.app, appAccount: personal.appAccount };
+        this.libraries.set("", { record, entries: new Map(), folded: new Map(), unsaved: new Set() });
+      }
     }
     if (groups) {
       // A group this Zotero no longer lists (left, or the key can't read it): what only it showed goes.

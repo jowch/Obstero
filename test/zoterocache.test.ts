@@ -882,6 +882,20 @@ describe("ZoteroCache", () => {
       assert.equal(store.records.get("")!.web, null);
     });
 
+    it("Reload with Zotero closed still keeps another account's My Library out", async () => {
+      const { app, web, use, current } = pair();
+      app.account = () => Promise.resolve(null);
+      web.add(paper("PHONE001", "Notes from the phone", "Okafor", web.libraryVersion + 1));
+      const { cache } = make(current);
+      await cache.refresh();
+      use("web");
+      await cache.reload();
+      assert.deepEqual(cache.search("phone"), []);
+      use("app");
+      await cache.refresh();
+      assert.equal(cache.search("alphafold").length, 1);
+    });
+
     it("leaves My Library to the app while the app's account isn't known", async () => {
       const { app, web, use, current } = pair();
       app.account = undefined;
@@ -942,7 +956,7 @@ describe("ZoteroCache", () => {
       assert.equal(store.records.get("")!.papers.web.size, 0);
     });
 
-    it("Reload on zotero.org starts the app over too, and the app refills when it's back", async () => {
+    it("Reload on zotero.org refills from it, and the app refills when it's back", async () => {
       const { app, use, current } = pair();
       const { cache, store } = make(current);
       await cache.refresh();
@@ -950,7 +964,9 @@ describe("ZoteroCache", () => {
       await cache.refresh();
       await cache.reload();
       const saved = store.records.get("")!;
-      assert.equal(saved.app, null);
+      // The app's account is remembered, nothing else of it.
+      assert.equal(saved.appFilled, false);
+      assert.equal(saved.papers.app.size, 0);
       assert.equal(saved.web, "web:1");
       assert.equal(cache.search("alphafold").length, 1);
       // A key change now leaves nothing the app vouched for.
