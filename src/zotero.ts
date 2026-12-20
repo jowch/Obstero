@@ -335,7 +335,15 @@ export class ZoteroClient {
   cacheServer(): CacheServer {
     const web = this.target() === "web";
     const send = (path: string, params: Record<string, string>, headers: Record<string, string> = {}, slow = false) =>
-      web ? this.sendWeb(path, params, headers, slow) : this.sendLocal(path, params, headers, slow);
+      web
+        ? this.sendWeb(path, params, headers, slow)
+        : this.sendLocal(path, params, headers, slow).catch((e: unknown) => {
+            // The app went away: let auto mode move to the web, whose switch syncs the cache again.
+            if (e instanceof LocalTimeout || (e instanceof ZoteroError && e.kind === "unreachable")) {
+              this.router.ping().catch(() => {});
+            }
+            throw e;
+          });
     const query = (groupId: string | null, kind: Kind): [string, Record<string, string>] => {
       const lib = this.libraryPath(groupId);
       if (kind === "papers") return [`${lib}/items/top`, {}];
