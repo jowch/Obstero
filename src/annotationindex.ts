@@ -68,8 +68,10 @@ export class AnnotationIndex {
       try {
         await this.refresh(groupId);
       } catch (e) {
-        // Loaded before: a failed check for changes still leaves every annotation to search.
-        if (!this.libraries.get(groupId ?? "")?.loaded) throw e;
+        // Loaded before and the web out of reach: every annotation is still here to search. A refusal
+        // (the key lost access, say) is reported.
+        const unreachable = (e as { kind?: string } | null)?.kind === "unreachable";
+        if (!unreachable || !this.libraries.get(groupId ?? "")?.loaded) throw e;
       }
     } while (generation !== this.generation && !this.destroyed);
     if (this.destroyed) throw new Error("Zite was unloaded");
@@ -158,7 +160,8 @@ export class AnnotationIndex {
     if (!lib.loaded) {
       // Pick up where a failed load stopped. Pages may have shifted since, so anything missed or
       // changed is found by version below and fetched by key.
-      items = this.partial.get(id) ?? new Map<string, RawAnnotation>();
+      // A copy: pages of the run that failed may still land, and must not write into this one.
+      items = new Map(this.partial.get(id) ?? []);
       this.partial.set(id, items);
       this.totals.set(id, versions.size);
       this.progressed();

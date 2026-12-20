@@ -218,8 +218,10 @@ export class CitationModal extends SuggestModal<Suggestion> {
       // search again if it found more libraries.
       const libraries = this.index.libraryIds();
       let pending = search(libraries);
+      // A failed refresh leaves the index as it was; say so, as highlights of items it lacks are left out.
       await this.index.refresh().catch((e) => {
         if (!this.index.ready) throw e;
+        error = e instanceof ZoteroError ? e.message : String(e);
       });
       const now = this.index.libraryIds();
       if (now.length !== libraries.length || now.some((id, i) => id !== libraries[i])) pending = search(now);
