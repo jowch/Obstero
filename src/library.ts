@@ -207,6 +207,8 @@ export class LibraryIndex {
       }
       this.serverId = serverId;
     }
+    // A switch made by this run's own group request (the app gone, say) has been taken in above.
+    this.switchesAtStart = this.source.server().switches;
     let wanted: Map<string, string | null>;
     if (groups) {
       wanted = new Map([["", null], ...groups.map((g): [string, string] => [g.id, g.name])]);

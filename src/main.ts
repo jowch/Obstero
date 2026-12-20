@@ -72,10 +72,8 @@ const DEFAULT_SETTINGS: ZiteSettings = {
 /** Where Sign in with Zotero keeps the key in Obsidian's secret storage */
 const SIGN_IN_SECRET = "zite-zotero-key";
 
-/** How often auto mode checks for the Zotero app while it reads from the web */
-const LOCAL_PROBE_MS = 60 * 1000;
-/** How often it retries warming the app up, once back on it */
-const WARM_RETRY_MS = 15 * 1000;
+/** How often auto mode looks for the Zotero app while it reads from the web, or retries warming it up */
+const LOCAL_PROBE_MS = 15 * 1000;
 
 export default class ZitePlugin extends Plugin {
   settings: ZiteSettings = DEFAULT_SETTINGS;
@@ -185,13 +183,8 @@ export default class ZitePlugin extends Plugin {
     this.addCommand({
       id: "refresh-citations",
       name: "Reload citations from Zotero",
-      callback: () => {
-        // Also looks the API key up again, in case its access changed on zotero.org.
-        this.client.reset();
-        this.cache.clear();
-        this.annotations.clear();
-        this.library.reload().catch(() => {});
-      },
+      // Also looks the API key up again, in case its access changed on zotero.org.
+      callback: () => this.reconnect(),
     });
 
     this.settingTab = new ZiteSettingTab(this.app, this);
@@ -201,15 +194,6 @@ export default class ZitePlugin extends Plugin {
 
   /** The Zotero API key from Obsidian's secret storage, or null if none is set. */
   apiKey(): string | null {
-    const key = this.readApiKey();
-    // The secret's value can change under the same name (another account, other rights): start over
-    // as for a settings change, after this call returns.
-    if (this.lastApiKey !== undefined && key !== this.lastApiKey) window.setTimeout(() => this.reconnect(), 0);
-    this.lastApiKey = key;
-    return key;
-  }
-
-  private readApiKey(): string | null {
     const name = this.settings.apiKeySecret;
     return name ? this.app.secretStorage.getSecret(name)?.trim() || null : null;
   }
@@ -275,13 +259,17 @@ export default class ZitePlugin extends Plugin {
     }
   }
 
-  /** The key apiKey() last returned; undefined before the first call */
-  private lastApiKey: string | null | undefined = undefined;
+  /** Set while reconnect() resets the client, whose switch back to the app needs no refresh of its own */
+  private reconnecting = false;
 
   /** After the source or the API key changes: forget what came from the old one and load again. */
   reconnect(): void {
-    this.lastApiKey = this.readApiKey();
-    this.client.reset();
+    this.reconnecting = true;
+    try {
+      this.client.reset();
+    } finally {
+      this.reconnecting = false;
+    }
     this.cache.clear();
     this.annotations.clear();
     this.library.reload().catch(() => {});
@@ -289,6 +277,7 @@ export default class ZitePlugin extends Plugin {
   }
 
   onunload(): void {
+    this.client.destroy();
     closeHoverCards();
     this.status.destroy();
     this.cache.destroy();
@@ -315,35 +304,29 @@ export default class ZitePlugin extends Plugin {
     this.register(connectCacheToStatus(this.cache, this.status));
     this.register(connectCacheToStatus(this.annotations, this.status));
     this.register(this.status.onChange(() => this.updateStatusBar()));
+    // The key's value changed under the same secret name (another account, other rights): start over
+    // as for a settings change.
+    this.register(this.client.onKeyChange(() => this.reconnect()));
     this.register(
       this.client.onSwitch(() => {
         this.updateStatusBar();
         // The web API and the Zotero app count versions differently, so the picker's index refreshes
         // from the new source's own snapshot. Cited items stay: the request that switched is still
-        // filling the cache, and the web has the same synced items.
-        this.library.sourceChanged().catch(() => {});
-      }),
-    );
-    this.register(
-      this.client.onWarm(() => {
-        // Back on the app: it may have items the web hasn't synced yet, and formats with its own
-        // copy of the style, so fetch the cited items again.
-        this.cache.clear();
-        this.annotations.clear();
+        // filling the cache, and the web has the same synced items. (A reconnect reloads it all anyway.)
+        if (!this.reconnecting) this.library.sourceChanged().catch(() => {});
       }),
     );
     // While auto mode reads from the web, look for the Zotero app now and then, and go back to it.
+    // Entries the web formatted stay: the app was closed meanwhile, so it has nothing newer.
+    // Asks the app only.
     this.registerInterval(
       window.setInterval(() => {
-        if (this.settings.source === "auto" && this.client.target() === "web") void this.checkZotero();
+        if (this.client.target() !== "web") return;
+        // Back on the app: let the status and failed items know too.
+        void this.client.probeLocal().then((answered) => {
+          if (answered) void this.checkZotero();
+        });
       }, LOCAL_PROBE_MS),
-    );
-    // Back on the app but its first formatted request timed out (Zotero still starting): try again
-    // soon, so formatting moves back from the web without waiting for a focus or a note to open.
-    this.registerInterval(
-      window.setInterval(() => {
-        if (this.client.isWarming()) void this.checkZotero();
-      }, WARM_RETRY_MS),
     );
     this.registerDomEvent(window, "focus", () => void this.checkZotero());
     this.registerEvent(this.app.workspace.on("file-open", () => void this.checkZotero()));
@@ -468,10 +451,10 @@ export default class ZitePlugin extends Plugin {
     this.forEachCitingView(ids, (view) => {
       // Rerender reading view even when it's hidden: switching back to it shows what it last drew,
       // which would keep an old bibliography or "(loading…)".
+      // Refresh live preview even while reading view shows, for the same reason: switching to it
+      // dispatches no transaction, so it would keep showing "(loading…)" for items that arrived.
       view.previewMode.rerender(true);
-      if (view.getMode() !== "preview") {
-        (view.editor as unknown as { cm?: EditorView }).cm?.dispatch({ effects: refreshCitations.of(null) });
-      }
+      (view.editor as unknown as { cm?: EditorView }).cm?.dispatch({ effects: refreshCitations.of(null) });
     });
   }
 

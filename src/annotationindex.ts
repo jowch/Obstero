@@ -34,15 +34,21 @@ interface Library {
 
 /** The web API's largest page */
 const PAGE_SIZE = 100;
+/** Pages a first load asks for at once: a library with thousands of annotations takes minutes one page at a time */
+const PARALLEL_PAGES = 4;
 
 export class AnnotationIndex {
   /** By group ID; "" is the personal library */
   private libraries = new Map<string, Library>();
   private running = new Map<string, Promise<void>>();
-  /** A first load that failed part-way: the pages read so far, picked up from there next time */
+  /** A first load under way or failed part-way: the pages read so far, picked up from there next time */
   private partial = new Map<string, Map<string, RawAnnotation>>();
+  /** How many annotations each first load under way expects */
+  private totals = new Map<string, number | null>();
   /** Bumped by clear(), so a refresh started before it does not store its answer */
   private generation = 0;
+  private progressListeners = new Set<() => void>();
+  private destroyed = false;
 
   private source: AnnotationIndexSource;
 
@@ -50,11 +56,42 @@ export class AnnotationIndex {
     this.source = source;
   }
 
-  /** Annotations whose text or comment contains every word of the query, most recently changed first. */
+  /**
+   * Annotations whose text or comment contains every word of the query, most recently changed first.
+   * Waits for a first load, which takes a while in a big library (see loading() and onProgress()).
+   */
   async search(groupId: string | null, query: string, limit: number): Promise<RawAnnotation[]> {
-    await this.refresh(groupId);
-    const lib = this.libraries.get(groupId ?? "");
-    return lib ? matchAnnotations([...lib.items.values()], query, limit) : [];
+    // clear() during the wait drops what it was loading: load again rather than answer from nothing.
+    let generation;
+    do {
+      generation = this.generation;
+      try {
+        await this.refresh(groupId);
+      } catch (e) {
+        // Loaded before and the web out of reach: every annotation is still here to search. A refusal
+        // (the key lost access, say) is reported.
+        const unreachable = (e as { kind?: string } | null)?.kind === "unreachable";
+        if (!unreachable || !this.libraries.get(groupId ?? "")?.loaded) throw e;
+      }
+    } while (generation !== this.generation && !this.destroyed);
+    if (this.destroyed) throw new Error("Zite was unloaded");
+    const items = this.libraries.get(groupId ?? "")?.items;
+    return items ? matchAnnotations([...items.values()], query, limit) : [];
+  }
+
+  /**
+   * First loads under way, summed over libraries: annotations read so far and expected (null until
+   * every library has said how many it has). Null if none is under way.
+   */
+  loading(): { loaded: number; total: number | null } | null {
+    if (!this.totals.size) return null;
+    let loaded = 0;
+    let total: number | null = 0;
+    for (const [id, n] of this.totals) {
+      loaded += Math.min(this.partial.get(id)?.size ?? 0, n ?? Infinity);
+      total = n === null || total === null ? null : total + n;
+    }
+    return { loaded, total };
   }
 
   /** Loads a library's annotations the first time, then fetches only what changed. Calls share a refresh. */
@@ -72,17 +109,48 @@ export class AnnotationIndex {
     return run;
   }
 
+  /** Hears when a first load gets a page further, so a progress count can move. */
+  onProgress(listener: () => void): () => void {
+    this.progressListeners.add(listener);
+    return () => this.progressListeners.delete(listener);
+  }
+
+  private progressed(): void {
+    this.progressListeners.forEach((l) => l());
+  }
+
+  /** Stops any load under way (at its next page) and forgets everything, listeners too. */
+  destroy(): void {
+    this.destroyed = true;
+    this.clear();
+    this.progressListeners.clear();
+  }
+
   clear(): void {
     this.generation++;
     this.libraries.clear();
     this.running.clear();
     this.partial.clear();
+    this.totals.clear();
   }
 
   private async run(groupId: string | null): Promise<void> {
     const generation = this.generation;
     const id = groupId ?? "";
     const lib = this.libraries.get(id) ?? { version: null, loaded: false, versions: new Map(), items: new Map() };
+    // A first load counts as under way from the start, before the API says how many there are.
+    if (!lib.loaded) {
+      this.totals.set(id, null);
+      this.progressed();
+    }
+    try {
+      await this.load(groupId, id, lib, generation);
+    } finally {
+      if (generation === this.generation) this.totals.delete(id);
+    }
+  }
+
+  private async load(groupId: string | null, id: string, lib: Library, generation: number): Promise<void> {
     // Versions first: anything edited while the items load gets a newer version and is caught next time.
     const answer = await this.source.annotationVersions(groupId, lib.loaded ? lib.version : null);
     if (generation !== this.generation) return;
@@ -92,19 +160,39 @@ export class AnnotationIndex {
     if (!lib.loaded) {
       // Pick up where a failed load stopped. Pages may have shifted since, so anything missed or
       // changed is found by version below and fetched by key.
-      items = this.partial.get(id) ?? new Map<string, RawAnnotation>();
+      // A copy: pages of the run that failed may still land, and must not write into this one.
+      items = new Map(this.partial.get(id) ?? []);
       this.partial.set(id, items);
-      for (let start = items.size; ; ) {
-        const page = await this.source.annotationPage(groupId, start, PAGE_SIZE);
-        if (generation !== this.generation) return;
+      this.totals.set(id, versions.size);
+      this.progressed();
+      // Several pages at a time. A short or empty page ends the load, as does a batch with nothing
+      // new, should the API ignore start.
+      for (let start = items.size; ; start += PAGE_SIZE * PARALLEL_PAGES) {
+        const starts = Array.from({ length: PARALLEL_PAGES }, (_, i) => start + i * PAGE_SIZE);
         const before = items.size;
-        for (const a of page) items.set(a.key, a);
-        // An empty page ends the load; so does one with nothing new, should the API ignore start.
-        if (items.size === before) break;
-        start += page.length;
+        // Each page is kept as it lands, and a page that fails (the web busy, say) doesn't stop the
+        // load: the gap it leaves is found by version below and fetched by key. A batch that fails
+        // whole does stop it.
+        const settled = await Promise.allSettled(
+          starts.map((s) =>
+            this.source.annotationPage(groupId, s, PAGE_SIZE).then((page) => {
+              if (generation === this.generation) {
+                for (const a of page) items.set(a.key, a);
+                this.progressed();
+              }
+              return page.length;
+            }),
+          ),
+        );
+        if (generation !== this.generation) return;
+        const failed = settled.find((r): r is PromiseRejectedResult => r.status === "rejected");
+        if (failed && settled.every((r) => r.status === "rejected")) throw failed.reason;
+        const lengths = settled.map((r) => (r.status === "fulfilled" ? r.value : PAGE_SIZE));
+        if (items.size === before || lengths.some((n) => n < PAGE_SIZE)) break;
       }
       const stale = [...versions].filter(([key, v]) => items.get(key)?.version !== v).map(([key]) => key);
       if (stale.length) for (const a of await this.source.annotationItems(groupId, stale)) items.set(a.key, a);
+      if (generation !== this.generation) return;
       this.partial.delete(id);
     } else {
       const stale = [...versions].filter(([key, v]) => lib.versions.get(key) !== v).map(([key]) => key);

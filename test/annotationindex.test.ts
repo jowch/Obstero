@@ -56,7 +56,7 @@ test("AnnotationIndex loads once, then fetches only what changed", async () => {
   const index = new AnnotationIndex(web);
 
   assert.equal((await index.search(null, "quote", 500)).length, 150);
-  assert.deepEqual(web.calls, ["versions:null", "page:0", "page:100", "page:150"]);
+  assert.deepEqual(web.calls, ["versions:null", "page:0", "page:100", "page:200", "page:300"]);
 
   web.calls = [];
   assert.equal((await index.search(null, "quote", 500)).length, 150);
@@ -103,7 +103,7 @@ test("An annotation missing from a changed fetch is fetched again next time", as
   assert.equal(web.calls[0], "versions:null");
 });
 
-test("A first load that fails part-way resumes from the pages already read", async () => {
+test("A page that fails is filled in by key; a load that fails whole resumes from the pages read", async () => {
   const web = new FakeWeb();
   for (let i = 0; i < 250; i++) web.put(ann(`K${i}`, `quote ${i}`));
   const index = new AnnotationIndex(web);
@@ -112,9 +112,42 @@ test("A first load that fails part-way resumes from the pages already read", asy
     if (start === 200) throw new Error("busy");
     return real(g, start, limit);
   };
-  await assert.rejects(index.search(null, "quote", 500));
-  web.annotationPage = real;
-  web.calls = [];
   assert.equal((await index.search(null, "quote", 500)).length, 250);
-  assert.deepEqual(web.calls, ["versions:null", "page:200", "page:250"]);
+
+  const web2 = new FakeWeb();
+  for (let i = 0; i < 650; i++) web2.put(ann(`K${i}`, `quote ${i}`));
+  const index2 = new AnnotationIndex(web2);
+  const real2 = web2.annotationPage.bind(web2);
+  web2.annotationPage = async (g, start, limit) => {
+    if (start >= 400) throw new Error("busy");
+    return real2(g, start, limit);
+  };
+  // A failed first load says so rather than answer from part of the library.
+  await assert.rejects(index2.search(null, "quote", 1000));
+  web2.annotationPage = real2;
+  web2.calls = [];
+  assert.equal((await index2.search(null, "quote", 1000)).length, 650);
+  assert.deepEqual(web2.calls, ["versions:null", "page:400", "page:500", "page:600", "page:700"]);
+});
+
+test("loading() says how far a first load has got", async () => {
+  const web = new FakeWeb();
+  for (let i = 0; i < 300; i++) web.put(ann(`K${i}`, `quote ${i}`));
+  const index = new AnnotationIndex(web);
+  const real = web.annotationPage.bind(web);
+  let release: () => void = () => {};
+  const gate = new Promise<void>((r) => (release = r));
+  let progress = 0;
+  index.onProgress(() => progress++);
+  web.annotationPage = async (g, start, limit) => {
+    if (start >= 100) await gate;
+    return real(g, start, limit);
+  };
+  const search = index.search(null, "quote", 500);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(index.loading(), { loaded: 100, total: 300 });
+  assert.equal(progress, 3, "at the start, for the total, and for the first page");
+  release();
+  assert.equal((await search).length, 300);
+  assert.equal(index.loading(), null);
 });
