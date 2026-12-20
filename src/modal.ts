@@ -56,6 +56,8 @@ export class CitationModal extends SuggestModal<Suggestion> {
   private failedQuery: string | null = null;
   /** How many suggestions the list shows now */
   private shown = 0;
+  /** The highlight results on screen */
+  private shownAnnotations: Suggestion[] = [];
   private unsubscribe: (() => void) | null = null;
   /** Annotation results for the last query Zotero answered, or its error */
   /** complete: every library answered (otherwise its search is still out, or was dropped for another query) */
@@ -117,9 +119,15 @@ export class CitationModal extends SuggestModal<Suggestion> {
     void super.onOpen();
     // Search what is already loaded, and pick up anything added to Zotero since the last refresh.
     // Re-run the query only while the list is empty (loading, or nothing matched yet), so a refresh
-    // landing late never moves the selection the user is arrowing through.
+    // landing late never moves the selection the user is arrowing through. Highlights are the
+    // exception: those found for items the index lacked show up once it has them.
     this.unsubscribe = this.index.onChange(() => {
-      if (this.shown === 0) this.inputEl.dispatchEvent(new Event("input"));
+      const cached = this.annotationResults;
+      const more =
+        this.mode === "annotations" &&
+        cached?.query === this.inputEl.value.trim() &&
+        !sameAnnotations(this.shownAnnotations, this.annotationSuggestions(cached.found));
+      if (this.shown === 0 || more) this.inputEl.dispatchEvent(new Event("input"));
     });
     this.index.refresh().catch(() => {});
     // A first search over the web waits for every highlight to download: show how far it has got.
@@ -142,6 +150,7 @@ export class CitationModal extends SuggestModal<Suggestion> {
   getSuggestions(query: string): Suggestion[] {
     const results = this.mode === "items" ? this.suggestItems(query) : this.suggestAnnotations(query);
     this.shown = results.length;
+    this.shownAnnotations = this.mode === "annotations" ? results : [];
     return results;
   }
 
@@ -217,10 +226,11 @@ export class CitationModal extends SuggestModal<Suggestion> {
   private async searchAnnotations(query: string, seq: number): Promise<void> {
     const message = (e: unknown) => (e instanceof ZoteroError ? e.message : String(e));
     let error: string | null = null;
-    // Each library's highlights, in the index's library order, as they arrive.
+    // Each library's highlights, as they arrive.
     const found = new Map<string | null, AnnotationInfo[]>();
+    // In the order searched: a library the index drops meanwhile (a reload) keeps its results.
     const searched = new Set<string | null>();
-    const flat = () => this.index.libraryIds().flatMap((id) => found.get(id) ?? []);
+    const flat = () => [...searched].flatMap((id) => found.get(id) ?? []);
     // Each library shows as it finishes, so a big library still downloading doesn't hold back the
     // others. A library Zotero refuses doesn't hide the others' highlights.
     const searchAll = () =>
