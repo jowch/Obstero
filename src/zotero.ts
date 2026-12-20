@@ -258,14 +258,14 @@ export class ZoteroClient {
     }
   }
 
-  /** The search cache's name for the key's user (web:<user ID>), or null without a usable key. */
-  async webAuthority(): Promise<string | null> {
+  /** The search cache's name for the key's user (web:<user ID>), null without a key, undefined if zotero.org couldn't say. */
+  async webAuthority(): Promise<string | null | undefined> {
     const key = this.options.getApiKey();
     if (!key || this.options.getSource() === "local") return null;
     try {
       return `web:${(await this.access(key)).userId}`;
     } catch {
-      return null;
+      return undefined;
     }
   }
 
@@ -429,13 +429,28 @@ export class ZoteroClient {
               if (!access || (groupId !== null && !canReadGroup(access, groupId))) {
                 throw new ZoteroError("The Zotero API key can't read this library");
               }
+              // zotero.org's latest change: if the app has it too, the app has caught up with
+              // everything up to this version (it's behind if its sync is off or offline).
+              const lib = this.libraryPath(groupId);
+              const res = await this.sendWeb(`${lib}/items`, { limit: "1", sort: "dateModified", direction: "desc" }, {}, false);
+              const version = Number(header(res, "Last-Modified-Version"));
+              if (!Number.isFinite(version)) throw new ZoteroError("No library version from zotero.org");
+              const latest = (res.json as ApiItem[])[0];
               // My Library is the key's user's only if the app syncs as that user: the app answers
               // for /users/<id> only when <id> is the account it's signed in to.
-              if (groupId === null) await this.sendLocal(`/users/${access.userId}/items/top`, { limit: "1" }, {}, false);
-              const res = await this.sendWeb(`${this.libraryPath(groupId)}/items/top`, { limit: "1" }, {}, false);
-              const version = Number(header(res, "Last-Modified-Version"));
-              if (!Number.isFinite(version) || this.webUserId === null) throw new ZoteroError("No library version from zotero.org");
-              return { user: `web:${this.webUserId}`, version };
+              const appLib = groupId === null ? `/users/${access.userId}` : lib;
+              const app = await this.sendLocal(
+                `${appLib}/items`,
+                latest ? { itemKey: latest.key, includeTrashed: "1" } : { limit: "1" },
+                {},
+                false,
+              );
+              if (latest) {
+                // Asking by key also brings the item's children: pick the item itself.
+                const mine = (app.json as ApiItem[]).find((i) => i.key === latest.key);
+                if (mine?.data.dateModified !== latest.data.dateModified) return null;
+              }
+              return { user: `web:${access.userId}`, version };
             },
           }
         : {}),

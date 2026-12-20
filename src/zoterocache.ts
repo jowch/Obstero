@@ -68,10 +68,8 @@ export interface LibraryRecord {
    * web are stored as -1, so the app fetches them again.
    */
   versionsFrom?: string;
-  /** While the app is in charge: zotero.org versions of this library seen, as [version, first seen (ms)] */
-  webSeen?: { user: string; seen: [number, number][] };
-  /** When a sync from the app last finished, complete (ms) */
-  appSynced?: number;
+  /** While the app is in charge: the newest zotero.org version of this library the app was seen to have */
+  webNoted?: { user: string; version: number };
   papers: KindStore<CachedPaper>;
   highlights: KindStore<CachedHighlight>;
   /** The paper of each file that holds highlights, or null for a standalone file */
@@ -123,8 +121,11 @@ export interface CacheServer {
   ): Promise<{ version: number | null; versions: Record<string, number> } | null>;
   /** The web: keys deleted since a version */
   deletedSince?(groupId: string | null, since: number): Promise<string[]>;
-  /** The app, in auto mode with an API key: the library's version on zotero.org, and whose it is */
-  webVersion?(groupId: string | null): Promise<{ user: string; version: number }>;
+  /**
+   * The app, in auto mode with an API key: the library's version on zotero.org and whose it is, if
+   * the app has caught up with it (else null)
+   */
+  webVersion?(groupId: string | null): Promise<{ user: string; version: number } | null>;
 }
 
 /** A highlight found by a search, with the paper it cites. */
@@ -149,11 +150,6 @@ const PARALLEL = 4;
 const RECENT = 50;
 /** Items built between pauses while reading the saved copy */
 const SLICE = 500;
-/**
- * How long the app may take to download a change from zotero.org. When the web takes over, it
- * fetches what changed since a version it had this long before the app's last sync.
- */
-const WEB_DELAY_MS = 5 * 60_000;
 /** How often to note zotero.org's version while the app is in charge, per library */
 const NOTE_EVERY_MS = 60_000;
 
@@ -405,8 +401,20 @@ export class ZoteroCache {
         this.changed();
       }
     } else {
-      // Without the group list, still sync the personal library and the groups already known.
-      wanted = new Map([["", null], ...[...this.libraries].map(([id, lib]): [string, string | null] => [id, lib.record.name])]);
+      // The personal library, the groups already known, and any the web lists. A copy from
+      // zotero.org of a group this key can't read is dropped: nothing can update it.
+      const readable = new Set(groups?.map((g) => g.id) ?? []);
+      for (const [id, lib] of [...this.libraries]) {
+        if (!groups || id === "" || readable.has(id) || fromApp(lib)) continue;
+        this.libraries.delete(id);
+        await this.store.remove(id).catch(() => {});
+        this.changed();
+      }
+      wanted = new Map([
+        ["", null],
+        ...[...this.libraries].map(([id, lib]): [string, string | null] => [id, lib.record.name]),
+        ...(groups ?? []).map((g): [string, string] => [g.id, g.name]),
+      ]);
     }
     const results = await Promise.allSettled(
       [...wanted]
@@ -512,6 +520,9 @@ export class ZoteroCache {
       // compare against nothing, so everything is fetched again (what's here stays searchable).
       record.versionsFrom = authority;
       for (const kind of KINDS) record[kind].versions = new Map();
+      // All lists at once, so a stop midway leaves no other Zotero's numbers under this one's name.
+      await this.store.save(record, KINDS).catch(() => {});
+      if (generation !== this.generation) return;
     }
     // Library version first: anything edited while the items load gets a newer one and is caught next time.
     const papers = await server.versions(groupId, "papers", localVersions ? record.version : null);
@@ -695,47 +706,33 @@ export class ZoteroCache {
   }
 
   /**
-   * While the app is in charge, notes zotero.org's version of the library now and then, so the web
-   * can take over from it (see handoffVersion). Errors are ignored: it's only a head start.
+   * While the app is in charge, notes zotero.org's version of the library now and then, if the app
+   * has caught up with it, so the web can take over from there (see handoffVersion). Errors are
+   * ignored: it's only a head start.
    */
   private async noteWeb(server: CacheServer, lib: Library, generation: number): Promise<void> {
     const { record } = lib;
-    if (record.version === null || !record.filled) return;
+    if (!server.webVersion || record.version === null || !record.filled) return;
     const now = this.now();
-    record.appSynced = now;
-    let note = false;
-    if (server.webVersion && now - (this.webAsked.get(record.id) ?? -Infinity) >= NOTE_EVERY_MS) {
-      this.webAsked.set(record.id, now);
-      try {
-        const { user, version } = await server.webVersion(record.id || null);
-        if (generation !== this.generation) return;
-        if (record.webSeen?.user !== user) record.webSeen = { user, seen: [] };
-        const { seen } = record.webSeen;
-        if (seen.at(-1)?.[0] !== version) seen.push([version, now]);
-        // Only the newest version old enough to use, and those after it, can ever be used.
-        const usable = seen.findLastIndex(([, at]) => at <= now - WEB_DELAY_MS);
-        if (usable > 0) seen.splice(0, usable);
-        note = true;
-      } catch {
-        // zotero.org out of reach: try again next time.
-      }
+    if (now - (this.webAsked.get(record.id) ?? -Infinity) < NOTE_EVERY_MS) return;
+    this.webAsked.set(record.id, now);
+    try {
+      const noted = await server.webVersion(record.id || null);
+      if (!noted || generation !== this.generation) return;
+      record.webNoted = noted;
+      await this.store.save(record, []);
+    } catch {
+      // zotero.org out of reach: try again next time.
     }
-    // appSynced is saved with the next note or change; a note is worth saving at once.
-    if (note) await this.store.save(record, []).catch(() => {});
   }
 
   /**
-   * The zotero.org version the web can take over from: the newest one noted at least WEB_DELAY_MS
-   * before the app's last sync, so the app had downloaded everything up to it. Changes the app made
-   * but hadn't uploaded aren't on the web and are kept. Null if there's none for this user.
+   * The zotero.org version the web can take over from: the newest one the app was seen to have.
+   * Changes the app made but hadn't uploaded aren't on the web and are kept. Null if there's none
+   * for this user.
    */
   private handoffVersion(record: LibraryRecord, user: string): number | null {
-    if (record.webSeen?.user !== user || record.appSynced === undefined) return null;
-    let best: number | null = null;
-    for (const [version, at] of record.webSeen.seen) {
-      if (at <= record.appSynced - WEB_DELAY_MS) best = Math.max(best ?? version, version);
-    }
-    return best;
+    return record.webNoted?.user === user ? record.webNoted.version : null;
   }
 
   private apply(lib: Library, kind: Kind, item: RawItem): void {

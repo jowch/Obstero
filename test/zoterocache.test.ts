@@ -8,6 +8,7 @@ import {
   type Kind,
   type LibraryRecord,
   type RawItem,
+  KINDS,
   ZoteroCache,
 } from "../src/zoterocache.ts";
 
@@ -64,7 +65,7 @@ class FakeServer implements CacheServer {
   /** Keys deleted, with the library version that deleted them */
   deletions: [string, number][] = [];
   /** zotero.org's library version as the app sees it in auto mode with a key; undefined without */
-  webVersion?: (groupId: string | null) => Promise<{ user: string; version: number }>;
+  webVersion?: (groupId: string | null) => Promise<{ user: string; version: number } | null>;
   changedSince?: CacheServer["changedSince"];
   deletedSince?: CacheServer["deletedSince"];
   /** Turns this into the web: changes and deletions since a version, and no web version to note. */
@@ -91,10 +92,12 @@ class FakeServer implements CacheServer {
     this.deletedSince = undefined;
     this.noteWeb();
   }
+  /** Whether the app has yet to download zotero.org's latest changes */
+  appBehind = false;
   noteWeb(user = "web:1"): void {
     this.webVersion = () => {
       this.log.push("webVersion");
-      return Promise.resolve({ user, version: this.libraryVersion });
+      return Promise.resolve(this.appBehind ? null : { user, version: this.libraryVersion });
     };
   }
   page(groupId: string | null, kind: Kind, start: number, limit: number): Promise<RawItem[]> {
@@ -182,7 +185,13 @@ class MemoryStore implements CacheStore {
   save(record: LibraryRecord, kinds: readonly Kind[]): Promise<void> {
     this.saves++;
     this.written.push(...kinds);
-    this.records.set(record.id, structuredClone(record));
+    // Like IndexedDB: the library's own fields, and only the lists named (a list never saved is empty).
+    const before = this.records.get(record.id);
+    const saved = structuredClone({ ...record, papers: undefined, highlights: undefined, files: undefined }) as unknown as LibraryRecord;
+    for (const kind of KINDS) {
+      saved[kind] = (kinds.includes(kind) ? structuredClone(record[kind]) : (before?.[kind] ?? { versions: new Map(), records: new Map() })) as never;
+    }
+    this.records.set(record.id, saved);
     return Promise.resolve();
   }
   remove(id: string): Promise<void> {
@@ -686,8 +695,12 @@ describe("ZoteroCache", () => {
       assert.equal(cache.search("alphafold 2").length, 1);
     });
 
-    it("doesn't take over before a noted version is old enough", async () => {
-      const { server, cache } = await handedOver(2 * MINUTE);
+    it("doesn't take over when the app hadn't caught up with zotero.org", async () => {
+      const server = library();
+      server.noteWeb();
+      server.appBehind = true;
+      const { cache } = make(server);
+      await cache.refresh();
       server.goWeb();
       server.log = [];
       await cache.refresh();
@@ -737,6 +750,24 @@ describe("ZoteroCache", () => {
       assert.deepEqual(server.log, ["groups"]);
       assert.equal(cache.search("alphafold").length, 1);
     });
+  });
+
+  it("while standing in for the app, drops a zotero.org copy of a group the key no longer reads", async () => {
+    const server = library();
+    const { cache, store } = make(server);
+    await cache.refresh();
+    // The app is gone, and a group it never had is filled from zotero.org.
+    server.groupNames.set("4711", "Lab group");
+    server.libraries.set("4711", [paper("GROUP001", "Group paper", "Lee")]);
+    server.goWeb();
+    await cache.refresh();
+    assert.equal(store.records.get("4711")!.authority, "web:1");
+    assert.equal(cache.search("group paper").length, 1);
+    server.groupNames.clear();
+    await cache.refresh();
+    assert.equal(store.records.has("4711"), false);
+    assert.deepEqual(cache.search("group paper"), []);
+    assert.equal(cache.search("alphafold").length, 1, "the app's copy of My Library stays");
   });
 
   it("keeps a copy filled from zotero.org current from its version, without full lists", async () => {
