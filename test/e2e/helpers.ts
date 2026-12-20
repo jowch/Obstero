@@ -103,6 +103,8 @@ export async function resetAll(): Promise<void> {
     await plugin.setStyle("nature");
     plugin.cache.clear();
     plugin.annotations.clear();
+    // The search cache is saved between runs: fill it again from the fixture library.
+    await plugin.library.reload().catch(() => {});
   });
   // Drop what the reset itself asked for.
   fakeZotero().requests = [];

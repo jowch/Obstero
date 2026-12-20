@@ -1,0 +1,545 @@
+/**
+ * What the pickers search, kept on this device: each library's papers (only the fields the picker
+ * shows and matches), its highlights, and which paper each file belongs to. One Zotero at a time
+ * keeps it current (the authority): the app when it answers, else the web. Pure apart from the
+ * store it is given, so it runs in tests.
+ *
+ * Filling and updating are the same step. Zotero lists every item's version in one cheap request;
+ * anything whose version differs from the copy here is fetched by key, and anything no longer
+ * listed is dropped. A library whose version hasn't moved answers 304 and costs nothing more.
+ */
+import type { AnnotationData, AnnotationInfo } from "./annotations.ts";
+import type { CslItem, CslName } from "./csl.ts";
+import { ZoteroError } from "./csl.ts";
+import { type PickerEntry, fold, search, toEntry, tokens } from "./search.ts";
+
+/** Bumped when what a saved library holds changes shape, so an old copy is refilled rather than read. */
+export const CACHE_FORMAT = 1;
+
+/** The three lists a library keeps: top-level items, annotations and attachments. */
+export type Kind = "papers" | "highlights" | "files";
+
+/** An item as Zotero sends it, with its CSL-JSON parsed (top-level items only). */
+export interface RawItem {
+  key: string;
+  version: number;
+  data: AnnotationData & { dateModified?: string };
+  csljson?: CslItem;
+}
+
+export interface CachedPaper {
+  csl: CslItem;
+  dateModified: string;
+}
+
+export interface CachedHighlight {
+  type: string;
+  text: string;
+  comment: string;
+  pageLabel: string;
+  /** The file (attachment) it is on */
+  file: string;
+  dateModified: string;
+}
+
+interface KindStore<R> {
+  /** Every key Zotero listed, with the version this copy holds; skipped items (notes, say) too */
+  versions: Map<string, number>;
+  records: Map<string, R>;
+}
+
+/** One library as saved: the unit of an IndexedDB record. */
+export interface LibraryRecord {
+  format: number;
+  /** Group ID, or "" for the personal library */
+  id: string;
+  name: string | null;
+  /** The Zotero the versions came from (CacheServer.id): versions from another mean nothing */
+  authority: string;
+  /** The library's version once everything up to it is in, else null (a fill not finished) */
+  version: number | null;
+  papers: KindStore<CachedPaper>;
+  highlights: KindStore<CachedHighlight>;
+  /** Each file's paper, or null for a standalone file */
+  files: KindStore<string | null>;
+}
+
+/** Where saved libraries live: IndexedDB in Obsidian (see idbstore.ts), memory in tests. */
+export interface CacheStore {
+  load(): Promise<LibraryRecord[]>;
+  save(record: LibraryRecord): Promise<void>;
+  remove(id: string): Promise<void>;
+  clear(): Promise<void>;
+}
+
+/** One Zotero to read from, fixed for a whole sync: every request goes there and nowhere else. */
+export interface CacheServer {
+  /** zotero.org rather than the app */
+  web: boolean;
+  /** The source setting puts the app first (auto): the web doesn't replace what the app filled */
+  appFirst: boolean;
+  /** Keys per request */
+  batch: number;
+  /** Which Zotero this is, known once it has answered: the app's server ID, or web:<user ID> */
+  id(): string | null;
+  /** Whether versions move on every edit: the web, and the app from Zotero 10 */
+  localVersions(): boolean;
+  groups(): Promise<{ id: string; name: string }[]>;
+  /** Every key of a kind with its version, and the library's version; null if unchanged since `since`. */
+  versions(
+    groupId: string | null,
+    kind: Kind,
+    since: number | null,
+  ): Promise<{ version: number | null; versions: Record<string, number> } | null>;
+  /** Items by key; keys Zotero doesn't return (deleted meanwhile) are left out. */
+  items(groupId: string | null, kind: Kind, keys: string[]): Promise<RawItem[]>;
+  /** The most recently modified items of a kind, newest first */
+  recent(groupId: string | null, kind: Kind, limit: number): Promise<RawItem[]>;
+}
+
+/** A highlight found by a search, with the paper it cites. */
+export interface HighlightHit {
+  annotation: AnnotationInfo;
+  entry: PickerEntry;
+}
+
+interface Library {
+  record: LibraryRecord;
+  /** Picker entries of the papers, built as they arrive */
+  entries: Map<string, PickerEntry>;
+  /** Each highlight's text and comment, folded for matching */
+  folded: Map<string, string>;
+}
+
+/** Order filled: files first, so highlights name their paper as soon as they arrive. */
+const KINDS: Kind[] = ["files", "papers", "highlights"];
+/** Requests out at once while fetching by key */
+const PARALLEL = 4;
+/** Before Zotero 10, versions miss local edits: also recheck this many recently modified items. */
+const RECENT = 50;
+/** Retries when the authority changes mid-sync */
+const MAX_AGAIN = 3;
+
+export class ZoteroCache {
+  /** True once there is something to search: a saved copy, or a library synced */
+  ready = false;
+  lastError: string | null = null;
+  /** By group ID; "" is the personal library */
+  private libraries = new Map<string, Library>();
+  private loaded: Promise<void> | null = null;
+  private running: Promise<void> | null = null;
+  private again = false;
+  /** Bumped by reload() and destroy(), so a sync started before stops applying what it reads */
+  private generation = 0;
+  private listeners = new Set<() => void>();
+  private flat: PickerEntry[] | null = null;
+  /** A first fill under way: items fetched and to fetch */
+  private filling: { done: number; total: number } | null = null;
+  private destroyed = false;
+
+  /** The Zotero to sync from now, or null when none may be used */
+  private server: () => CacheServer | null;
+  private store: CacheStore;
+
+  constructor(server: () => CacheServer | null, store: CacheStore) {
+    this.server = server;
+    this.store = store;
+  }
+
+  /** Hears when what a search would find changes: as a fill goes along, and after each sync. */
+  onChange(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  /** Papers matching every word of the query, best first. */
+  search(query: string, limit?: number): PickerEntry[] {
+    this.flat ??= [...this.libraries.values()].flatMap((lib) => [...lib.entries.values()]);
+    return search(this.flat, query, limit);
+  }
+
+  /**
+   * Highlights that match every word of the query in their text, comment, or paper (title, authors,
+   * journal, year), and whose paper is known. Those matching more words in their own text come
+   * first, then the most recently changed.
+   */
+  searchHighlights(query: string, limit: number): HighlightHit[] {
+    const words = tokens(query);
+    if (!words.length) return [];
+    const hits: { lib: Library; key: string; h: CachedHighlight; entry: PickerEntry; score: number }[] = [];
+    for (const lib of this.libraries.values()) {
+      const { highlights, files } = lib.record;
+      outer: for (const [key, h] of highlights.records) {
+        const paper = files.records.get(h.file);
+        const entry = paper ? lib.entries.get(paper) : undefined;
+        if (!entry) continue;
+        const own = lib.folded.get(key) ?? "";
+        let score = 0;
+        for (const w of words) {
+          if (own.includes(w)) score++;
+          else if (!entry.haystack.includes(w)) continue outer;
+        }
+        hits.push({ lib, key, h, entry, score });
+      }
+    }
+    hits.sort((a, b) => b.score - a.score || (a.h.dateModified < b.h.dateModified ? 1 : a.h.dateModified > b.h.dateModified ? -1 : 0));
+    return hits.slice(0, limit).map(({ lib, key, h, entry }) => ({
+      entry,
+      annotation: {
+        ref: { groupId: lib.record.id || null, key },
+        type: h.type,
+        text: h.text,
+        comment: h.comment,
+        pageLabel: h.pageLabel,
+        attachmentKey: h.file,
+        parentKey: entry.ref.key,
+      },
+    }));
+  }
+
+  /** The picker entry for a paper, if the cache holds it. */
+  entry(ref: { groupId: string | null; key: string }): PickerEntry | undefined {
+    return this.libraries.get(ref.groupId ?? "")?.entries.get(ref.key);
+  }
+
+  get size(): number {
+    let n = 0;
+    for (const lib of this.libraries.values()) n += lib.entries.size;
+    return n;
+  }
+
+  /** How far a first fill has got, or null if none is under way. */
+  loading(): { loaded: number; total: number } | null {
+    return this.filling && this.filling.total ? { loaded: this.filling.done, total: this.filling.total } : null;
+  }
+
+  /**
+   * Reads the saved copy the first time, then brings it up to date. Calls made meanwhile share the
+   * sync. Rejects with the first error if no library could be read.
+   */
+  refresh(): Promise<void> {
+    this.running ??= this.run().finally(() => (this.running = null));
+    return this.running;
+  }
+
+  /** The source moved (the app came back, say): sync again after any sync under way. */
+  sourceChanged(): Promise<void> {
+    if (this.running) this.again = true;
+    return this.refresh();
+  }
+
+  /** Forgets everything, here and saved, and fills again. */
+  reload(): Promise<void> {
+    return (this.running ?? Promise.resolve())
+      .catch(() => {})
+      .then(async () => {
+        this.generation++;
+        this.libraries.clear();
+        this.flat = null;
+        this.ready = false;
+        this.loaded = Promise.resolve();
+        await this.store.clear().catch(() => {});
+        this.changed();
+        return this.refresh();
+      });
+  }
+
+  destroy(): void {
+    this.destroyed = true;
+    this.generation++;
+    this.listeners.clear();
+    this.libraries.clear();
+    this.flat = null;
+  }
+
+  private changed(): void {
+    this.flat = null;
+    this.listeners.forEach((l) => l());
+  }
+
+  private async run(): Promise<void> {
+    for (let attempt = 0; ; attempt++) {
+      this.again = false;
+      try {
+        await this.sync();
+      } catch (e) {
+        // A sync asked for by sourceChanged() still runs, even when this one failed.
+        if (!this.again || this.destroyed || attempt >= MAX_AGAIN) throw e;
+        continue;
+      }
+      if (!this.again || this.destroyed || attempt >= MAX_AGAIN) return;
+    }
+  }
+
+  private async load(): Promise<void> {
+    const generation = this.generation;
+    let records: LibraryRecord[] = [];
+    try {
+      records = await this.store.load();
+    } catch {
+      // Unreadable (storage off, say): fill from Zotero as if new.
+    }
+    if (generation !== this.generation) return;
+    for (const record of records) {
+      if (record.format === CACHE_FORMAT) this.libraries.set(record.id, this.open(record));
+    }
+    if (this.libraries.size) {
+      this.ready = true;
+      this.changed();
+    }
+  }
+
+  /** Builds what searches need from a saved library. */
+  private open(record: LibraryRecord): Library {
+    const lib: Library = { record, entries: new Map(), folded: new Map() };
+    for (const [key, paper] of record.papers.records) lib.entries.set(key, paperEntry(record, key, paper));
+    for (const [key, h] of record.highlights.records) lib.folded.set(key, foldHighlight(h));
+    return lib;
+  }
+
+  private async sync(): Promise<void> {
+    await (this.loaded ??= this.load());
+    const generation = this.generation;
+    const server = this.server();
+    if (!server || this.destroyed) return;
+    let groups: { id: string; name: string }[] | null = null;
+    let groupsError: unknown = null;
+    try {
+      groups = await server.groups();
+    } catch (e) {
+      groupsError = e;
+    }
+    if (generation !== this.generation) return;
+    const authority = server.id();
+    if (authority === null) {
+      if (groupsError) throw this.fail(groupsError);
+      return;
+    }
+    // While the app is away, keep what it filled rather than refill from the web: they hold the
+    // same synced library, and the app is back soon.
+    if (server.web && server.appFirst && [...this.libraries.values()].some((l) => !l.record.authority.startsWith("web:"))) {
+      return;
+    }
+    let wanted: Map<string, string | null>;
+    if (groups) {
+      wanted = new Map([["", null], ...groups.map((g): [string, string] => [g.id, g.name])]);
+      for (const id of [...this.libraries.keys()]) {
+        if (wanted.has(id)) continue;
+        this.libraries.delete(id);
+        await this.store.remove(id).catch(() => {});
+        this.changed();
+      }
+    } else {
+      // Without the group list, still sync the personal library and the groups already known.
+      wanted = new Map([["", null], ...[...this.libraries].map(([id, lib]): [string, string | null] => [id, lib.record.name])]);
+    }
+    const results = await Promise.allSettled(
+      [...wanted].map(([id, name]) => this.syncLibrary(server, authority, id, name, generation)),
+    );
+    this.filling = null;
+    if (generation !== this.generation) return;
+    const failure =
+      results.find((r): r is PromiseRejectedResult => r.status === "rejected") ??
+      (groupsError ? { status: "rejected" as const, reason: groupsError } : undefined);
+    if (failure) {
+      this.fail(failure.reason);
+      // A group that can't be read shouldn't hide the others, so fail only when nothing synced.
+      if (results.every((r) => r.status === "rejected")) {
+        this.changed();
+        throw failure.reason;
+      }
+    } else {
+      this.lastError = null;
+    }
+    this.ready = true;
+    this.changed();
+  }
+
+  private async syncLibrary(
+    server: CacheServer,
+    authority: string,
+    id: string,
+    name: string | null,
+    generation: number,
+  ): Promise<void> {
+    let lib = this.libraries.get(id);
+    if (!lib) {
+      lib = { record: emptyRecord(id, name, authority), entries: new Map(), folded: new Map() };
+      this.libraries.set(id, lib);
+    }
+    const { record } = lib;
+    if (record.authority !== authority) {
+      // Another Zotero counts versions its own way: fetch everything from it again. What is here
+      // stays searchable until replaced.
+      record.authority = authority;
+      record.version = null;
+      for (const kind of KINDS) record[kind].versions = new Map();
+    }
+    if (record.name !== name) {
+      record.name = name;
+      for (const [key, paper] of record.papers.records) lib.entries.set(key, paperEntry(record, key, paper));
+      this.changed();
+    }
+    const groupId = id || null;
+    const localVersions = server.localVersions();
+    // Library version first: anything edited while the items load gets a newer one and is caught next time.
+    const papers = await server.versions(groupId, "papers", localVersions ? record.version : null);
+    if (generation !== this.generation || !papers) return;
+    const [highlights, files] = await Promise.all([
+      server.versions(groupId, "highlights", null),
+      server.versions(groupId, "files", null),
+    ]);
+    if (generation !== this.generation) return;
+    const lists: Record<Kind, Map<string, number>> = {
+      papers: new Map(Object.entries(papers.versions)),
+      highlights: new Map(Object.entries(highlights?.versions ?? {})),
+      files: new Map(Object.entries(files?.versions ?? {})),
+    };
+    let complete = true;
+    for (const kind of KINDS) {
+      const listed = lists[kind];
+      const store = record[kind];
+      let changed = false;
+      for (const key of [...store.versions.keys(), ...store.records.keys()]) {
+        if (listed.has(key)) continue;
+        store.versions.delete(key);
+        if (this.remove(lib, kind, key)) changed = true;
+      }
+      // Newest first, so a long fill brings the recent ones first.
+      const stale = [...listed].filter(([key, v]) => store.versions.get(key) !== v).sort((a, b) => b[1] - a[1]);
+      const fill = store.versions.size === 0 && stale.length > 0;
+      if (fill) this.filling = { done: this.filling?.done ?? 0, total: (this.filling?.total ?? 0) + stale.length };
+      const batches: string[][] = [];
+      for (let i = 0; i < stale.length; i += server.batch) batches.push(stale.slice(i, i + server.batch).map(([key]) => key));
+      for (let i = 0; i < batches.length; i += PARALLEL) {
+        const round = batches.slice(i, i + PARALLEL);
+        const answers = await Promise.all(round.map((keys) => server.items(groupId, kind, keys)));
+        if (generation !== this.generation) return;
+        round.forEach((keys, j) => {
+          const got = new Set<string>();
+          for (const item of answers[j]) {
+            if (!keys.includes(item.key)) continue;
+            got.add(item.key);
+            store.versions.set(item.key, item.version);
+            this.apply(lib, kind, item);
+          }
+          // Listed but not sent: deleted meanwhile, or no longer this kind. The next sync looks again.
+          for (const key of keys) {
+            if (got.has(key)) continue;
+            complete = false;
+            this.remove(lib, kind, key);
+          }
+        });
+        if (fill && this.filling) this.filling.done += round.reduce((n, keys) => n + keys.length, 0);
+        changed = true;
+        this.changed();
+      }
+      if (!localVersions && kind !== "files") {
+        for (const item of await server.recent(groupId, kind, RECENT)) {
+          if (generation !== this.generation) return;
+          if (!listed.has(item.key) || dateOf(store.records.get(item.key)) === (item.data.dateModified ?? "")) continue;
+          store.versions.set(item.key, item.version);
+          this.apply(lib, kind, item);
+          changed = true;
+        }
+      }
+      if (changed && generation === this.generation) {
+        // Saved as each kind finishes, so a fill cut short picks up where it stopped.
+        await this.store.save(record).catch(() => {});
+        if (generation !== this.generation) return;
+        this.changed();
+      }
+    }
+    record.version = complete ? papers.version : null;
+    await this.store.save(record).catch(() => {});
+  }
+
+  private apply(lib: Library, kind: Kind, item: RawItem): void {
+    const { record } = lib;
+    const { data } = item;
+    if (kind === "files") {
+      if (data.itemType === "attachment") record.files.records.set(item.key, data.parentItem ?? null);
+      else record.files.records.delete(item.key);
+    } else if (kind === "papers") {
+      // Standalone notes and files are top-level too: their versions are kept, so they aren't
+      // fetched again, but they're no papers.
+      if (data.itemType === "note" || data.itemType === "attachment" || !item.csljson) {
+        this.remove(lib, kind, item.key);
+        return;
+      }
+      const paper = { csl: compactCsl(item.csljson), dateModified: data.dateModified ?? "" };
+      record.papers.records.set(item.key, paper);
+      lib.entries.set(item.key, paperEntry(record, item.key, paper));
+    } else {
+      if (data.itemType !== "annotation" || !data.parentItem) {
+        this.remove(lib, kind, item.key);
+        return;
+      }
+      const h: CachedHighlight = {
+        type: data.annotationType ?? "",
+        text: (data.annotationText ?? "").trim(),
+        comment: (data.annotationComment ?? "").trim(),
+        pageLabel: (data.annotationPageLabel ?? "").trim(),
+        file: data.parentItem,
+        dateModified: data.dateModified ?? "",
+      };
+      record.highlights.records.set(item.key, h);
+      lib.folded.set(item.key, foldHighlight(h));
+    }
+  }
+
+  /** Returns true if there was a record to remove. */
+  private remove(lib: Library, kind: Kind, key: string): boolean {
+    const had = lib.record[kind].records.delete(key);
+    if (kind === "papers") lib.entries.delete(key);
+    if (kind === "highlights") lib.folded.delete(key);
+    return had;
+  }
+
+  private fail(e: unknown): unknown {
+    this.lastError = e instanceof ZoteroError ? e.message : String(e);
+    return e;
+  }
+}
+
+function emptyRecord(id: string, name: string | null, authority: string): LibraryRecord {
+  const kind = () => ({ versions: new Map(), records: new Map() });
+  return { format: CACHE_FORMAT, id, name, authority, version: null, papers: kind(), highlights: kind(), files: kind() };
+}
+
+function paperEntry(record: LibraryRecord, key: string, paper: CachedPaper): PickerEntry {
+  return toEntry({ ref: { groupId: record.id || null, key }, csl: paper.csl }, record.name, paper.dateModified);
+}
+
+function foldHighlight(h: CachedHighlight): string {
+  return ` ${fold(`${h.text} ${h.comment}`)} `;
+}
+
+function dateOf(record: unknown): string | undefined {
+  return (record as { dateModified?: string } | undefined)?.dateModified;
+}
+
+/** The CSL fields the picker shows, matches and puts in link text; a fraction of the whole. */
+export function compactCsl(csl: CslItem): CslItem {
+  const names = (list?: CslName[]) =>
+    list?.map((n) => {
+      const out: CslName = {};
+      if (n.family) out.family = n.family;
+      if (n.given) out.given = n.given;
+      if (n.literal) out.literal = n.literal;
+      return out;
+    });
+  const out: CslItem = { id: csl.id };
+  if (csl.title) out.title = csl.title;
+  const author = names(csl.author);
+  if (author?.length) out.author = author;
+  const editor = names(csl.editor);
+  if (editor?.length) out.editor = editor;
+  for (const field of ["container-title", "container-title-short", "journalAbbreviation"] as const) {
+    if (csl[field]) out[field] = csl[field];
+  }
+  const parts = csl.issued?.["date-parts"]?.[0];
+  if (parts?.[0]) out.issued = { "date-parts": [[parts[0]]] };
+  else if (csl.issued?.literal) out.issued = { literal: csl.issued.literal };
+  return out;
+}

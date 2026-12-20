@@ -24,7 +24,8 @@ import { DOCS_ORIGIN, WEBKIT_CUSTOM_TYPE, addMacPasteboardType, encodeWebKitCust
 import { CopyRefusedError, copyTypes, writeHtml } from "./clipboard.ts";
 import { SLICE_MIME } from "./docsclip.ts";
 import { type DocsClipResult, EXPORT_CLASS, type ExportOptions, buildDocsClip, buildTransferDocument, exportToGoogleDocs } from "./export.ts";
-import { LibraryIndex } from "./library.ts";
+import { ZoteroCache } from "./zoterocache.ts";
+import { idbStore } from "./idbstore.ts";
 import { CitationModal } from "./modal.ts";
 import {
   type AnnotationView,
@@ -84,7 +85,8 @@ export default class ZitePlugin extends Plugin {
   private annotationView!: AnnotationView;
   status!: ZoteroStatus;
   private statusEl!: HTMLElement;
-  library!: LibraryIndex;
+  library!: ZoteroCache;
+  private libraryStore!: ReturnType<typeof idbStore>;
   /** Citation order last used in reading view, per file, to spot sections numbered with a stale order */
   private readingOrder = new Map<string, string>();
   /** Per note, the last line with text when reading view last drew the bibliography */
@@ -112,8 +114,11 @@ export default class ZitePlugin extends Plugin {
       showImages: () => this.settings.imagePreviews,
       readCrop: (a) => readCrop(zoteroDataDir(this.settings.zoteroDataDir), a),
     };
-    this.library = new LibraryIndex(this.client);
-    // Load the picker's index in the background so the first search is instant.
+    // What the pickers search, kept per device and per vault. The app's own vault ID keeps vaults apart.
+    const vaultId = (this.app as unknown as { appId?: string }).appId ?? this.app.vault.getName();
+    this.libraryStore = idbStore(`zite-cache-${vaultId}`);
+    this.library = new ZoteroCache(() => this.client.cacheServer(), this.libraryStore);
+    // Read the saved copy and bring it up to date once Obsidian has started, off its startup path.
     this.app.workspace.onLayoutReady(() => void this.library.refresh().catch(() => {}));
 
     this.registerEditorExtension(
@@ -132,13 +137,13 @@ export default class ZitePlugin extends Plugin {
     this.addCommand({
       id: "insert-citation",
       name: "Cite (insert citation)",
-      editorCallback: (editor) => new CitationModal(this.app, this.library, this.client, editor, "items").open(),
+      editorCallback: (editor) => new CitationModal(this.app, this.library, editor, "items").open(),
     });
     this.addCommand({
       id: "insert-annotation-citation",
       name: "Cite highlight (insert citation of a Zotero annotation)",
       editorCallback: (editor) =>
-        new CitationModal(this.app, this.library, this.client, editor, "annotations").open(),
+        new CitationModal(this.app, this.library, editor, "annotations").open(),
     });
     this.addCommand({
       id: "copy-google-docs",
@@ -283,6 +288,7 @@ export default class ZitePlugin extends Plugin {
     this.cache.destroy();
     this.annotations.destroy();
     this.library.destroy();
+    this.libraryStore.close();
     if (this.rerenderTimer !== null) window.clearTimeout(this.rerenderTimer);
     // Reading view would otherwise keep what this copy drew, and an update or reload then adds
     // a second bibliography next to the old one. Wait a tick: Obsidian unregisters the
@@ -310,9 +316,8 @@ export default class ZitePlugin extends Plugin {
     this.register(
       this.client.onSwitch(() => {
         this.updateStatusBar();
-        // The web API and the Zotero app count versions differently, so the picker's index refreshes
-        // from the new source's own snapshot. Cited items stay: the request that switched is still
-        // filling the cache, and the web has the same synced items. (A reconnect reloads it all anyway.)
+        // The app came back (it takes over the search cache) or went away. Cited items stay: the
+        // request that switched is still filling their cache, and the web has the same synced items.
         if (!this.reconnecting) this.library.sourceChanged().catch(() => {});
       }),
     );
