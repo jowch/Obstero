@@ -1,6 +1,7 @@
 import { strict as assert } from "node:assert";
 import { describe, it } from "node:test";
 import { ZoteroError } from "../src/csl.ts";
+import { LocalTimeout } from "../src/router.ts";
 import {
   CACHE_FORMAT,
   type CacheServer,
@@ -860,6 +861,19 @@ describe("ZoteroCache", () => {
       assert.equal(store.records.get("")!.authority, before.authority);
       assert.equal(store.records.get("")!.version, before.version);
       assert.equal(cache.search("alphafold").length, 1);
+    });
+
+    it("an app slow to answer just after it starts still has its libraries synced", async () => {
+      const { server, cache } = await handedOver(6 * MINUTE);
+      server.goWeb();
+      await cache.refresh();
+      server.goApp();
+      const groups = server.groups.bind(server);
+      server.groups = () => Promise.reject(new LocalTimeout("Zotero did not answer."));
+      server.log = [];
+      await cache.refresh();
+      assert.ok(server.log.some((l) => l.startsWith("versions")));
+      server.groups = groups;
     });
 
     it("an app on another profile after zotero.org took over starts empty", async () => {

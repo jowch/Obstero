@@ -11,6 +11,7 @@
 import type { AnnotationData, AnnotationInfo } from "./annotations.ts";
 import type { CslItem, CslName } from "./csl.ts";
 import { ZoteroError, isUnavailable } from "./csl.ts";
+import { LocalTimeout } from "./router.ts";
 import { type PickerEntry, fold, search, toEntry, tokens } from "./search.ts";
 
 /** Bumped when what a saved library holds changes shape, so an old copy is refilled rather than read. */
@@ -442,8 +443,9 @@ export class ZoteroCache {
     if (generation !== this.generation) return;
     const authority = server.id();
     // No authority yet, or the app out of reach (the router may have just moved back to it): change
-    // nothing, as a library marked the app's now would have to be handed over again.
-    if (authority === null || (!server.web && isUnavailable(groupsError))) {
+    // nothing, as a library marked the app's now would have to be handed over again. An app slow
+    // to answer just after it starts is there, though: its libraries sync as usual.
+    if (authority === null || (!server.web && isUnavailable(groupsError) && !(groupsError instanceof LocalTimeout))) {
       if (groupsError) throw this.fail(groupsError);
       return;
     }
