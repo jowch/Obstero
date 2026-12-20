@@ -48,6 +48,7 @@ export class AnnotationIndex {
   /** Bumped by clear(), so a refresh started before it does not store its answer */
   private generation = 0;
   private progressListeners = new Set<() => void>();
+  private destroyed = false;
 
   private source: AnnotationIndexSource;
 
@@ -65,7 +66,8 @@ export class AnnotationIndex {
     do {
       generation = this.generation;
       await this.refresh(groupId);
-    } while (generation !== this.generation);
+    } while (generation !== this.generation && !this.destroyed);
+    if (this.destroyed) throw new Error("Zite was unloaded");
     const items = this.libraries.get(groupId ?? "")?.items;
     return items ? matchAnnotations([...items.values()], query, limit) : [];
   }
@@ -112,6 +114,7 @@ export class AnnotationIndex {
 
   /** Stops any load under way (at its next page) and forgets everything, listeners too. */
   destroy(): void {
+    this.destroyed = true;
     this.clear();
     this.progressListeners.clear();
   }

@@ -369,6 +369,10 @@ export class ZoteroClient {
     if (!key) {
       throw new ZoteroError("Add a Zotero API key in Zite's settings to read your library from the web.", "api-off");
     }
+    // Set to the app alone: nothing goes to zotero.org, not even a download started before.
+    if (this.options.getSource() === "local") {
+      throw new ZoteroError("Zite is set to read from the Zotero app only.", "api-off");
+    }
     const access = await this.access(key);
     const send = async () => {
       await this.waitForWeb();
@@ -695,12 +699,12 @@ export class ZoteroClient {
         // The search can answer from nothing after a short wait: make sure the web answers at all
         // before moving to it.
         await this.sendWeb("/users/0/items/top", { limit: "1" }, {}, false);
-        found = await this.searchWebAnnotations(groupId, query, limit);
       } catch (web) {
         throw bothFailed(web);
       }
+      // Move now: the search can take minutes, and the app may be back by its end.
       this.setActive("web");
-      return found;
+      return this.searchWebAnnotations(groupId, query, limit);
     }
     return this.withParents(groupId, res.json as ApiItem[]);
   }
