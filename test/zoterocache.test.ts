@@ -965,7 +965,7 @@ describe("ZoteroCache", () => {
       await cache.reload();
       const saved = store.records.get("")!;
       // The app's account is remembered, nothing else of it.
-      assert.equal(saved.appFilled, false);
+      assert.ok(!saved.appFilled);
       assert.equal(saved.papers.app.size, 0);
       assert.equal(saved.web, "web:1");
       assert.equal(cache.search("alphafold").length, 1);
