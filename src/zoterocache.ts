@@ -519,6 +519,10 @@ export class ZoteroCache {
     if (id === "") {
       // The personal library is the key's user's on zotero.org, and the app's account's in the app:
       // only one account's goes in.
+      if (side === "app" && account === undefined && record.web !== null && record.appAccount !== record.web) {
+        // Filled from zotero.org, and the app's account can't be told now: wait until it can.
+        return;
+      }
       if (side === "app" && account !== undefined && record.appAccount !== account) {
         // The app's from now on, so forgetting zotero.org's items keeps the library.
         record.app = source;
@@ -562,6 +566,8 @@ export class ZoteroCache {
       server.versions(groupId, "files", null),
     ]);
     if (generation !== this.generation) return;
+    // Before anything is dropped: another profile's lists say nothing about this one's items.
+    checkSource(server, source);
     const lists: Record<Kind, Map<string, number>> = {
       papers: new Map(Object.entries(papers.versions)),
       highlights: new Map(Object.entries(highlights?.versions ?? {})),
@@ -589,6 +595,7 @@ export class ZoteroCache {
         if (listed.has(key)) continue;
         versions.delete(key);
         if (this.remove(lib, kind, key)) changed = true;
+        if (side === "web") this.dropAppVersion(record, kind, key);
       }
       if (gaps) {
         // What the copy has is taken as is; only what it lacks is fetched.
@@ -655,6 +662,7 @@ export class ZoteroCache {
           for (const key of wanted) {
             complete = false;
             this.remove(lib, kind, key);
+            if (side === "web") this.dropAppVersion(record, kind, key);
           }
         });
         landed(round.reduce((n, keys) => n + keys.length, 0));
@@ -731,8 +739,7 @@ export class ZoteroCache {
         // The app's version goes too: if the app still has it (it hasn't synced the deletion, or
         // kept a newer edit), it fetches it back, as that's what the app shows.
         record[kind].web.delete(key);
-        // Its list read in full next time, rather than skipped as unchanged.
-        if (record[kind].app.delete(key)) record.appVersion = null;
+        this.dropAppVersion(record, kind, key);
         this.remove(lib, kind, key);
         // Saved even if already gone here: a sync cut short may have dropped it unsaved.
         touched.add(kind);
@@ -770,6 +777,7 @@ export class ZoteroCache {
           for (const key of wanted) {
             record[kind].web.delete(key);
             this.remove(lib, kind, key);
+            this.dropAppVersion(record, kind, key);
           }
         });
         touched.add(kind);
@@ -782,6 +790,15 @@ export class ZoteroCache {
     if (papers.version !== null) record.webVersion = papers.version;
     await this.save(lib, [...touched]);
     if (touched.size) this.changed();
+  }
+
+  /**
+   * After zotero.org drops an item: the app fetches it back if it still has it (it hasn't synced the
+   * deletion, or holds a newer edit), as that's what the app shows. Its list is read in full next
+   * time, rather than skipped as unchanged.
+   */
+  private dropAppVersion(record: LibraryRecord, kind: Kind, key: string): void {
+    if (record[kind].app.delete(key)) record.appVersion = null;
   }
 
   /**

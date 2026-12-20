@@ -849,6 +849,25 @@ describe("ZoteroCache", () => {
       assert.equal(store.records.get("")!.web, null);
     });
 
+    it("doesn't mix the app's My Library into zotero.org's while the app's account can't be told", async () => {
+      const { app, use, current } = pair();
+      app.add(paper("APPONLY1", "Another account's paper", "Ng", app.libraryVersion + 1));
+      app.account = () => Promise.resolve(undefined);
+      use("web");
+      const { cache } = make(current);
+      await cache.refresh();
+      use("app");
+      app.log = [];
+      await cache.refresh();
+      assert.deepEqual(app.fetched(), []);
+      assert.deepEqual(cache.search("another account"), []);
+      assert.equal(cache.search("alphafold").length, 1);
+      // Once it can be told, and it's the key's user, the app's items join.
+      app.account = () => Promise.resolve("web:1");
+      await cache.refresh();
+      assert.equal(cache.search("another account").length, 1);
+    });
+
     it("leaves My Library to the app while the app's account isn't known", async () => {
       const { app, web, use, current } = pair();
       app.account = undefined;
