@@ -124,11 +124,12 @@ export class CitationModal extends SuggestModal<Suggestion> {
     // landing late never moves the selection the user is arrowing through. Highlights are the
     // exception: those found for items the index lacked show up once it has them.
     const unsubscribeChange = this.index.onChange(() => {
-      if (this.shown === 0 || this.moreHighlights()) this.inputEl.dispatchEvent(new Event("input"));
+      if (this.moreHighlights()) this.redrawKeepingSelection();
+      else if (this.shown === 0) this.inputEl.dispatchEvent(new Event("input"));
     });
     // A library done loading mid-refresh can name the items of highlights already found.
     const unsubscribeLibrary = this.index.onLibraryChange(() => {
-      if (this.moreHighlights()) this.inputEl.dispatchEvent(new Event("input"));
+      if (this.moreHighlights()) this.redrawKeepingSelection();
     });
     this.unsubscribe = () => {
       unsubscribeChange();
@@ -150,6 +151,19 @@ export class CitationModal extends SuggestModal<Suggestion> {
     this.unsubscribeProgress?.();
     if (this.annotationTimer !== null) window.clearTimeout(this.annotationTimer);
     this.annotationSeq++;
+  }
+
+  /**
+   * Redraws the highlight results, keeping the one the user arrowed to selected. Uses the
+   * SuggestModal's chooser, which Obsidian doesn't document; without it the first result is selected.
+   */
+  private redrawKeepingSelection(): void {
+    const chooser = (this as unknown as { chooser?: Chooser }).chooser;
+    const before = this.shownAnnotations[chooser?.selectedItem ?? 0];
+    this.inputEl.dispatchEvent(new Event("input"));
+    if (!before || typeof chooser?.setSelectedItem !== "function") return;
+    const index = this.shownAnnotations.findIndex((s) => sameAnnotations([s], [before]));
+    if (index > 0) chooser.setSelectedItem(index, null);
   }
 
   /** Whether highlights found for the query on screen now match other items than those shown. */
@@ -361,6 +375,12 @@ export class CitationModal extends SuggestModal<Suggestion> {
     const prefix = before.length && !/\s$/.test(before) ? " " : "";
     this.editor.replaceSelection(prefix + link);
   }
+}
+
+/** The part of SuggestModal's undocumented chooser that redrawKeepingSelection uses */
+interface Chooser {
+  selectedItem?: number;
+  setSelectedItem?(index: number, event: Event | null): void;
 }
 
 function sameAnnotations(a: Suggestion[], b: Suggestion[]): boolean {
