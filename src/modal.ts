@@ -58,6 +58,8 @@ export class CitationModal extends SuggestModal<Suggestion> {
   private failedQuery: string | null = null;
   /** How many suggestions the list shows now */
   private shown = 0;
+  /** The group list, asked once per opening (see searchAnnotations) */
+  private groups: Promise<{ id: string }[]> | null = null;
   /** The highlight results on screen */
   private shownAnnotations: Suggestion[] = [];
   private unsubscribe: (() => void) | null = null;
@@ -292,10 +294,11 @@ export class CitationModal extends SuggestModal<Suggestion> {
     const searches: Promise<unknown>[] = [searchAll()];
     // The index learns of a group only once all its items have loaded (minutes over the web, on a
     // first load or after a switch): ask for the group list itself, so their highlights download
-    // meanwhile.
+    // meanwhile. Asked once per opening: over the web it's a request, and the list rarely changes.
     if (this.zotero.groups) {
+      this.groups ??= this.zotero.groups();
       searches.push(
-        this.zotero.groups().then(
+        this.groups.then(
           (groups) => searchAll([null, ...groups.map((g) => g.id)]),
           () => {},
         ),
