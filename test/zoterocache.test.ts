@@ -366,6 +366,29 @@ describe("ZoteroCache", () => {
     assert.ok(server.log.every((l) => l === "groups" || l.includes("4711")));
   });
 
+  it("while standing in for a finished app copy, a web error isn't reported", async () => {
+    const server = library();
+    const { cache } = make(server);
+    await cache.refresh();
+    server.web = true;
+    server.serverId = "web:1";
+    server.fail = new ZoteroError("Zotero's web API did not answer within 15 s.", "unreachable");
+    await cache.refresh();
+    assert.equal(cache.lastError, null);
+  });
+
+  it("before Zotero 10, an unchanged sync saves nothing, even with a recent standalone note", async () => {
+    const server = library();
+    server.local = false;
+    const item = server.libraries.get("")!.find((i) => i.key === "NOTE0001")!;
+    item.data = { ...item.data, dateModified: "2025-01-01T00:00:00Z" };
+    const { cache, store } = make(server);
+    await cache.refresh();
+    const saves = store.saves;
+    await cache.refresh();
+    assert.equal(store.saves, saves);
+  });
+
   it("reload fetches everything again", async () => {
     const server = library();
     const { cache, store } = make(server);

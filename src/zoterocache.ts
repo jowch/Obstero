@@ -360,6 +360,8 @@ export class ZoteroCache {
     );
     this.filling = null;
     if (generation !== this.generation) return;
+    // Standing in with nothing to fill: a web error here is no news, the app's copy is in use.
+    if (standIn && !results.length) return;
     const failure =
       results.find((r): r is PromiseRejectedResult => r.status === "rejected") ??
       (groupsError ? { status: "rejected" as const, reason: groupsError } : undefined);
@@ -419,6 +421,8 @@ export class ZoteroCache {
       files: new Map(Object.entries(files?.versions ?? {})),
     };
     let complete = true;
+    /** Whether any kind changed, so the record needs saving */
+    let touched = false;
     for (const kind of KINDS) {
       let listed = lists[kind];
       if (kind === "files") {
@@ -490,12 +494,16 @@ export class ZoteroCache {
       if (!localVersions && kind !== "files") {
         for (const item of await server.recent(groupId, kind, RECENT)) {
           if (generation !== this.generation) return;
-          if (!listed.has(item.key) || dateOf(store.records.get(item.key)) === (item.data.dateModified ?? "")) continue;
+          if (!listed.has(item.key)) continue;
+          const known = store.records.get(item.key);
+          // Unchanged, or a top-level note or file that holds no record.
+          if (known === undefined ? store.versions.get(item.key) === item.version : dateOf(known) === (item.data.dateModified ?? "")) continue;
           store.versions.set(item.key, item.version);
           this.apply(lib, kind, item);
           changed = true;
         }
       }
+      touched ||= changed;
       if (changed && generation === this.generation) {
         // Saved as each kind finishes, so a fill cut short picks up where it stopped.
         await this.store.save(record).catch(() => {});
@@ -503,7 +511,9 @@ export class ZoteroCache {
         this.changed();
       }
     }
-    record.version = complete ? papers.version : null;
+    const version = complete ? papers.version : null;
+    if (version === record.version && record.filled && !touched) return;
+    record.version = version;
     record.filled = true;
     await this.store.save(record).catch(() => {});
   }
