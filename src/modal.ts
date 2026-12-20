@@ -223,7 +223,7 @@ export class CitationModal extends SuggestModal<Suggestion> {
     return [];
   }
 
-  private async searchAnnotations(query: string, seq: number): Promise<void> {
+  private async searchAnnotations(query: string, seq: number, restarts = 0): Promise<void> {
     const message = (e: unknown) => (e instanceof ZoteroError ? e.message : String(e));
     let error: string | null = null;
     /** Set once the final answer is out, so a search still running can't replace it */
@@ -256,15 +256,10 @@ export class CitationModal extends SuggestModal<Suggestion> {
     // Search the libraries known so far at once, without waiting for the item index: a first search
     // over the web downloads every highlight. The index names each highlight's item; the results
     // are matched to it when shown, so items it loads later show up then (see onOpen). Once its
-    // refresh is done, search any library it found meanwhile. A refresh that ends with the index
-    // not ready was overtaken by a reload (a new key, say): wait for that one too.
+    // refresh is done, search any library it found meanwhile.
     const searches = [searchAll()];
     try {
-      for (let i = 0; i < 3; i++) {
-        await this.index.refresh();
-        searches.push(searchAll());
-        if (this.index.ready) break;
-      }
+      await this.index.refresh();
     } catch (e) {
       if (!this.index.ready) {
         // Without the item index no highlight can be cited: say why now, not after the download.
@@ -275,6 +270,13 @@ export class CitationModal extends SuggestModal<Suggestion> {
       // A failed refresh leaves the index as it was; say so, as highlights of items it lacks are left out.
       error ??= message(e);
     }
+    if (!this.index.ready && seq === this.annotationSeq && restarts < 2) {
+      // A reload (a new key, say) emptied the index meanwhile: what was searched may be another
+      // account's. Start over on the new one.
+      done = true;
+      return this.searchAnnotations(query, seq, restarts + 1);
+    }
+    searches.push(searchAll());
     await Promise.all(searches);
     done = true;
     this.publishAnnotations(query, seq, flat(), error, true);
