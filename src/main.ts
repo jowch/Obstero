@@ -59,6 +59,11 @@ interface ZiteSettings {
 /** Where a sign-in under way is kept, and for how long it counts */
 const SIGN_IN_KEY = "zite-sign-in";
 const SIGN_IN_MS = 15 * 60_000;
+/**
+ * Temporary, for comparing the two ways live: "gaps" has zotero.org's first fill of a library the
+ * app filled fetch only what the copy lacks. Removed once one is chosen.
+ */
+const WEB_FILL_KEY = "zite-web-fill";
 
 const DEFAULT_SETTINGS: ZiteSettings = {
   style: "nature",
@@ -138,7 +143,11 @@ export default class ZitePlugin extends Plugin {
     // What the pickers search, kept per device and per vault. The app's own vault ID keeps vaults apart.
     const vaultId = (this.app as unknown as { appId?: string }).appId ?? this.app.vault.getName();
     this.libraryStore = idbStore(`zite-cache-${vaultId}`);
-    this.library = new ZoteroCache(() => this.client.cacheServer(), this.libraryStore);
+    this.library = new ZoteroCache(
+      () => this.client.cacheServer(),
+      this.libraryStore,
+      () => (this.app.loadLocalStorage(WEB_FILL_KEY) === "gaps" ? "gaps" : "full"),
+    );
     // Read the saved copy and bring it up to date once Obsidian has started, off its startup path.
     this.app.workspace.onLayoutReady(() => void this.library.refresh().catch(() => {}));
 

@@ -53,7 +53,7 @@ export function idbStore(name: string): CacheStore & { close(): void } {
         for (const kind of KINDS) {
           const list = entries.get(`${key}:${kind}`) as LibraryRecord[Kind] | undefined;
           // A list not saved yet (a fill cut short before it) starts empty and is fetched then.
-          (record as unknown as Record<Kind, unknown>)[kind] = list ?? { versions: new Map(), records: new Map() };
+          (record as unknown as Record<Kind, unknown>)[kind] = list ?? { app: new Map(), web: new Map(), records: new Map() };
         }
         records.push(record);
       }

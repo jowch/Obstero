@@ -5,5 +5,5 @@
   "minAppVersion": "1.15.0",
   "description": "Zotero citations you can copy into Google Docs or Word.",
   "author": "Jonathan Chen",
-  "isDesktopOnly": false
+  "isDesktopOnly": true
 }

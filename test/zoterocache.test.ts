@@ -10,6 +10,7 @@ import {
   type LibraryRecord,
   type RawItem,
   KINDS,
+  type WebFill,
   ZoteroCache,
 } from "../src/zoterocache.ts";
 
@@ -20,7 +21,6 @@ interface FakeItem extends RawItem {
 /** A Zotero with one personal library and optional groups, logging what it is asked. */
 class FakeServer implements CacheServer {
   web = false;
-  appFirst = true;
   batch = 2;
   pageSize = 1000;
   serverId: string | null = "app-1";
@@ -65,15 +65,14 @@ class FakeServer implements CacheServer {
   }
   /** Keys deleted, with the library version that deleted them */
   deletions: [string, number][] = [];
-  /** zotero.org's library version as the app sees it in auto mode with a key; undefined without */
-  webVersion?: (groupId: string | null, appVersion: number) => Promise<{ user: string; version: number } | null>;
+  /** Whether the app is signed in as the key's user (see CacheServer.account); undefined without a key */
+  account?: () => Promise<string | null | undefined>;
   changedSince?: CacheServer["changedSince"];
   deletedSince?: CacheServer["deletedSince"];
-  /** Turns this into the web: changes and deletions since a version, and no web version to note. */
+  /** Turns this into the web: changes and deletions since a version. */
   goWeb(user = "web:1"): void {
     this.web = true;
     this.serverId = user;
-    this.webVersion = undefined;
     this.changedSince = (groupId, kind, since) => {
       this.log.push(`changed ${groupId ?? ""} ${kind} ${since}`);
       if (since >= this.libraryVersion) return Promise.resolve(null);
@@ -83,22 +82,6 @@ class FakeServer implements CacheServer {
     this.deletedSince = (groupId, since) => {
       this.log.push(`deleted ${groupId ?? ""} ${since}`);
       return Promise.resolve(this.deletions.filter(([, v]) => v > since).map(([k]) => k));
-    };
-  }
-  /** Back to the app, noting zotero.org's version as it goes. */
-  goApp(id = "app-1"): void {
-    this.web = false;
-    this.serverId = id;
-    this.changedSince = undefined;
-    this.deletedSince = undefined;
-    this.noteWeb();
-  }
-  /** Whether the app has yet to download zotero.org's latest changes */
-  appBehind = false;
-  noteWeb(user = "web:1"): void {
-    this.webVersion = () => {
-      this.log.push("webVersion");
-      return Promise.resolve(this.appBehind ? null : { user, version: this.libraryVersion });
     };
   }
   page(groupId: string | null, kind: Kind, start: number, limit: number): Promise<RawItem[]> {
@@ -193,7 +176,7 @@ class MemoryStore implements CacheStore {
     const before = this.records.get(record.id);
     const saved = structuredClone({ ...record, papers: undefined, highlights: undefined, files: undefined }) as unknown as LibraryRecord;
     for (const kind of KINDS) {
-      saved[kind] = (kinds.includes(kind) ? structuredClone(record[kind]) : (before?.[kind] ?? { versions: new Map(), records: new Map() })) as never;
+      saved[kind] = (kinds.includes(kind) ? structuredClone(record[kind]) : (before?.[kind] ?? { app: new Map(), web: new Map(), records: new Map() })) as never;
     }
     this.records.set(record.id, saved);
     return Promise.resolve();
@@ -216,11 +199,35 @@ function library(): FakeServer {
   return server;
 }
 
-function make(server: FakeServer, store = new MemoryStore(), now = () => 0): { cache: ZoteroCache; store: MemoryStore } {
-  return { cache: new ZoteroCache(() => server, store, now), store };
+function make(
+  server: FakeServer | (() => FakeServer),
+  store = new MemoryStore(),
+  webFill: () => WebFill = () => "full",
+): { cache: ZoteroCache; store: MemoryStore } {
+  const current = typeof server === "function" ? server : () => server;
+  return { cache: new ZoteroCache(current, store, webFill), store };
 }
 
-const MINUTE = 60_000;
+/**
+ * zotero.org's view of the same library as the app: the same items, numbered its own way. Edits
+ * to one aren't seen by the other until a test copies them over, as Zotero's sync would.
+ */
+function twin(app: FakeServer, offset = 1000): FakeServer {
+  const web = new FakeServer();
+  web.libraries = new Map([...app.libraries].map(([id, items]) => [id, items.map((i) => ({ ...structuredClone(i), version: i.version + offset }))]));
+  web.groupNames = new Map(app.groupNames);
+  web.libraryVersion = app.libraryVersion + offset;
+  web.goWeb();
+  return web;
+}
+
+/** An app signed in as the key's user, and zotero.org with the same library; `use` picks where requests go. */
+function pair(app = library()): { app: FakeServer; web: FakeServer; use: (s: "app" | "web") => void; current: () => FakeServer } {
+  app.account = () => Promise.resolve("web:1");
+  const web = twin(app);
+  let now = app;
+  return { app, web, use: (s) => (now = s === "app" ? app : web), current: () => now };
+}
 
 describe("ZoteroCache", () => {
   it("fills every list from nothing, newest first, and saves it", async () => {
@@ -248,14 +255,15 @@ describe("ZoteroCache", () => {
     ]);
     const saved = store.records.get("")!;
     assert.equal(saved.format, CACHE_FORMAT);
-    assert.equal(saved.version, server.libraryVersion);
-    assert.equal(saved.authority, "app-1");
+    assert.equal(saved.appVersion, server.libraryVersion);
+    assert.equal(saved.app, "app-1");
+    assert.equal(saved.web, null);
     // Only the fields the picker uses are kept.
     assert.equal(saved.papers.records.get("JUMPER21")!.csl.abstract, undefined);
     assert.equal(saved.papers.records.get("JUMPER21")!.csl.DOI, undefined);
     assert.deepEqual(saved.papers.records.get("JUMPER21")!.csl.issued, { "date-parts": [[2021]] });
     // The note's version is kept, so it isn't fetched again, but it's no paper.
-    assert.equal(saved.papers.versions.get("NOTE0001"), 5);
+    assert.equal(saved.papers.app.get("NOTE0001"), 5);
     assert.equal(saved.papers.records.has("NOTE0001"), false);
   });
 
@@ -294,73 +302,6 @@ describe("ZoteroCache", () => {
     assert.equal(cache.searchHighlights("evoformer", 10).length, 1);
   });
 
-  it("refetches everything when the web takes over, searching the app's copy meanwhile", async () => {
-    const server = library();
-    const { cache, store } = make(server);
-    await cache.refresh();
-    // Set to the web alone.
-    server.web = true;
-    server.appFirst = false;
-    server.serverId = "web:1";
-    server.log = [];
-    let seenDuringFill = -1;
-    cache.onChange(() => {
-      if (seenDuringFill < 0) seenDuringFill = cache.search("attention").length;
-    });
-    await cache.refresh();
-    assert.equal(server.fetched().length, 4);
-    assert.equal(seenDuringFill, 1);
-    assert.equal(store.records.get("")!.authority, "web:1");
-  });
-
-  it("starts empty for another web user, even if their library can't be read", async () => {
-    const server = library();
-    server.web = true;
-    server.serverId = "web:1";
-    const { cache, store } = make(server);
-    await cache.refresh();
-    server.serverId = "web:2";
-    const versions = server.versions.bind(server);
-    server.versions = () => Promise.reject(new ZoteroError("Your Zotero API key can't read your personal library.", "http"));
-    await assert.rejects(cache.refresh());
-    assert.deepEqual(cache.search("attention"), []);
-    assert.equal(store.records.get("")!.papers.records.size, 0);
-    assert.equal(cache.searchHighlights("evoformer", 10).length, 0);
-    server.versions = versions;
-    await cache.refresh();
-    assert.equal(store.records.get("")!.authority, "web:2");
-  });
-
-  it("keeps what the app filled while the app is away, rather than refill from the web", async () => {
-    const server = library();
-    const { cache } = make(server);
-    await cache.refresh();
-    server.web = true;
-    server.serverId = "web:1";
-    server.log = [];
-    await cache.refresh();
-    assert.deepEqual(server.log, ["groups"]);
-    // Set to the web alone, the web takes over.
-    server.appFirst = false;
-    await cache.refresh();
-    assert.equal(server.fetched().length, 4);
-  });
-
-  it("fills from the web when the app never has, and hands over to the app when it answers", async () => {
-    const server = library();
-    server.web = true;
-    server.serverId = "web:1";
-    const { cache, store } = make(server);
-    await cache.refresh();
-    assert.equal(store.records.get("")!.authority, "web:1");
-    server.web = false;
-    server.serverId = "app-1";
-    server.log = [];
-    await cache.refresh();
-    assert.equal(server.fetched().length, 4);
-    assert.equal(store.records.get("")!.authority, "app-1");
-  });
-
   it("syncs groups, and drops a group the user left", async () => {
     const server = library();
     server.groupNames.set("4711", "Lab group");
@@ -381,7 +322,7 @@ describe("ZoteroCache", () => {
     server.hide.add("HL000001");
     const { cache, store } = make(server);
     await cache.refresh();
-    assert.equal(store.records.get("")!.version, null);
+    assert.equal(store.records.get("")!.appVersion, null);
     assert.equal(cache.searchHighlights("evoformer", 10).length, 0);
     server.hide.clear();
     server.log = [];
@@ -438,38 +379,6 @@ describe("ZoteroCache", () => {
     await assert.rejects(cache.reload());
     assert.equal(cache.search("alphafold").length, 1);
     assert.equal(store.records.get("")!.papers.records.size, 2);
-  });
-
-  it("while the app is away, the web fills what the app didn't finish, and leaves the rest", async () => {
-    const server = library();
-    server.groupNames.set("4711", "Lab group");
-    server.libraries.set("4711", [paper("GROUP001", "Group paper", "Lee")]);
-    const items = server.items.bind(server);
-    // The app quits during the group's fill.
-    server.items = (groupId, kind, keys) =>
-      groupId === "4711" ? Promise.reject(new ZoteroError("Could not reach Zotero.", "unreachable")) : items(groupId, kind, keys);
-    const { cache } = make(server);
-    await cache.refresh();
-    assert.equal(cache.search("group paper").length, 0);
-    server.items = items;
-    server.web = true;
-    server.serverId = "web:1";
-    server.log = [];
-    await cache.refresh();
-    assert.equal(cache.search("group paper").length, 1);
-    // The personal library, which the app filled, is left alone.
-    assert.ok(server.log.every((l) => l === "groups" || l.includes("4711")));
-  });
-
-  it("while standing in for a finished app copy, a web error isn't reported", async () => {
-    const server = library();
-    const { cache } = make(server);
-    await cache.refresh();
-    server.web = true;
-    server.serverId = "web:1";
-    server.fail = new ZoteroError("Zotero's web API did not answer within 15 s.", "unreachable");
-    await cache.refresh();
-    assert.equal(cache.lastError, null);
   });
 
   it("before Zotero 10, an unchanged sync saves nothing, even with a recent standalone note", async () => {
@@ -549,7 +458,7 @@ describe("ZoteroCache", () => {
     const { cache, store } = make(server);
     await cache.refresh();
     assert.equal(cache.lastError, null);
-    assert.equal(store.records.get("")!.authority, "app-2");
+    assert.equal(store.records.get("")!.app, "app-2");
     assert.equal(cache.searchHighlights("evoformer", 10).length, 1);
     assert.equal(cache.search("attention").length, 1);
   });
@@ -652,21 +561,20 @@ describe("ZoteroCache", () => {
   it("a list that can't be saved doesn't let the saved version run ahead of it", async () => {
     const server = library();
     server.goWeb();
-    server.appFirst = false;
     const store = new MemoryStore();
     const { cache } = make(server, store);
     await cache.refresh();
-    const before = store.records.get("")!.version;
+    const before = store.records.get("")!.webVersion;
     server.edit("HL000001", (i) => (i.data.annotationText = "the Evoformer trunk"));
     const save = store.save.bind(store);
     store.save = (record, kinds) => (kinds.length ? Promise.reject(new Error("quota")) : save(record, kinds));
     await cache.refresh();
-    assert.equal(store.records.get("")!.version, before);
+    assert.equal(store.records.get("")!.webVersion, before);
     // The list goes with the next save, here a later change.
     store.save = save;
     server.edit("JUMPER21", (i) => (i.csljson = { ...i.csljson!, title: "AlphaFold 2" }));
     await cache.refresh();
-    assert.equal(store.records.get("")!.version, server.libraryVersion);
+    assert.equal(store.records.get("")!.webVersion, server.libraryVersion);
     const restarted = make(server, store).cache;
     server.log = [];
     await restarted.refresh();
@@ -737,18 +645,6 @@ describe("ZoteroCache", () => {
     assert.ok(peak <= 8, `peak ${peak}`);
   });
 
-  it("forgets a version noted for another app profile", async () => {
-    const server = library();
-    server.noteWeb();
-    const { cache, store } = make(server);
-    await cache.refresh();
-    assert.ok(store.records.get("")!.webNoted);
-    server.goApp("app-2");
-    server.webVersion = undefined;
-    await cache.refresh();
-    assert.equal(store.records.get("")!.webNoted, undefined);
-  });
-
   it("reports how far a first fill has got", async () => {
     const server = library();
     const { cache } = make(server);
@@ -761,279 +657,9 @@ describe("ZoteroCache", () => {
     assert.ok(seen.length > 0);
     assert.equal(cache.loading(), null);
   });
-  describe("hand-over to zotero.org", () => {
-    /** An app-filled library with zotero.org's version noted at minute 0 and the app synced at `at`. */
-    async function handedOver(at: number) {
-      const server = library();
-      server.noteWeb();
-      let clock = 0;
-      const { cache, store } = make(server, new MemoryStore(), () => clock);
-      await cache.refresh();
-      clock = at;
-      await cache.refresh();
-      return { server, cache, store, setClock: (t: number) => (clock = t) };
-    }
-
-    it("fetches only what changed on zotero.org since the version noted, and drops deletions", async () => {
-      const { server, cache, store } = await handedOver(6 * MINUTE);
-      server.edit("HL000001", (i) => (i.data.annotationText = "the Evoformer trunk"));
-      server.remove("VASWANI7");
-      server.add(highlight("HL000003", "PDF00001", "invariant point attention", server.libraryVersion + 1));
-      server.goWeb();
-      server.log = [];
-      await cache.refresh();
-      // No full lists: changes and deletions since the noted version, then those items by key.
-      assert.ok(!server.log.some((l) => l.startsWith("versions")));
-      assert.deepEqual(server.fetched(), ["items  highlights HL000001,HL000003"]);
-      assert.equal(cache.searchHighlights("trunk", 10).length, 1);
-      assert.equal(cache.searchHighlights("invariant", 10).length, 1);
-      assert.deepEqual(cache.search("attention is all"), []);
-      assert.equal(store.records.get("")!.authority, "web:1");
-      // And keeps current the same way.
-      server.edit("JUMPER21", (i) => (i.csljson = { ...i.csljson!, title: "AlphaFold 2" }));
-      server.log = [];
-      await cache.refresh();
-      assert.deepEqual(server.fetched(), ["items  papers JUMPER21"]);
-      assert.equal(cache.search("alphafold 2").length, 1);
-    });
-
-    it("doesn't take over when the app hadn't caught up with zotero.org", async () => {
-      const server = library();
-      server.noteWeb();
-      server.appBehind = true;
-      const { cache } = make(server);
-      await cache.refresh();
-      server.goWeb();
-      server.log = [];
-      await cache.refresh();
-      assert.deepEqual(server.log, ["groups"]);
-    });
-
-    it("hands back to the app, which refetches only what came from the web", async () => {
-      const { server, cache } = await handedOver(6 * MINUTE);
-      server.edit("HL000001", (i) => (i.data.annotationText = "the Evoformer trunk"));
-      server.goWeb();
-      await cache.refresh();
-      server.goApp();
-      server.log = [];
-      await cache.refresh();
-      assert.deepEqual(server.fetched(), ["items  highlights HL000001"]);
-      assert.equal(cache.searchHighlights("trunk", 10).length, 1);
-    });
-
-    it("Reload while zotero.org stands in refills from zotero.org, then the app refills on its return", async () => {
-      const { server, cache, store } = await handedOver(6 * MINUTE);
-      server.goWeb();
-      await cache.refresh();
-      server.log = [];
-      await cache.reload();
-      assert.ok(server.log.some((l) => l.startsWith("versions")), "full lists from the web");
-      assert.ok(!server.log.some((l) => l.startsWith("changed")), "not a hand-over");
-      assert.equal(store.records.get("")!.versionsFrom, "web:1");
-      assert.equal(cache.search("alphafold").length, 1);
-      server.goApp();
-      server.log = [];
-      await cache.refresh();
-      assert.ok(server.fetched().some((f) => f.includes("papers")), "the app fetches its items again");
-    });
-
-    it("hands over and back twice without losing anything", async () => {
-      const { server, cache, store, setClock } = await handedOver(6 * MINUTE);
-      for (let round = 1; round <= 2; round++) {
-        server.goWeb();
-        await cache.refresh();
-        assert.equal(cache.search("alphafold").length, 1, `web, round ${round}`);
-        assert.equal(cache.searchHighlights("evoformer", 10).length, 1, `web, round ${round}`);
-        server.goApp();
-        setClock(round * 10 * MINUTE);
-        await cache.refresh();
-        assert.equal(cache.search("alphafold").length, 1, `app, round ${round}`);
-        assert.ok(store.records.get("")!.webNoted, `noted again, round ${round}`);
-      }
-      assert.equal(store.records.get("")!.papers.records.size, 2);
-    });
-
-    it("a sync aimed at the app while it's closed leaves a copy from zotero.org as it is", async () => {
-      const { server, cache, store } = await handedOver(6 * MINUTE);
-      server.goWeb();
-      await cache.refresh();
-      const before = structuredClone(store.records.get("")!);
-      server.goApp();
-      server.fail = new ZoteroError("Could not reach Zotero.", "unreachable");
-      await cache.refresh().catch(() => {});
-      assert.equal(store.records.get("")!.authority, before.authority);
-      assert.equal(store.records.get("")!.version, before.version);
-      assert.equal(cache.search("alphafold").length, 1);
-    });
-
-    it("an app too slow to answer after it starts changes nothing until it answers", async () => {
-      const { server, cache, store } = await handedOver(6 * MINUTE);
-      server.goWeb();
-      await cache.refresh();
-      const authority = store.records.get("")!.authority;
-      server.goApp();
-      const groups = server.groups.bind(server);
-      server.groups = () => Promise.reject(new LocalTimeout("Zotero did not answer."));
-      server.log = [];
-      await cache.refresh().catch(() => {});
-      assert.deepEqual(server.log, []);
-      assert.equal(store.records.get("")!.authority, authority);
-      assert.equal(cache.search("alphafold").length, 1);
-      // Once it answers, the next sync hands back.
-      server.groups = groups;
-      await cache.refresh();
-      assert.equal(store.records.get("")!.authority, "app-1");
-      assert.equal(cache.lastError, null);
-    });
-
-    it("forgets the noted version once the app refuses the key's account", async () => {
-      const { server, cache, store, setClock } = await handedOver(6 * MINUTE);
-      assert.ok(store.records.get("")!.webNoted);
-      server.webVersion = () => Promise.reject(new ZoteroError("Only data for the logged-in user is available locally"));
-      setClock(20 * MINUTE);
-      await cache.refresh();
-      assert.equal(store.records.get("")!.webNoted, undefined);
-    });
-
-    it("Reload while zotero.org stands in doesn't hand over from the noted version", async () => {
-      const { server, cache } = await handedOver(6 * MINUTE);
-      server.goWeb();
-      server.log = [];
-      await cache.reload();
-      assert.ok(!server.log.some((l) => l.startsWith("changed")));
-      assert.equal(cache.search("alphafold").length, 1, "the app's copy is still searched");
-    });
-
-    it("a new key keeps the app's copy handed over to zotero.org, as the app's", async () => {
-      const { server, cache, store } = await handedOver(6 * MINUTE);
-      server.edit("HL000001", (i) => (i.data.annotationText = "the Evoformer trunk"));
-      server.goWeb();
-      await cache.refresh();
-      await cache.forgetWeb(null);
-      assert.equal(cache.search("alphafold").length, 1);
-      assert.equal(store.records.get("")!.authority, "app-1");
-      // The highlight fetched with the old key is gone until the app sends it.
-      assert.equal(cache.searchHighlights("evoformer", 10).length, 0);
-      // Back on the app, what came from the web is fetched from it again.
-      server.goApp();
-      server.log = [];
-      await cache.refresh();
-      assert.deepEqual(server.fetched(), ["items  highlights HL000001"]);
-    });
-
-    it("doesn't hand over a group the key no longer reads", async () => {
-      const server = library();
-      server.groupNames.set("4711", "Lab group");
-      server.libraries.set("4711", [paper("GROUP001", "Group paper", "Lee")]);
-      server.noteWeb();
-      const { cache, store } = make(server);
-      await cache.refresh();
-      assert.ok(store.records.get("4711")!.webNoted);
-      server.goWeb();
-      server.groupNames.clear();
-      await cache.refresh();
-      await cache.refresh();
-      assert.equal(store.records.get("4711")!.authority, "app-1");
-      assert.equal(cache.search("group paper").length, 1);
-    });
-
-    it("keeps a group handed over to zotero.org once the key stops reading it", async () => {
-      const server = library();
-      server.groupNames.set("4711", "Lab group");
-      server.libraries.set("4711", [paper("GROUP001", "Group paper", "Lee")]);
-      server.noteWeb();
-      const { cache, store } = make(server);
-      await cache.refresh();
-      server.goWeb();
-      await cache.refresh();
-      assert.equal(store.records.get("4711")!.authority, "web:1");
-      server.groupNames.clear();
-      await cache.refresh();
-      assert.ok(store.records.has("4711"));
-      assert.equal(cache.search("group paper").length, 1);
-    });
-
-    it("Reload while the app is closed leaves alone a group the key can't read", async () => {
-      const server = library();
-      server.groupNames.set("4711", "Lab group");
-      server.libraries.set("4711", [paper("GROUP001", "Group paper", "Lee")]);
-      const { cache, store } = make(server);
-      await cache.refresh();
-      server.goWeb();
-      server.groupNames.clear();
-      await cache.reload();
-      await cache.refresh();
-      assert.equal(store.records.get("4711")!.authority, "app-1");
-      assert.equal(cache.search("group paper").length, 1);
-    });
-
-    it("an app on another profile after zotero.org took over starts empty", async () => {
-      const { server, cache } = await handedOver(6 * MINUTE);
-      server.goWeb();
-      await cache.refresh();
-      // Another profile, whose library holds none of these items.
-      server.libraries.set("", [paper("OTHER001", "Another paper", "Smith", 3)]);
-      server.goApp("app-2");
-      await cache.refresh();
-      assert.deepEqual(cache.search("alphafold"), []);
-      assert.equal(cache.search("another paper").length, 1);
-    });
-
-    it("hides copies from zotero.org while a new key's user is looked up", async () => {
-      const { server, cache } = await handedOver(6 * MINUTE);
-      server.goWeb();
-      await cache.refresh();
-      let answer!: (user: string | null) => void;
-      const forgetting = cache.forgetWeb(new Promise((r) => (answer = r)));
-      await Promise.resolve();
-      assert.deepEqual(cache.search("alphafold"), []);
-      answer("web:1");
-      await forgetting;
-      assert.equal(cache.search("alphafold").length, 1, "the same user's copy is back");
-    });
-
-    it("drops an item moved to the trash on zotero.org", async () => {
-      const { server, cache } = await handedOver(6 * MINUTE);
-      server.goWeb();
-      server.edit("HL000002", () => {});
-      server.hide.add("HL000002");
-      await cache.refresh();
-      assert.equal(cache.searchHighlights("recycling", 10).length, 0);
-    });
-
-    it("needs the same zotero.org user as the one noted", async () => {
-      const { server, cache } = await handedOver(6 * MINUTE);
-      server.goWeb("web:2");
-      server.log = [];
-      await cache.refresh();
-      // Another user's zotero.org doesn't take over: the app's copy is searched as it is.
-      assert.deepEqual(server.log, ["groups"]);
-      assert.equal(cache.search("alphafold").length, 1);
-    });
-  });
-
-  it("while standing in for the app, drops a zotero.org copy of a group the key no longer reads", async () => {
-    const server = library();
-    const { cache, store } = make(server);
-    await cache.refresh();
-    // The app is gone, and a group it never had is filled from zotero.org.
-    server.groupNames.set("4711", "Lab group");
-    server.libraries.set("4711", [paper("GROUP001", "Group paper", "Lee")]);
-    server.goWeb();
-    await cache.refresh();
-    assert.equal(store.records.get("4711")!.authority, "web:1");
-    assert.equal(cache.search("group paper").length, 1);
-    server.groupNames.clear();
-    await cache.refresh();
-    assert.equal(store.records.has("4711"), false);
-    assert.deepEqual(cache.search("group paper"), []);
-    assert.equal(cache.search("alphafold").length, 1, "the app's copy of My Library stays");
-  });
-
   it("asks zotero.org once, not on every sync, for a file it doesn't send", async () => {
     const server = library();
     server.goWeb();
-    server.appFirst = false;
     const { cache } = make(server);
     await cache.refresh();
     // A new highlight on a file in the trash: zotero.org sends the highlight, not the file.
@@ -1050,7 +676,6 @@ describe("ZoteroCache", () => {
   it("keeps a copy filled from zotero.org current from its version, without full lists", async () => {
     const server = library();
     server.goWeb();
-    server.appFirst = false;
     const { cache } = make(server);
     await cache.refresh();
     server.edit("VASWANI7", (i) => (i.csljson = { ...i.csljson!, title: "Attention is still all you need" }));
@@ -1059,5 +684,274 @@ describe("ZoteroCache", () => {
     assert.ok(!server.log.some((l) => l.startsWith("versions")));
     assert.deepEqual(server.fetched(), ["items  papers VASWANI7"]);
     assert.equal(cache.search("still").length, 1);
+  });
+
+  describe("the app and zotero.org together", () => {
+    it("zotero.org fills a library the app filled, which stays searchable meanwhile", async () => {
+      const { web, use, current } = pair();
+      const { cache, store } = make(current);
+      await cache.refresh();
+      use("web");
+      let seenDuringFill = -1;
+      cache.onChange(() => {
+        if (seenDuringFill < 0) seenDuringFill = cache.search("attention").length;
+      });
+      await cache.refresh();
+      assert.equal(seenDuringFill, 1);
+      assert.equal(web.fetched().length, 4);
+      const saved = store.records.get("")!;
+      assert.equal(saved.app, "app-1");
+      assert.equal(saved.web, "web:1");
+      assert.equal(saved.webVersion, web.libraryVersion);
+      // Each keeps its own numbers.
+      assert.equal(saved.papers.app.get("JUMPER21"), 3);
+      assert.equal(saved.papers.web.get("JUMPER21"), 1003);
+      // Back to the app: nothing to fetch, and nothing asked of zotero.org.
+      use("app");
+      web.log = [];
+      await cache.refresh();
+      assert.deepEqual(web.log, []);
+      assert.equal(cache.search("alphafold").length, 1);
+    });
+
+    it("keeps an item added on the phone when the app answers before Zotero syncs it", async () => {
+      const { app, web, use, current } = pair();
+      const { cache } = make(current);
+      await cache.refresh();
+      use("web");
+      await cache.refresh();
+      web.add(paper("PHONE001", "Notes from the phone", "Okafor", web.libraryVersion + 1));
+      await cache.refresh();
+      assert.equal(cache.search("phone").length, 1);
+      use("app");
+      app.log = [];
+      await cache.refresh();
+      assert.equal(cache.search("phone").length, 1);
+      // Once Zotero syncs it, the app has it too, and fetches it once.
+      app.add(paper("PHONE001", "Notes from the phone", "Okafor", app.libraryVersion + 1));
+      await cache.refresh();
+      assert.deepEqual(app.fetched(), ["items  papers PHONE001"]);
+      assert.equal(cache.search("phone").length, 1);
+    });
+
+    it("zotero.org's first fill doesn't undo an edit the app hasn't uploaded", async () => {
+      const { app, use, current } = pair();
+      app.edit("HL000001", (i) => (i.data = { ...i.data, annotationText: "the Evoformer trunk", dateModified: "2025-01-01T00:00:00Z" }));
+      const { cache } = make(current);
+      await cache.refresh();
+      use("web");
+      await cache.refresh();
+      assert.equal(cache.searchHighlights("trunk", 10).length, 1);
+      assert.equal(cache.searchHighlights("exchanges", 10).length, 0);
+    });
+
+    it("an edit made just before quitting survives zotero.org's older copy", async () => {
+      const { app, web, use, current } = pair();
+      const { cache } = make(current);
+      await cache.refresh();
+      use("web");
+      await cache.refresh();
+      use("app");
+      // Two edits: the first reaches zotero.org, the second doesn't before Zotero quits.
+      app.edit("HL000002", (i) => (i.data = { ...i.data, annotationComment: "first", dateModified: "2025-01-01T00:00:00Z" }));
+      web.edit("HL000002", (i) => (i.data = { ...i.data, annotationComment: "first", dateModified: "2025-01-01T00:00:00Z" }));
+      app.edit("HL000002", (i) => (i.data = { ...i.data, annotationComment: "second", dateModified: "2025-01-02T00:00:00Z" }));
+      await cache.refresh();
+      use("web");
+      web.log = [];
+      await cache.refresh();
+      assert.deepEqual(web.fetched(), ["items  highlights HL000002"]);
+      assert.equal(cache.searchHighlights("second", 10).length, 1);
+      assert.equal(cache.searchHighlights("first", 10).length, 0);
+    });
+
+    it("a tag rename from zotero.org applies, though its date doesn't move", async () => {
+      const { web, use, current } = pair();
+      const { cache } = make(current);
+      await cache.refresh();
+      use("web");
+      await cache.refresh();
+      web.edit("HL000001", (i) => (i.data = { ...i.data, tags: [{ tag: "methods" }] }));
+      await cache.refresh();
+      assert.equal(cache.searchHighlights("methods", 10).length, 1);
+    });
+
+    it("a device whose clock runs ahead doesn't hide a later edit on the Mac", async () => {
+      const { app, web, use, current } = pair();
+      const { cache } = make(current);
+      await cache.refresh();
+      use("web");
+      await cache.refresh();
+      web.edit("HL000001", (i) => (i.data = { ...i.data, annotationComment: "from the fast clock", dateModified: "2030-01-01T00:00:00Z" }));
+      await cache.refresh();
+      assert.equal(cache.searchHighlights("fast clock", 10).length, 1);
+      use("app");
+      app.edit("HL000001", (i) => (i.data = { ...i.data, annotationComment: "edited on the mac", dateModified: "2025-06-01T00:00:00Z" }));
+      await cache.refresh();
+      assert.equal(cache.searchHighlights("edited mac", 10).length, 1);
+      assert.equal(cache.searchHighlights("fast clock", 10).length, 0);
+    });
+
+    it("a delete on either side stays deleted", async () => {
+      const { app, web, use, current } = pair();
+      const { cache } = make(current);
+      await cache.refresh();
+      use("web");
+      await cache.refresh();
+      // Deleted on another device: gone from zotero.org, still in the app until Zotero syncs.
+      web.remove("VASWANI7");
+      await cache.refresh();
+      assert.deepEqual(cache.search("attention"), []);
+      use("app");
+      app.log = [];
+      await cache.refresh();
+      assert.deepEqual(cache.search("attention"), []);
+      assert.deepEqual(app.fetched(), []);
+      // Deleted in the app: gone, and zotero.org, which hasn't heard yet, doesn't bring it back.
+      app.remove("JUMPER21");
+      await cache.refresh();
+      assert.deepEqual(cache.search("alphafold"), []);
+      use("web");
+      await cache.refresh();
+      assert.deepEqual(cache.search("alphafold"), []);
+    });
+
+    it("My Library takes zotero.org's items only when the app is signed in as the key's user", async () => {
+      const { app, web, use, current } = pair();
+      app.account = () => Promise.resolve(null);
+      web.add(paper("PHONE001", "Notes from the phone", "Okafor", web.libraryVersion + 1));
+      const { cache } = make(current);
+      await cache.refresh();
+      use("web");
+      web.log = [];
+      await cache.refresh();
+      assert.ok(!web.log.some((l) => l.startsWith("versions  ") || l.startsWith("items  ")), web.log.join("; "));
+      assert.deepEqual(cache.search("phone"), []);
+      assert.equal(cache.search("alphafold").length, 1);
+    });
+
+    it("drops zotero.org's items from My Library once the app turns out to be another account", async () => {
+      const { app, web, use, current } = pair();
+      app.account = () => Promise.resolve(null);
+      web.add(paper("PHONE001", "Notes from the phone", "Okafor", web.libraryVersion + 1));
+      use("web");
+      const { cache, store } = make(current);
+      await cache.refresh();
+      assert.equal(cache.search("phone").length, 1);
+      use("app");
+      await cache.refresh();
+      assert.deepEqual(cache.search("phone"), []);
+      assert.equal(cache.search("alphafold").length, 1);
+      assert.equal(store.records.get("")!.web, null);
+    });
+
+    it("leaves My Library to the app while the app's account isn't known", async () => {
+      const { app, web, use, current } = pair();
+      app.account = undefined;
+      const { cache } = make(current);
+      await cache.refresh();
+      use("web");
+      web.log = [];
+      await cache.refresh();
+      assert.deepEqual(web.fetched(), []);
+    });
+
+    it("in gaps mode, zotero.org's first fill fetches only what the copy lacks", async () => {
+      const { web, use, current } = pair();
+      web.add(paper("PHONE001", "Notes from the phone", "Okafor", web.libraryVersion + 1));
+      const { cache, store } = make(current, new MemoryStore(), () => "gaps");
+      await cache.refresh();
+      use("web");
+      web.log = [];
+      await cache.refresh();
+      assert.deepEqual(web.fetched(), ["items  papers PHONE001"]);
+      assert.equal(cache.search("phone").length, 1);
+      // And then it keeps up from its version as usual.
+      assert.equal(store.records.get("")!.webVersion, web.libraryVersion);
+      web.edit("VASWANI7", (i) => (i.csljson = { ...i.csljson!, title: "Attention is still all you need" }));
+      web.log = [];
+      await cache.refresh();
+      assert.deepEqual(web.fetched(), ["items  papers VASWANI7"]);
+    });
+
+    it("Reload with the app open drops what the app doesn't list, and zotero.org brings it back", async () => {
+      const { web, use, current } = pair();
+      const { cache } = make(current);
+      await cache.refresh();
+      use("web");
+      await cache.refresh();
+      web.add(paper("PHONE001", "Notes from the phone", "Okafor", web.libraryVersion + 1));
+      await cache.refresh();
+      use("app");
+      await cache.reload();
+      assert.deepEqual(cache.search("phone"), []);
+      assert.equal(cache.search("alphafold").length, 1);
+      use("web");
+      await cache.refresh();
+      assert.equal(cache.search("phone").length, 1);
+    });
+
+    it("a key change keeps what the app showed, and drops what only zotero.org did", async () => {
+      const { web, use, current } = pair();
+      const { cache, store } = make(current);
+      await cache.refresh();
+      use("web");
+      web.add(paper("PHONE001", "Notes from the phone", "Okafor", web.libraryVersion + 1));
+      await cache.refresh();
+      await cache.forgetWeb("web:2");
+      assert.deepEqual(cache.search("phone"), []);
+      assert.equal(cache.search("alphafold").length, 1);
+      assert.equal(store.records.get("")!.web, null);
+      assert.equal(store.records.get("")!.papers.web.size, 0);
+    });
+
+    it("another app profile drops what only the old one showed", async () => {
+      const { app, use, current } = pair();
+      app.add(paper("APPONLY1", "Never synced", "Ng", app.libraryVersion + 1));
+      const { cache } = make(current);
+      await cache.refresh();
+      use("web");
+      await cache.refresh();
+      use("app");
+      app.serverId = "app-2";
+      app.libraries.set("", app.libraries.get("")!.filter((i) => i.key !== "APPONLY1"));
+      await cache.refresh();
+      assert.deepEqual(cache.search("never synced"), []);
+      assert.equal(cache.search("alphafold").length, 1);
+    });
+
+    it("a group the key can't read stays the app's", async () => {
+      const app = library();
+      app.groupNames.set("4711", "Lab group");
+      app.libraries.set("4711", [paper("GROUP001", "Group paper", "Lee")]);
+      const { web, use, current } = pair(app);
+      web.groupNames.clear();
+      const { cache, store } = make(current);
+      await cache.refresh();
+      use("web");
+      web.log = [];
+      await cache.refresh();
+      assert.ok(!web.log.some((l) => l.includes("4711")));
+      assert.equal(cache.search("group paper").length, 1);
+      assert.equal(store.records.get("4711")!.web, null);
+    });
+
+    it("a group zotero.org no longer lists keeps the app's items, and loses only zotero.org's", async () => {
+      const app = library();
+      app.groupNames.set("4711", "Lab group");
+      app.libraries.set("4711", [paper("GROUP001", "Group paper", "Lee")]);
+      const { web, use, current } = pair(app);
+      web.add(paper("GROUP002", "Second group paper", "Lee", web.libraryVersion + 1), "4711");
+      const { cache, store } = make(current);
+      await cache.refresh();
+      use("web");
+      await cache.refresh();
+      assert.equal(cache.search("group paper").length, 2);
+      web.groupNames.clear();
+      await cache.refresh();
+      assert.deepEqual(cache.search("second group"), []);
+      assert.equal(cache.search("group paper").length, 1);
+      assert.equal(store.records.get("4711")!.web, null);
+    });
   });
 });

@@ -366,7 +366,6 @@ export class ZoteroClient {
     const include = (kind: Kind) => (kind === "papers" ? "data,csljson" : "data");
     return {
       web,
-      appFirst: this.options.getSource() === "auto",
       // The web API takes at most 50 keys a request.
       batch: web ? 50 : 200,
       pageSize: web ? 100 : 1000,
@@ -421,34 +420,27 @@ export class ZoteroClient {
             },
           }
         : {}),
-      // While the app is in charge in auto mode, note zotero.org's version for a quick hand-over.
-      ...(!web && this.options.getSource() === "auto" && this.options.getApiKey()
+      // With an API key: whether the app is signed in as the key's user, so My Library takes
+      // zotero.org's items only if it's the same account's.
+      ...(!web && this.options.getSource() !== "local" && this.options.getApiKey()
         ? {
-            webVersion: async (groupId: string | null, appVersion: number) => {
-              // A group the key can't read would answer 403 every time; don't ask.
+            account: async (): Promise<string | null | undefined> => {
               const key = this.options.getApiKey();
-              const access = key ? await this.access(key) : null;
-              if (!access || (groupId !== null && !canReadGroup(access, groupId))) {
-                throw new ZoteroError("The Zotero API key can't read this library");
+              if (!key) return undefined;
+              let user: number;
+              try {
+                user = (await this.access(key)).userId;
+              } catch {
+                // zotero.org out of reach, or a bad key: can't tell.
+                return undefined;
               }
-              // zotero.org's latest edited item: if the app has it as edited, the app synced after it
-              // was uploaded, so it has everything up to that item's version (later deletions and
-              // the like are past it, and fetched at a hand-over). It doesn't if its sync is off.
-              const lib = this.libraryPath(groupId);
-              const res = await this.sendWeb(`${lib}/items`, { limit: "1", sort: "dateModified", direction: "desc" }, {}, false);
-              const latest = (res.json as ApiItem[])[0];
-              // Nothing untrashed on zotero.org: no item to tell how far the app has got.
-              if (!latest || latest.version === undefined) return null;
-              // My Library is the key's user's only if the app syncs as that user: the app answers
-              // for /users/<id> only when <id> is the account it's signed in to.
-              const appLib = groupId === null ? `/users/${access.userId}` : lib;
-              const app = await this.sendLocal(`${appLib}/items`, { itemKey: latest.key, includeTrashed: "1" }, {}, false);
-              // The app changed since the cache read it: what it has now isn't all in the cache.
-              if (Number(header(app, "Last-Modified-Version")) !== appVersion) return null;
-              // Asking by key also brings the item's children: pick the item itself.
-              const mine = (app.json as ApiItem[]).find((i) => i.key === latest.key);
-              if (mine?.data.dateModified !== latest.data.dateModified) return null;
-              return { user: `web:${access.userId}`, version: latest.version };
+              try {
+                // The app answers for /users/<id> only when <id> is the account it's signed in to.
+                await this.sendLocal(`/users/${user}/items/top`, { format: "versions", limit: "1" }, {}, false);
+                return `web:${user}`;
+              } catch (e) {
+                return e instanceof ZoteroError && e.kind === "http" ? null : undefined;
+              }
             },
           }
         : {}),
