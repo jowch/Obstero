@@ -128,8 +128,6 @@ const PARALLEL = 4;
 const RECENT = 50;
 /** Items built between pauses while reading the saved copy */
 const SLICE = 500;
-/** Retries when the authority changes mid-sync */
-const MAX_AGAIN = 3;
 
 export class ZoteroCache {
   /** True once there is something to search: a saved copy, or a library synced */
@@ -276,16 +274,16 @@ export class ZoteroCache {
   }
 
   private async run(): Promise<void> {
-    for (let attempt = 0; ; attempt++) {
+    for (;;) {
       this.again = false;
       try {
         await this.sync();
       } catch (e) {
         // A sync asked for by sourceChanged() still runs, even when this one failed.
-        if (!this.again || this.destroyed || attempt >= MAX_AGAIN) throw e;
+        if (!this.again || this.destroyed) throw e;
         continue;
       }
-      if (!this.again || this.destroyed || attempt >= MAX_AGAIN) return;
+      if (!this.again || this.destroyed) return;
     }
   }
 
@@ -382,7 +380,10 @@ export class ZoteroCache {
     this.filling = null;
     if (generation !== this.generation) return;
     // Standing in with nothing to fill: a web error here is no news, the app's copy is in use.
-    if (standIn && !results.length) return;
+    if (standIn && !results.length) {
+      this.lastError = null;
+      return;
+    }
     const failure =
       results.find((r): r is PromiseRejectedResult => r.status === "rejected") ??
       (groupsError ? { status: "rejected" as const, reason: groupsError } : undefined);
