@@ -694,10 +694,8 @@ export class ZoteroClient {
       res = await this.sendLocal(`${this.libraryPath(groupId)}/items`, params, {}, false);
     } catch (e) {
       if (!(await this.shouldFallBack(e))) throw e;
-      let found;
       try {
-        // The search can answer from nothing after a short wait: make sure the web answers at all
-        // before moving to it.
+        // Make sure the web answers at all before moving to it.
         await this.sendWeb("/users/0/items/top", { limit: "1" }, {}, false);
       } catch (web) {
         throw bothFailed(web);

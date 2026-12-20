@@ -58,7 +58,9 @@ export class CitationModal extends SuggestModal<Suggestion> {
   private shown = 0;
   private unsubscribe: (() => void) | null = null;
   /** Annotation results for the last query Zotero answered, or its error */
-  private annotationResults: { query: string; results: Suggestion[]; error: string | null } | null = null;
+  /** unindexed: some annotations were left out because the item index didn't have their item yet */
+  private annotationResults: { query: string; results: Suggestion[]; error: string | null; unindexed: boolean } | null =
+    null;
   private unsubscribeProgress: (() => void) | null = null;
   private annotationTimer: number | null = null;
   /** Bumped per annotation search, so a late answer to an older query is dropped */
@@ -112,6 +114,12 @@ export class CitationModal extends SuggestModal<Suggestion> {
     // Re-run the query only while the list is empty (loading, or nothing matched yet), so a refresh
     // landing late never moves the selection the user is arrowing through.
     this.unsubscribe = this.index.onChange(() => {
+      // Highlights left out for want of their item may have it now.
+      if (this.annotationResults?.unindexed) {
+        this.annotationResults = null;
+        if (this.mode === "annotations") this.inputEl.dispatchEvent(new Event("input"));
+        return;
+      }
       if (this.shown === 0) this.inputEl.dispatchEvent(new Event("input"));
     });
     this.index.refresh().catch(() => {});
@@ -205,6 +213,7 @@ export class CitationModal extends SuggestModal<Suggestion> {
   private async searchAnnotations(query: string, seq: number): Promise<void> {
     let results: Suggestion[] = [];
     let error: string | null = null;
+    let unindexed = false;
     try {
       const search = (libraries: (string | null)[]) =>
         Promise.allSettled(libraries.map((groupId) => this.zotero.searchAnnotations(groupId, query, ANNOTATION_LIMIT)));
@@ -230,6 +239,7 @@ export class CitationModal extends SuggestModal<Suggestion> {
           if (!annotation.parentKey) continue;
           const entry = this.index.entry({ groupId: annotation.ref.groupId, key: annotation.parentKey });
           if (entry) results.push({ kind: "annotation", annotation, entry });
+          else unindexed = true;
         }
       }
       results = results.slice(0, this.limit);
@@ -238,7 +248,7 @@ export class CitationModal extends SuggestModal<Suggestion> {
     }
     if (seq !== this.annotationSeq) return;
     this.annotationPending = null;
-    this.annotationResults = { query, results, error };
+    this.annotationResults = { query, results, error, unindexed };
     if (this.mode !== "annotations") return;
     this.showInstructions(null);
     if (this.inputEl.value.trim() === query) this.inputEl.dispatchEvent(new Event("input"));
