@@ -244,7 +244,10 @@ export class ZoteroClient {
       }
     }
     try {
-      return await this.sendLocal(path, params, headers, slow);
+      const res = await this.sendLocal(path, params, headers, slow);
+      // The app formatted this one: it is warm, whatever the warm-up request is doing.
+      if (formatted) this.markWarm();
+      return res;
     } catch (e) {
       if (!this.canFallBack(e)) throw e;
       // Zotero away: this request and the ones after it go to the web. Zotero running but stuck on
@@ -301,6 +304,18 @@ export class ZoteroClient {
     return this.options.getSource() === "auto" && !!this.options.getApiKey();
   }
 
+  /** The app formatted something: use it again, and refetch what the web formatted meanwhile. */
+  private markWarm(): void {
+    if (this.localWarm || this.target() !== "local") return;
+    this.localWarm = true;
+    this.warmedAt = Date.now();
+    if (!this.webStoodIn) return;
+    this.webStoodIn = false;
+    // Entries formatted by the web meanwhile, and items the web didn't have yet, come from the
+    // app now: tell listeners so they fetch again.
+    this.warmListeners.forEach((l) => l());
+  }
+
   /** Sends one formatted request to the app in the background, so it is warm before Zite relies on it. */
   private warmUp(): void {
     this.localWarm = false;
@@ -309,16 +324,7 @@ export class ZoteroClient {
     // on its first citation.
     // In a library Zite formats items from: an empty personal library would answer at once, cold or not.
     const params = { limit: "1", include: "data,csljson,bib,citation", style: this.getStyle() };
-    const warmed = () => {
-      if (this.localWarm || this.target() !== "local") return;
-      this.localWarm = true;
-      this.warmedAt = Date.now();
-      if (!this.webStoodIn) return;
-      this.webStoodIn = false;
-      // Entries formatted by the web meanwhile, and items the web didn't have yet, come from the
-      // app now: tell listeners so they fetch again.
-      this.warmListeners.forEach((l) => l());
-    };
+    const warmed = () => this.markWarm();
     // A short timeout: a cold app (or one not listening yet) is tried again at the next probe, 15 s on,
     // rather than this one request holding the warm-up for 30 s.
     this.warming = this.sendLocal(`${this.formattedLibrary}/items/top`, params, {}, WARM_TIMEOUT_MS)
