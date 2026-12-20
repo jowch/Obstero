@@ -452,11 +452,11 @@ export class ZoteroCache {
         record.webNoted = undefined;
         // Filled again by whichever Zotero is in use, zotero.org too if it stands in.
         record.filled = false;
-        this.reloads++;
         // And a new one can be noted at once.
         this.webAsked.delete(record.id);
         for (const kind of KINDS) record[kind].versions = new Map();
       }
+      this.reloads++;
     }
     const raw = this.server();
     if (!raw || this.destroyed) return;
@@ -805,9 +805,11 @@ export class ZoteroCache {
     for (const kind of KINDS) {
       let keys = lists[kind];
       if (kind === "files") {
-        // Files that hold highlights: those that changed, and those new highlights are on.
+        // Files that hold highlights: those that changed, and unknown ones the highlights just
+        // fetched are on (not every unknown one each time: a file in the trash is never sent).
         const needed = new Set([...record.highlights.records.values()].map((h) => h.file));
-        keys = [...new Set([...keys.filter((k) => needed.has(k)), ...[...needed].filter((k) => !record.files.records.has(k))])];
+        const fresh = lists.highlights.map((k) => record.highlights.records.get(k)?.file).filter((f) => f !== undefined);
+        keys = [...new Set([...keys.filter((k) => needed.has(k)), ...fresh.filter((k) => !record.files.records.has(k))])];
       }
       const batches: string[][] = [];
       for (let i = 0; i < keys.length; i += server.batch) batches.push(keys.slice(i, i + server.batch));

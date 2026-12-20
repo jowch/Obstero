@@ -1030,6 +1030,23 @@ describe("ZoteroCache", () => {
     assert.equal(cache.search("alphafold").length, 1, "the app's copy of My Library stays");
   });
 
+  it("asks zotero.org once, not on every sync, for a file it doesn't send", async () => {
+    const server = library();
+    server.goWeb();
+    server.appFirst = false;
+    const { cache } = make(server);
+    await cache.refresh();
+    // A new highlight on a file in the trash: zotero.org sends the highlight, not the file.
+    server.add(file("PDF00002", "VASWANI7", server.libraryVersion + 1));
+    server.add(highlight("HL000003", "PDF00002", "scaled dot-product", server.libraryVersion + 1));
+    server.hide.add("PDF00002");
+    await cache.refresh();
+    server.edit("JUMPER21", (i) => (i.csljson = { ...i.csljson!, title: "AlphaFold 2" }));
+    server.log = [];
+    await cache.refresh();
+    assert.deepEqual(server.fetched(), ["items  papers JUMPER21"]);
+  });
+
   it("keeps a copy filled from zotero.org current from its version, without full lists", async () => {
     const server = library();
     server.goWeb();
