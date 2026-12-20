@@ -485,6 +485,29 @@ describe("ZoteroCache", () => {
     assert.equal(server.fetched().length, 4);
   });
 
+  it("a sync under way when the key changes doesn't save the old user's library back", async () => {
+    const server = library();
+    server.web = true;
+    server.serverId = "web:1";
+    const { cache, store } = make(server);
+    await cache.refresh();
+    server.remove("VASWANI7");
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const versions = server.versions.bind(server);
+    server.versions = async (g, kind, since) => {
+      const answer = await versions(g, kind, since);
+      if (kind === "highlights") await gate;
+      return answer;
+    };
+    const sync = cache.refresh();
+    await new Promise((r) => setTimeout(r, 0));
+    await cache.forgetWeb();
+    release();
+    await sync;
+    assert.equal(store.records.size, 0);
+  });
+
   it("forgets what came from the web after a key change", async () => {
     const server = library();
     server.web = true;

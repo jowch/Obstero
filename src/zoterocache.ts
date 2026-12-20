@@ -140,7 +140,7 @@ export class ZoteroCache {
   private again = false;
   /** Set by reload(): the next sync forgets every version, so everything is fetched again */
   private refetch = false;
-  /** Bumped by destroy(), so a sync started before stops applying what it reads */
+  /** Bumped by forgetWeb() and destroy(), so a sync started before stops applying what it reads */
   private generation = 0;
   private listeners = new Set<() => void>();
   private flat: PickerEntry[] | null = null;
@@ -251,6 +251,8 @@ export class ZoteroCache {
   /** Drops, here and saved, every library read from zotero.org: after a key change, it may be another user's. */
   async forgetWeb(): Promise<void> {
     await (this.loaded ??= this.load());
+    // A sync under way may hold one of them: stop it saving it back.
+    this.generation++;
     for (const [id, lib] of [...this.libraries]) {
       if (!lib.record.authority.startsWith("web:")) continue;
       this.libraries.delete(id);
