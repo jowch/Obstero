@@ -78,8 +78,10 @@ export interface CacheServer {
   web: boolean;
   /** The source setting puts the app first (auto): the web doesn't replace what the app filled */
   appFirst: boolean;
-  /** Keys per request */
+  /** Keys per request when fetching by key */
   batch: number;
+  /** Items per page when filling */
+  pageSize: number;
   /** Which Zotero this is, known once it has answered: the app's server ID, or web:<user ID> */
   id(): string | null;
   /** Whether versions move on every edit: the web, and the app from Zotero 10 */
@@ -93,6 +95,8 @@ export interface CacheServer {
   ): Promise<{ version: number | null; versions: Record<string, number> } | null>;
   /** Items by key; keys Zotero doesn't return (deleted meanwhile) are left out. */
   items(groupId: string | null, kind: Kind, keys: string[]): Promise<RawItem[]>;
+  /** One page of a kind, most recently modified first. Pages may shift as items change. */
+  page(groupId: string | null, kind: Kind, start: number, limit: number): Promise<RawItem[]>;
   /** The most recently modified items of a kind, newest first */
   recent(groupId: string | null, kind: Kind, limit: number): Promise<RawItem[]>;
 }
@@ -117,6 +121,8 @@ const KINDS: Kind[] = ["files", "papers", "highlights"];
 const PARALLEL = 4;
 /** Before Zotero 10, versions miss local edits: also recheck this many recently modified items. */
 const RECENT = 50;
+/** Items built between pauses while reading the saved copy */
+const SLICE = 500;
 /** Retries when the authority changes mid-sync */
 const MAX_AGAIN = 3;
 
@@ -279,9 +285,11 @@ export class ZoteroCache {
     } catch {
       // Unreadable (storage off, say): fill from Zotero as if new.
     }
-    if (generation !== this.generation) return;
     for (const record of records) {
-      if (record.format === CACHE_FORMAT) this.libraries.set(record.id, this.open(record));
+      if (record.format !== CACHE_FORMAT) continue;
+      const lib = await this.open(record);
+      if (generation !== this.generation) return;
+      this.libraries.set(record.id, lib);
     }
     if (this.libraries.size) {
       this.ready = true;
@@ -289,11 +297,18 @@ export class ZoteroCache {
     }
   }
 
-  /** Builds what searches need from a saved library. */
-  private open(record: LibraryRecord): Library {
+  /** Builds what searches need from a saved library, a slice at a time so Obsidian stays responsive. */
+  private async open(record: LibraryRecord): Promise<Library> {
     const lib: Library = { record, entries: new Map(), folded: new Map() };
-    for (const [key, paper] of record.papers.records) lib.entries.set(key, paperEntry(record, key, paper));
-    for (const [key, h] of record.highlights.records) lib.folded.set(key, foldHighlight(h));
+    let n = 0;
+    for (const [key, paper] of record.papers.records) {
+      lib.entries.set(key, paperEntry(record, key, paper));
+      if (++n % SLICE === 0) await pause();
+    }
+    for (const [key, h] of record.highlights.records) {
+      lib.folded.set(key, foldHighlight(h));
+      if (++n % SLICE === 0) await pause();
+    }
     return lib;
   }
 
@@ -405,10 +420,38 @@ export class ZoteroCache {
         store.versions.delete(key);
         if (this.remove(lib, kind, key)) changed = true;
       }
-      // Newest first, so a long fill brings the recent ones first.
-      const stale = [...listed].filter(([key, v]) => store.versions.get(key) !== v).sort((a, b) => b[1] - a[1]);
+      const isStale = ([key, v]: [string, number]) => store.versions.get(key) !== v;
+      let stale = [...listed].filter(isStale);
       const fill = store.versions.size === 0 && stale.length > 0;
       if (fill) this.filling = { done: this.filling?.done ?? 0, total: (this.filling?.total ?? 0) + stale.length };
+      const landed = (n: number) => {
+        if (fill && this.filling) this.filling.done = Math.min(this.filling.done + n, this.filling.total);
+        changed = true;
+        this.ready = true;
+        this.changed();
+      };
+      // Many to fetch (a fill): pages are far cheaper than keys. Pages can shift as items change
+      // meanwhile, so what they miss is fetched by key below.
+      if (stale.length > server.pageSize) {
+        for (let start = 0; ; start += server.pageSize * PARALLEL) {
+          const starts = Array.from({ length: PARALLEL }, (_, i) => start + i * server.pageSize);
+          const pages = await Promise.all(starts.map((s) => server.page(groupId, kind, s, server.pageSize)));
+          if (generation !== this.generation) return;
+          let n = 0;
+          for (const item of pages.flat()) {
+            // Added after the list was read: the next sync has it.
+            if (!listed.has(item.key) || store.versions.get(item.key) === item.version) continue;
+            store.versions.set(item.key, item.version);
+            this.apply(lib, kind, item);
+            n++;
+          }
+          landed(n);
+          if (pages.some((p) => p.length < server.pageSize) || n === 0) break;
+        }
+        stale = [...listed].filter(isStale);
+      }
+      // Newest first, so a long fill brings the recent ones first.
+      stale.sort((a, b) => b[1] - a[1]);
       const batches: string[][] = [];
       for (let i = 0; i < stale.length; i += server.batch) batches.push(stale.slice(i, i + server.batch).map(([key]) => key));
       for (let i = 0; i < batches.length; i += PARALLEL) {
@@ -416,23 +459,19 @@ export class ZoteroCache {
         const answers = await Promise.all(round.map((keys) => server.items(groupId, kind, keys)));
         if (generation !== this.generation) return;
         round.forEach((keys, j) => {
-          const got = new Set<string>();
+          const wanted = new Set(keys);
           for (const item of answers[j]) {
-            if (!keys.includes(item.key)) continue;
-            got.add(item.key);
+            if (!wanted.delete(item.key)) continue;
             store.versions.set(item.key, item.version);
             this.apply(lib, kind, item);
           }
           // Listed but not sent: deleted meanwhile, or no longer this kind. The next sync looks again.
-          for (const key of keys) {
-            if (got.has(key)) continue;
+          for (const key of wanted) {
             complete = false;
             this.remove(lib, kind, key);
           }
         });
-        if (fill && this.filling) this.filling.done += round.reduce((n, keys) => n + keys.length, 0);
-        changed = true;
-        this.changed();
+        landed(round.reduce((n, keys) => n + keys.length, 0));
       }
       if (!localVersions && kind !== "files") {
         for (const item of await server.recent(groupId, kind, RECENT)) {
@@ -500,6 +539,10 @@ export class ZoteroCache {
     this.lastError = e instanceof ZoteroError ? e.message : String(e);
     return e;
   }
+}
+
+function pause(): Promise<void> {
+  return new Promise((resolve) => window.setTimeout(resolve, 0));
 }
 
 function emptyRecord(id: string, name: string | null, authority: string): LibraryRecord {

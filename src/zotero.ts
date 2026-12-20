@@ -348,6 +348,7 @@ export class ZoteroClient {
       appFirst: this.options.getSource() === "auto",
       // The web API takes at most 50 keys a request.
       batch: web ? 50 : 200,
+      pageSize: web ? 100 : 1000,
       // Zotero before 10 sends no ID; "local" still tells it apart from the web. Null until known.
       id: () => (web ? (this.webUserId === null ? null : `web:${this.webUserId}`) : (this.serverId ?? (this.zoteroVersion ? "local" : null))),
       localVersions: () => web || parseInt(this.zoteroVersion, 10) >= 10,
@@ -366,6 +367,16 @@ export class ZoteroClient {
       items: async (groupId, kind, keys) => {
         const [path, params] = query(groupId, kind);
         const res = await send(path, { ...params, itemKey: keys.join(","), include: include(kind), limit: String(keys.length) }, {}, true);
+        return (res.json as ApiItem[]).map(rawItem);
+      },
+      page: async (groupId, kind, start, limit) => {
+        const [path, params] = query(groupId, kind);
+        const res = await send(
+          path,
+          { ...params, include: include(kind), sort: "dateModified", direction: "desc", start: String(start), limit: String(limit) },
+          {},
+          true,
+        );
         return (res.json as ApiItem[]).map(rawItem);
       },
       recent: async (groupId, kind, limit) => {

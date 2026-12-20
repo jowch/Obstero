@@ -156,7 +156,7 @@ export class CitationModal extends SuggestModal<Suggestion> {
     }
     this.lastError = null;
     // Shown only when nothing matches: say so, or why some libraries may be missing.
-    this.emptyStateText = this.index.lastError ?? NONE[this.mode];
+    this.emptyStateText = this.index.lastError ?? (this.index.loading() ? "No match yet. Still loading your Zotero libraries…" : NONE[this.mode]);
     if (this.mode === "items") return this.index.search(q, this.limit).map((entry) => ({ kind: "item", entry }));
     return this.index.searchHighlights(q, this.limit).map(({ annotation, entry }) => ({ kind: "annotation", annotation, entry }));
   }

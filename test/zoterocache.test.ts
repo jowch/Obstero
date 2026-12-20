@@ -20,6 +20,7 @@ class FakeServer implements CacheServer {
   web = false;
   appFirst = true;
   batch = 2;
+  pageSize = 1000;
   serverId: string | null = "app-1";
   local = true;
   libraryVersion = 10;
@@ -51,6 +52,12 @@ class FakeServer implements CacheServer {
   items(groupId: string | null, kind: Kind, keys: string[]): Promise<RawItem[]> {
     this.log.push(`items ${groupId ?? ""} ${kind} ${keys.join(",")}`);
     return Promise.resolve(this.list(groupId).filter((i) => i.kind === kind && keys.includes(i.key) && !this.hide.has(i.key)));
+  }
+  page(groupId: string | null, kind: Kind, start: number, limit: number): Promise<RawItem[]> {
+    this.log.push(`page ${groupId ?? ""} ${kind} ${start}`);
+    const items = this.list(groupId).filter((i) => i.kind === kind && !this.hide.has(i.key));
+    items.sort((a, b) => (b.data.dateModified ?? "").localeCompare(a.data.dateModified ?? ""));
+    return Promise.resolve(items.slice(start, start + limit));
   }
   recent(groupId: string | null, kind: Kind, limit: number): Promise<RawItem[]> {
     this.log.push(`recent ${groupId ?? ""} ${kind}`);
@@ -173,7 +180,7 @@ describe("ZoteroCache", () => {
     assert.equal(hits[0].annotation.attachmentKey, "PDF00001");
     assert.equal(hits[0].annotation.pageLabel, "3");
     assert.equal(hits[0].entry.ref.key, "JUMPER21");
-    // Files first, newest first within a kind, in batches of server.batch.
+    // Few enough to fetch by key: files first, newest first within a kind, in batches of server.batch.
     assert.deepEqual(server.fetched(), [
       "items  files PDF00001",
       "items  papers NOTE0001,VASWANI7",
@@ -370,6 +377,26 @@ describe("ZoteroCache", () => {
       cache.searchHighlights("evoformer", 10).map((h) => h.annotation.ref.key),
       ["HL000001"],
     );
+  });
+
+  it("fills a big list by pages, then fetches by key what the pages missed", async () => {
+    const server = library();
+    server.pageSize = 1;
+    // Pages that skip an item, as when one is deleted while they are read.
+    const page = server.page.bind(server);
+    server.page = async (groupId, kind, start, limit) => (await page(groupId, kind, start, limit)).filter((i) => i.key !== "HL000001");
+    const { cache } = make(server);
+    let readyDuringFill = false;
+    cache.onChange(() => (readyDuringFill ||= cache.loading() !== null && cache.ready));
+    await cache.refresh();
+    assert.ok(server.log.some((l) => l.startsWith("page  highlights")));
+    // The one file is too few for pages; of the highlights, only the one the pages missed.
+    assert.deepEqual(server.fetched(), ["items  files PDF00001", "items  highlights HL000001"]);
+    assert.equal(cache.searchHighlights("evoformer", 10).length, 1);
+    assert.equal(cache.searchHighlights("recycling", 10).length, 1);
+    assert.equal(cache.search("attention").length, 1);
+    // Searchable as soon as the first page lands, not only at the end.
+    assert.equal(readyDuringFill, true);
   });
 
   it("reports how far a first fill has got", async () => {
