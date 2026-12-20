@@ -31,6 +31,8 @@ export interface AnnotationSearch {
   annotationLoading?(): { loaded: number; total: number | null } | null;
   /** Hears when that download gets further */
   onAnnotationProgress?(listener: () => void): () => void;
+  /** The group libraries the user can read; ZoteroClient.groups */
+  groups?(): Promise<{ id: string }[]>;
 }
 
 /** What the picker lists: items from the in-memory index, or annotations from Zotero. */
@@ -223,22 +225,21 @@ export class CitationModal extends SuggestModal<Suggestion> {
     return [];
   }
 
-  private async searchAnnotations(query: string, seq: number, restarts = 0): Promise<void> {
+  private async searchAnnotations(query: string, seq: number): Promise<void> {
     const message = (e: unknown) => (e instanceof ZoteroError ? e.message : String(e));
     let error: string | null = null;
     /** Set once the final answer is out, so a search still running can't replace it */
     let done = false;
     // Each library's highlights, as they arrive.
     const found = new Map<string | null, AnnotationInfo[]>();
-    // In the order searched: a library the index drops meanwhile (a reload) keeps its results.
+    // In the order searched.
     const searched = new Set<string | null>();
     const flat = () => [...searched].flatMap((id) => found.get(id) ?? []);
     // Each library shows as it finishes, so a big library still downloading doesn't hold back the
     // others. A library Zotero refuses doesn't hide the others' highlights.
-    const searchAll = () =>
+    const searchAll = (ids = this.index.libraryIds()) =>
       Promise.all(
-        this.index
-          .libraryIds()
+        ids
           .filter((id) => !searched.has(id))
           .map((groupId) => {
             searched.add(groupId);
@@ -257,7 +258,17 @@ export class CitationModal extends SuggestModal<Suggestion> {
     // over the web downloads every highlight. The index names each highlight's item; the results
     // are matched to it when shown, so items it loads later show up then (see onOpen). Once its
     // refresh is done, search any library it found meanwhile.
-    const searches = [searchAll()];
+    const searches: Promise<unknown>[] = [searchAll()];
+    // A cold index knows its groups only once every item has loaded (minutes over the web): ask
+    // for the group list itself, so their highlights download meanwhile.
+    if (!this.index.ready && this.zotero.groups) {
+      searches.push(
+        this.zotero.groups().then(
+          (groups) => searchAll([null, ...groups.map((g) => g.id)]),
+          () => {},
+        ),
+      );
+    }
     try {
       await this.index.refresh();
     } catch (e) {
@@ -269,12 +280,6 @@ export class CitationModal extends SuggestModal<Suggestion> {
       }
       // A failed refresh leaves the index as it was; say so, as highlights of items it lacks are left out.
       error ??= message(e);
-    }
-    if (!this.index.ready && seq === this.annotationSeq && restarts < 2) {
-      // A reload (a new key, say) emptied the index meanwhile: what was searched may be another
-      // account's. Start over on the new one.
-      done = true;
-      return this.searchAnnotations(query, seq, restarts + 1);
     }
     searches.push(searchAll());
     await Promise.all(searches);
