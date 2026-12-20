@@ -450,6 +450,8 @@ export class ZoteroCache {
         record.version = null;
         // Not a hand-over either: everything comes again, from the app once it's back.
         record.webNoted = undefined;
+        // Filled again by whichever Zotero is in use, zotero.org too if it stands in.
+        record.filled = false;
         this.reloads++;
         // And a new one can be noted at once.
         this.webAsked.delete(record.id);

@@ -821,13 +821,15 @@ describe("ZoteroCache", () => {
       assert.equal(cache.searchHighlights("trunk", 10).length, 1);
     });
 
-    it("after a reload on zotero.org, the app's copy is refetched from the app once it's back", async () => {
-      const { server, cache } = await handedOver(6 * MINUTE);
+    it("Reload while zotero.org stands in refills from zotero.org, then the app refills on its return", async () => {
+      const { server, cache, store } = await handedOver(6 * MINUTE);
       server.goWeb();
       await cache.refresh();
       server.log = [];
       await cache.reload();
-      assert.ok(!server.log.some((l) => l.startsWith("items") || l.startsWith("page")), "nothing refetched from the web");
+      assert.ok(server.log.some((l) => l.startsWith("versions")), "full lists from the web");
+      assert.ok(!server.log.some((l) => l.startsWith("changed")), "not a hand-over");
+      assert.equal(store.records.get("")!.versionsFrom, "web:1");
       assert.equal(cache.search("alphafold").length, 1);
       server.goApp();
       server.log = [];

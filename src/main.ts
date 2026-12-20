@@ -103,7 +103,10 @@ export default class ZitePlugin extends Plugin {
    */
   private get pendingSignIn(): { token: string; secret: string } | null {
     const saved = this.app.loadLocalStorage(SIGN_IN_KEY) as { token: string; secret: string; at: number } | null;
-    return saved && Date.now() - saved.at < SIGN_IN_MS ? { token: saved.token, secret: saved.secret } : null;
+    if (!saved) return null;
+    if (Date.now() - saved.at < SIGN_IN_MS) return { token: saved.token, secret: saved.secret };
+    this.app.saveLocalStorage(SIGN_IN_KEY, null);
+    return null;
   }
 
   private set pendingSignIn(pending: { token: string; secret: string } | null) {
