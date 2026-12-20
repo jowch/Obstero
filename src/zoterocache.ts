@@ -698,8 +698,10 @@ export class ZoteroCache {
       }
       if (!localVersions) {
         // Zotero 7–9 bump versions only at sync: look at what was edited lately, a moved file too.
-        for (const item of await server.recent(groupId, kind, RECENT)) {
-          if (generation !== this.generation) return;
+        const recent = await server.recent(groupId, kind, RECENT);
+        if (generation !== this.generation) return;
+        checkSource(server, authority);
+        for (const item of recent) {
           if (!listed.has(item.key)) continue;
           const known = store.records.get(item.key);
           if (kind === "files") {
@@ -821,8 +823,12 @@ export class ZoteroCache {
       if (!noted || generation !== this.generation || this.libraries.get(record.id) !== lib || record.authority !== authority) return;
       record.webNoted = noted;
       await this.save(lib, []);
-    } catch {
-      // zotero.org out of reach: try again next time.
+    } catch (e) {
+      // Out of reach: try again next time. Refused (say the app now syncs as another account than
+      // the key's): what was noted no longer holds.
+      if (isUnavailable(e) || !record.webNoted || this.libraries.get(record.id) !== lib) return;
+      record.webNoted = undefined;
+      await this.save(lib, []);
     }
   }
 

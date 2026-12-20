@@ -883,6 +883,15 @@ describe("ZoteroCache", () => {
       assert.equal(cache.lastError, null);
     });
 
+    it("forgets the noted version once the app refuses the key's account", async () => {
+      const { server, cache, store, setClock } = await handedOver(6 * MINUTE);
+      assert.ok(store.records.get("")!.webNoted);
+      server.webVersion = () => Promise.reject(new ZoteroError("Only data for the logged-in user is available locally"));
+      setClock(20 * MINUTE);
+      await cache.refresh();
+      assert.equal(store.records.get("")!.webNoted, undefined);
+    });
+
     it("an app on another profile after zotero.org took over starts empty", async () => {
       const { server, cache } = await handedOver(6 * MINUTE);
       server.goWeb();
