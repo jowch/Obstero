@@ -91,16 +91,20 @@ export class Router {
    * One tiny request: resolves if Zotero is usable, throws ZoteroError if not. In auto mode it asks
    * the app first, even while on the web, and moves to whichever answered.
    */
-  ping(): Promise<void> {
-    // Requests that fail together (say, every list of a sync when Zotero quits) share one ping.
-    if (!this.pinging) {
-      const ping = this.pingOnce().finally(() => {
-        if (this.pinging === ping) this.pinging = null;
+  ping(after = -Infinity): Promise<void> {
+    // Requests that fail together (say, every list of a sync when Zotero quits) share one ping, if
+    // it started after the failed request did: an older one may have heard from the app before.
+    if (!this.pinging || this.pinging.started < after) {
+      const started = Date.now();
+      const promise = this.pingOnce().finally(() => {
+        if (this.pinging?.promise === promise) this.pinging = null;
       });
-      this.pinging = ping;
+      this.pinging = { promise, started };
     }
-    return this.pinging;
+    return this.pinging.promise;
   }
+
+  private pinging: { promise: Promise<void>; started: number } | null = null;
 
   private resets = 0;
 
@@ -111,7 +115,6 @@ export class Router {
     this.moveTo("local");
   }
 
-  private pinging: Promise<void> | null = null;
 
   private async pingOnce(): Promise<void> {
     // A ping overtaken by reset() answers for the old settings: it moves nothing.

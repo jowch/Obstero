@@ -431,6 +431,8 @@ export class ZoteroCache {
         // Not a hand-over either: everything comes again, from the app once it's back.
         record.webNoted = undefined;
         this.reloads++;
+        // And a new one can be noted at once.
+        this.webAsked.delete(record.id);
         for (const kind of KINDS) record[kind].versions = new Map();
       }
     }
@@ -807,7 +809,8 @@ export class ZoteroCache {
     }
     if (generation !== this.generation) return;
     // Lists and version in one write, so a saved version never runs ahead of its lists.
-    record.version = papers.version;
+    // No version in the answer: keep the old one, so this comes again rather than a full refill.
+    if (papers.version !== null) record.version = papers.version;
     await this.save(lib, [...touched]);
     if (touched.size) this.changed();
   }

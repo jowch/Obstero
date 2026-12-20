@@ -191,3 +191,15 @@ test("A ping overtaken by a reset doesn't move the router", async () => {
   assert.deepEqual(moves, []);
   assert.equal(f.router.target(), "local");
 });
+
+test("A request that failed after a ping started gets a ping of its own", async () => {
+  const f = new Fake();
+  const first = f.router.ping();
+  await new Promise((r) => setTimeout(r, 2));
+  // A request sent after that ping began fails: the app has since quit.
+  f.app = "closed";
+  const second = f.router.ping(Date.now());
+  assert.notEqual(first, second);
+  await Promise.all([first, second]);
+  assert.equal(f.router.target(), "web");
+});

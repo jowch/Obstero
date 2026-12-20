@@ -346,16 +346,17 @@ export class ZoteroClient {
    */
   cacheServer(): CacheServer {
     const web = this.target() === "web";
-    const send = (path: string, params: Record<string, string>, headers: Record<string, string> = {}, slow = false) =>
-      web
-        ? this.sendWeb(path, params, headers, slow)
-        : this.sendLocal(path, params, headers, slow).catch((e: unknown) => {
+    const send = (path: string, params: Record<string, string>, headers: Record<string, string> = {}, slow = false) => {
+      if (web) return this.sendWeb(path, params, headers, slow);
+      const sent = Date.now();
+      return this.sendLocal(path, params, headers, slow).catch((e: unknown) => {
             // The app went away: let auto mode move to the web, whose switch syncs the cache again.
             if (e instanceof LocalTimeout || (e instanceof ZoteroError && e.kind === "unreachable")) {
-              this.router.ping().catch(() => {});
+              this.router.ping(sent).catch(() => {});
             }
             throw e;
           });
+    };
     const query = (groupId: string | null, kind: Kind): [string, Record<string, string>] => {
       const lib = this.libraryPath(groupId);
       if (kind === "papers") return [`${lib}/items/top`, {}];
@@ -435,24 +436,18 @@ export class ZoteroClient {
               // the like are past it, and fetched at a hand-over). It doesn't if its sync is off.
               const lib = this.libraryPath(groupId);
               const res = await this.sendWeb(`${lib}/items`, { limit: "1", sort: "dateModified", direction: "desc" }, {}, false);
-              const version = Number(header(res, "Last-Modified-Version"));
-              if (!Number.isFinite(version)) throw new ZoteroError("No library version from zotero.org");
               const latest = (res.json as ApiItem[])[0];
+              // Nothing untrashed on zotero.org: no item to tell how far the app has got.
+              if (!latest || latest.version === undefined) return null;
               // My Library is the key's user's only if the app syncs as that user: the app answers
               // for /users/<id> only when <id> is the account it's signed in to.
               const appLib = groupId === null ? `/users/${access.userId}` : lib;
-              const app = await this.sendLocal(
-                `${appLib}/items`,
-                latest ? { itemKey: latest.key, includeTrashed: "1" } : { limit: "1" },
-                {},
-                false,
-              );
+              const app = await this.sendLocal(`${appLib}/items`, { itemKey: latest.key, includeTrashed: "1" }, {}, false);
               // The app changed since the cache read it: what it has now isn't all in the cache.
               if (Number(header(app, "Last-Modified-Version")) !== appVersion) return null;
-              if (!latest) return { user: `web:${access.userId}`, version };
               // Asking by key also brings the item's children: pick the item itself.
               const mine = (app.json as ApiItem[]).find((i) => i.key === latest.key);
-              if (mine?.data.dateModified !== latest.data.dateModified || latest.version === undefined) return null;
+              if (mine?.data.dateModified !== latest.data.dateModified) return null;
               return { user: `web:${access.userId}`, version: latest.version };
             },
           }
