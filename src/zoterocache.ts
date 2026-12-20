@@ -198,7 +198,7 @@ export class ZoteroCache {
 
   /** Papers matching every word of the query, best first. */
   search(query: string, limit?: number): PickerEntry[] {
-    this.flat ??= [...this.libraries.values()].flatMap((lib) => [...lib.entries.values()]);
+    this.flat ??= this.searchable().flatMap((lib) => [...lib.entries.values()]);
     return search(this.flat, query, limit);
   }
 
@@ -211,7 +211,7 @@ export class ZoteroCache {
     const words = tokens(query);
     if (!words.length) return [];
     const hits: { lib: Library; key: string; h: CachedHighlight; entry: PickerEntry; score: number }[] = [];
-    for (const lib of this.libraries.values()) {
+    for (const lib of this.searchable()) {
       const { highlights, files } = lib.record;
       outer: for (const [key, h] of highlights.records) {
         const paper = files.records.get(h.file);
@@ -243,12 +243,21 @@ export class ZoteroCache {
 
   /** The picker entry for a paper, if the cache holds it. */
   entry(ref: { groupId: string | null; key: string }): PickerEntry | undefined {
-    return this.libraries.get(ref.groupId ?? "")?.entries.get(ref.key);
+    const lib = this.libraries.get(ref.groupId ?? "");
+    return lib && this.searchable().includes(lib) ? lib.entries.get(ref.key) : undefined;
+  }
+
+  /** While forgetWeb() waits to learn the new key's user, copies from zotero.org are hidden. */
+  private hidingWeb = 0;
+
+  private searchable(): Library[] {
+    const all = [...this.libraries.values()];
+    return this.hidingWeb ? all.filter((lib) => !lib.record.authority.startsWith("web:")) : all;
   }
 
   get size(): number {
     let n = 0;
-    for (const lib of this.libraries.values()) n += lib.entries.size;
+    for (const lib of this.searchable()) n += lib.entries.size;
     return n;
   }
 
@@ -285,17 +294,25 @@ export class ZoteroCache {
    * Drops, here and saved, every library read from zotero.org except as `keep` (web:<user ID>):
    * after a key change, the rest may be another user's.
    */
-  async forgetWeb(keep: string | null = null): Promise<void> {
-    await (this.loaded ??= this.load());
-    // A sync under way may hold one of them: stop it saving it back.
-    this.generation++;
-    const gone = [...this.libraries]
-      .filter(([, lib]) => lib.record.authority.startsWith("web:") && lib.record.authority !== keep)
-      .map(([id]) => id);
-    for (const id of gone) this.libraries.delete(id);
-    this.ready = this.libraries.size > 0;
+  async forgetWeb(keep: string | null | Promise<string | null> = null): Promise<void> {
+    // Hidden at once, while zotero.org says whose the new key is.
+    this.hidingWeb++;
     this.changed();
-    for (const id of gone) await this.store.remove(id).catch(() => {});
+    try {
+      const user = await keep;
+      await (this.loaded ??= this.load());
+      // A sync under way may hold one of them: stop it saving it back.
+      this.generation++;
+      const gone = [...this.libraries]
+        .filter(([, lib]) => lib.record.authority.startsWith("web:") && lib.record.authority !== user)
+        .map(([id]) => id);
+      for (const id of gone) this.libraries.delete(id);
+      this.ready = this.libraries.size > 0;
+      for (const id of gone) await this.store.remove(id).catch(() => {});
+    } finally {
+      this.hidingWeb--;
+      this.changed();
+    }
   }
 
   destroy(): void {
@@ -325,7 +342,6 @@ export class ZoteroCache {
   private throttled(server: CacheServer): CacheServer {
     type Since = Parameters<NonNullable<CacheServer["changedSince"]>>;
     type Deleted = Parameters<NonNullable<CacheServer["deletedSince"]>>;
-    type Noted = Parameters<NonNullable<CacheServer["webVersion"]>>;
     return Object.assign(Object.create(server) as CacheServer, {
       versions: (...a: Parameters<CacheServer["versions"]>) => this.limit(() => server.versions(...a)),
       items: (...a: Parameters<CacheServer["items"]>) => this.limit(() => server.items(...a)),
@@ -333,7 +349,6 @@ export class ZoteroCache {
       recent: (...a: Parameters<CacheServer["recent"]>) => this.limit(() => server.recent(...a)),
       changedSince: server.changedSince && ((...a: Since) => this.limit(() => server.changedSince!(...a))),
       deletedSince: server.deletedSince && ((...a: Deleted) => this.limit(() => server.deletedSince!(...a))),
-      webVersion: server.webVersion && ((...a: Noted) => this.limit(() => server.webVersion!(...a))),
       groups: () => this.limit(() => server.groups()),
     });
   }
@@ -358,6 +373,9 @@ export class ZoteroCache {
       if (!(this.again || (this.moved && moves++ < 2)) || this.destroyed) return;
     }
   }
+
+  /** The zotero.org version checks queued (see noteWeb) */
+  private noting: Promise<void> = Promise.resolve();
 
   /** Set by a sync that Zotero moved away from midway */
   private moved = false;
@@ -515,7 +533,9 @@ export class ZoteroCache {
       const handoff = server.web && server.appFirst && !sameKind && record.filled ? this.handoffVersion(record, authority) : null;
       // Another web user or app profile is another library: start empty. Between the app and the
       // web, which hold the same synced library, what is here stays searchable until replaced.
-      if (sameKind) {
+      // Back from the web to another app profile than the one the copy came from: another library too.
+      const otherApp = !sameKind && !!record.versionsFrom && !record.versionsFrom.startsWith("web:") && record.versionsFrom !== authority;
+      if (sameKind || otherApp) {
         for (const kind of KINDS) for (const key of [...record[kind].records.keys()]) this.remove(lib, kind, key);
         // A version noted for another app profile or web user says nothing about this one.
         record.webNoted = undefined;
@@ -552,7 +572,10 @@ export class ZoteroCache {
       await this.syncLists(server, authority, lib, generation);
     }
     // Not awaited: a slow or unreachable zotero.org mustn't hold up the app's sync.
-    if (!server.web && generation === this.generation) void this.noteWeb(server, lib, generation);
+    // One at a time, and outside the request cap, so a slow zotero.org never holds up the app's syncs.
+    if (!server.web && generation === this.generation) {
+      this.noting = this.noting.then(() => this.noteWeb(server, lib, generation));
+    }
   }
 
   /**
@@ -617,9 +640,10 @@ export class ZoteroCache {
       // Many to fetch (a fill): pages are far cheaper than keys. Pages can shift as items change
       // meanwhile, so what they miss is fetched by key below.
       if (kind !== "files" && stale.length > server.pageSize) {
-        // Pages run newest first, and a fill that stopped partway has the newest already: start
-        // about where it stopped (a page early, as items may have moved up meanwhile).
-        const known = listed.size - stale.length;
+        // Pages run newest first, and a first fill that stopped partway has the newest already:
+        // start about where it stopped (a page early, as items may have moved up meanwhile). Many
+        // edits in a filled library are the newest, so those start at the top.
+        const known = record.filled ? 0 : listed.size - stale.length;
         for (let start = Math.max(0, known - server.pageSize); ; start += server.pageSize * PARALLEL) {
           const starts = Array.from({ length: PARALLEL }, (_, i) => start + i * server.pageSize);
           const pages = await Promise.all(starts.map((s) => server.page(groupId, kind, s, server.pageSize)));

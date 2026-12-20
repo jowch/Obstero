@@ -833,6 +833,31 @@ describe("ZoteroCache", () => {
       assert.ok(server.fetched().some((f) => f.includes("papers")), "the app fetches its items again");
     });
 
+    it("an app on another profile after zotero.org took over starts empty", async () => {
+      const { server, cache } = await handedOver(6 * MINUTE);
+      server.goWeb();
+      await cache.refresh();
+      // Another profile, whose library holds none of these items.
+      server.libraries.set("", [paper("OTHER001", "Another paper", "Smith", 3)]);
+      server.goApp("app-2");
+      await cache.refresh();
+      assert.deepEqual(cache.search("alphafold"), []);
+      assert.equal(cache.search("another paper").length, 1);
+    });
+
+    it("hides copies from zotero.org while a new key's user is looked up", async () => {
+      const { server, cache } = await handedOver(6 * MINUTE);
+      server.goWeb();
+      await cache.refresh();
+      let answer!: (user: string | null) => void;
+      const forgetting = cache.forgetWeb(new Promise((r) => (answer = r)));
+      await Promise.resolve();
+      assert.deepEqual(cache.search("alphafold"), []);
+      answer("web:1");
+      await forgetting;
+      assert.equal(cache.search("alphafold").length, 1, "the same user's copy is back");
+    });
+
     it("drops an item moved to the trash on zotero.org", async () => {
       const { server, cache } = await handedOver(6 * MINUTE);
       server.goWeb();
