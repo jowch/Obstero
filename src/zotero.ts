@@ -704,7 +704,7 @@ export class ZoteroClient {
         // The search can answer from nothing after a short wait: make sure the web answers at all
         // before moving to it.
         await this.sendWeb("/users/0/items/top", { limit: "1" }, {}, false);
-        found = await this.searchWebAnnotations(groupId, query, limit);
+        found = await this.searchWebAnnotations(groupId, query, limit, peek);
       } catch (web) {
         throw bothFailed(web);
       }
@@ -729,8 +729,7 @@ export class ZoteroClient {
 
   /** How far the first download of annotations from the web has got, or null if none is under way. */
   annotationLoading(): { loaded: number; total: number | null } | null {
-    // Back on the app, searches go there: a download that is finishing doesn't concern the picker.
-    return this.target() === "web" ? this.webAnnotations.loading() : null;
+    return this.webAnnotations.loading();
   }
 
   /** The web API doesn't search annotation text, so search a copy of every annotation here. */
