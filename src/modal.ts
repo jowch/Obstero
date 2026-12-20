@@ -58,20 +58,8 @@ export class CitationModal extends SuggestModal<Suggestion> {
   private shown = 0;
   private unsubscribe: (() => void) | null = null;
   /** Annotation results for the last query Zotero answered, or its error */
-  /**
-   * unindexed: some annotations were left out because the item index didn't have their item yet.
-   * libraries: the libraries searched, so a library the index finds later is searched too.
-   */
-  private annotationResults: {
-    query: string;
-    results: Suggestion[];
-    error: string | null;
-    unindexed: boolean;
-    libraries: string;
-  } | null = null;
+  private annotationResults: { query: string; results: Suggestion[]; error: string | null } | null = null;
   private unsubscribeProgress: (() => void) | null = null;
-  /** Counts item index changes, so a search can tell one landed while it was out */
-  private indexChanges = 0;
   private annotationTimer: number | null = null;
   /** Bumped per annotation search, so a late answer to an older query is dropped */
   private annotationSeq = 0;
@@ -126,16 +114,7 @@ export class CitationModal extends SuggestModal<Suggestion> {
     // Re-run the query only while the list is empty (loading, or nothing matched yet), so a refresh
     // landing late never moves the selection the user is arrowing through.
     this.unsubscribe = this.index.onChange(() => {
-      this.indexChanges++;
-      // Highlights left out for want of their item may have it now.
-      const shown = this.annotationResults;
-      const stale = shown && (shown.unindexed || shown.libraries !== libraryKey(this.index.libraryIds()));
-      if (stale && this.mode === "annotations" && this.annotationPending === null) {
-        // Search again in the background; the list changes only if the results do.
-        void this.searchAnnotations(shown.query, ++this.annotationSeq);
-      } else if (this.shown === 0) {
-        this.inputEl.dispatchEvent(new Event("input"));
-      }
+      if (this.shown === 0) this.inputEl.dispatchEvent(new Event("input"));
     });
     this.index.refresh().catch(() => {});
     // A first search over the web waits for every highlight to download: show how far it has got.
@@ -230,17 +209,22 @@ export class CitationModal extends SuggestModal<Suggestion> {
   private async searchAnnotations(query: string, seq: number): Promise<void> {
     let results: Suggestion[] = [];
     let error: string | null = null;
-    let unindexed = false;
-    // The libraries the item index knows now. It names each annotation's item; it may still be
-    // loading (the picker refreshes it on opening), and when it changes, the results are searched
-    // again if they left anything out (see onOpen).
-    const libraries = this.index.libraryIds();
-    const changesAtStart = this.indexChanges;
     try {
+      const search = (libraries: (string | null)[]) =>
+        Promise.allSettled(libraries.map((groupId) => this.zotero.searchAnnotations(groupId, query, ANNOTATION_LIMIT)));
+      // Search the libraries known so far at once: a first search over the web has to download every
+      // highlight, and shouldn't wait for the item index. The item index names each annotation's
+      // item, so wait for its refresh too (shared with the one the picker started on opening), and
+      // search again if it found more libraries.
+      const libraries = this.index.libraryIds();
+      let pending = search(libraries);
+      await this.index.refresh().catch((e) => {
+        if (!this.index.ready) throw e;
+      });
+      const now = this.index.libraryIds();
+      if (now.length !== libraries.length || now.some((id, i) => id !== libraries[i])) pending = search(now);
       // A library Zotero refuses should not hide the others' highlights.
-      const settled = await Promise.allSettled(
-        libraries.map((groupId) => this.zotero.searchAnnotations(groupId, query, ANNOTATION_LIMIT)),
-      );
+      const settled = await pending;
       const failure = settled.find((r): r is PromiseRejectedResult => r.status === "rejected");
       if (failure) error = failure.reason instanceof ZoteroError ? failure.reason.message : String(failure.reason);
       for (const r of settled) {
@@ -250,7 +234,6 @@ export class CitationModal extends SuggestModal<Suggestion> {
           if (!annotation.parentKey) continue;
           const entry = this.index.entry({ groupId: annotation.ref.groupId, key: annotation.parentKey });
           if (entry) results.push({ kind: "annotation", annotation, entry });
-          else unindexed = true;
         }
       }
       results = results.slice(0, this.limit);
@@ -260,16 +243,12 @@ export class CitationModal extends SuggestModal<Suggestion> {
     if (seq !== this.annotationSeq) return;
     this.annotationPending = null;
     const before = this.annotationResults?.query === query ? this.annotationResults : null;
-    this.annotationResults = { query, results, error, unindexed, libraries: libraryKey(libraries) };
+    this.annotationResults = { query, results, error };
     if (this.mode !== "annotations") return;
     this.showInstructions(null);
     // Redraw unless the same results are on screen already, so the selection stays put.
     const same = before !== null && this.shown > 0 && before.error === error && sameAnnotations(before.results, results);
     if (!same && this.inputEl.value.trim() === query) this.inputEl.dispatchEvent(new Event("input"));
-    // The index found more libraries, or items, while this search was out: search again.
-    if (libraryKey(this.index.libraryIds()) !== libraryKey(libraries) || (unindexed && this.indexChanges !== changesAtStart)) {
-      void this.searchAnnotations(query, ++this.annotationSeq);
-    }
   }
 
   renderSuggestion(suggestion: Suggestion, el: HTMLElement): void {
@@ -307,8 +286,4 @@ export class CitationModal extends SuggestModal<Suggestion> {
 function sameAnnotations(a: Suggestion[], b: Suggestion[]): boolean {
   const key = (s: Suggestion) => (s.kind === "annotation" ? `${s.annotation.ref.groupId ?? ""}/${s.annotation.ref.key}` : "");
   return a.length === b.length && a.every((s, i) => key(s) === key(b[i]));
-}
-
-function libraryKey(ids: (string | null)[]): string {
-  return ids.map((id) => id ?? "").join(",");
 }

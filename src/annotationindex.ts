@@ -65,7 +65,12 @@ export class AnnotationIndex {
     let generation;
     do {
       generation = this.generation;
-      await this.refresh(groupId);
+      try {
+        await this.refresh(groupId);
+      } catch (e) {
+        // Loaded before: a failed check for changes still leaves every annotation to search.
+        if (!this.libraries.get(groupId ?? "")?.loaded) throw e;
+      }
     } while (generation !== this.generation && !this.destroyed);
     if (this.destroyed) throw new Error("Zite was unloaded");
     const items = this.libraries.get(groupId ?? "")?.items;
