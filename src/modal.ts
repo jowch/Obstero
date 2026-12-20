@@ -31,7 +31,7 @@ export interface AnnotationSearch {
   /** A download of every annotation under way (reading from the web), so results so far are partial */
   annotationLoading?(): { loaded: number; total: number | null } | null;
   /** Hears when that download gets further or ends */
-  onAnnotationProgress?(listener: (failure: Error | null) => void): () => void;
+  onAnnotationProgress?(listener: (failure: Error | null, cleared: boolean) => void): () => void;
 }
 
 /** While highlights download, search again at most this often as pages land. */
@@ -70,6 +70,8 @@ export class CitationModal extends SuggestModal<Suggestion> {
   private progressTimer: number | null = null;
   /** A highlight download stopped with this error, not yet shown */
   private downloadFailure: string | null = null;
+  /** The downloaded highlights were dropped (a reload, a new key): the next search loads them again */
+  private highlightsCleared = false;
   private annotationTimer: number | null = null;
   /** Bumped per annotation search, so a late answer to an older query is dropped */
   private annotationSeq = 0;
@@ -126,8 +128,9 @@ export class CitationModal extends SuggestModal<Suggestion> {
     });
     this.index.refresh().catch(() => {});
     this.unsubscribeProgress =
-      this.zotero.onAnnotationProgress?.((failure) => {
+      this.zotero.onAnnotationProgress?.((failure, cleared) => {
         if (failure) this.downloadFailure = failure instanceof ZoteroError ? failure.message : String(failure);
+        if (cleared) this.highlightsCleared = true;
         this.searchAfterProgress();
       }) ?? null;
   }
@@ -144,8 +147,14 @@ export class CitationModal extends SuggestModal<Suggestion> {
       this.progressTimer = null;
       const shown = this.annotationResults;
       const query = this.inputEl.value.trim();
-      if (this.mode !== "annotations" || !shown?.partial || shown.query !== query) return;
-      void this.searchAnnotations(query, ++this.annotationSeq, true);
+      if (this.mode !== "annotations" || !shown || shown.query !== query) return;
+      if (this.highlightsCleared) {
+        // Nothing left to peek at: search in full, which downloads again.
+        this.highlightsCleared = false;
+        void this.searchAnnotations(query, ++this.annotationSeq);
+      } else if (shown.partial) {
+        void this.searchAnnotations(query, ++this.annotationSeq, true);
+      }
     }, LOADING_RESEARCH_MS);
   }
 
@@ -233,6 +242,8 @@ export class CitationModal extends SuggestModal<Suggestion> {
 
   /** peek: a search again while highlights download, which reads what has arrived and asks for nothing new */
   private async searchAnnotations(query: string, seq: number, peek = false): Promise<void> {
+    const loadingAtStart = this.zotero.annotationLoading?.() ?? null;
+    if (!peek) this.highlightsCleared = false;
     let results: Suggestion[] = [];
     let error: string | null = null;
     let partial = false;
@@ -276,7 +287,7 @@ export class CitationModal extends SuggestModal<Suggestion> {
     // Nothing downloading any more, and this peek read everything that arrived: it is final. If a
     // download stopped short, show its error with what arrived; the next query tries again.
     // (A full search whose download ended meanwhile peeks once more, below.)
-    if (peek && partial && !loading) {
+    if (peek && partial && !loadingAtStart && !loading) {
       partial = false;
       error ??= this.downloadFailure;
     }

@@ -723,7 +723,7 @@ export class ZoteroClient {
   }
 
   /** Hears when a download of annotations from the web gets further or ends. */
-  onAnnotationProgress(listener: (failure: Error | null) => void): () => void {
+  onAnnotationProgress(listener: (failure: Error | null, cleared: boolean) => void): () => void {
     return this.webAnnotations.onProgress(listener);
   }
 

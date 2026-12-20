@@ -49,7 +49,7 @@ export class AnnotationIndex {
   private totals = new Map<string, number | null>();
   /** Bumped by clear(), so a refresh started before it does not store its answer */
   private generation = 0;
-  private progressListeners = new Set<(failure: Error | null) => void>();
+  private progressListeners = new Set<(failure: Error | null, cleared: boolean) => void>();
 
   private source: AnnotationIndexSource;
 
@@ -130,14 +130,17 @@ export class AnnotationIndex {
   }
 
   /** Hears when a first load gets a page further or ends, so partial results can be searched again. */
-  /** failure: the first load stopped with this error (what arrived stays searchable, see peek()). */
-  onProgress(listener: (failure: Error | null) => void): () => void {
+  /**
+   * failure: the first load stopped with this error (what arrived stays searchable, see peek()).
+   * cleared: clear() dropped everything, so a search must load again.
+   */
+  onProgress(listener: (failure: Error | null, cleared: boolean) => void): () => void {
     this.progressListeners.add(listener);
     return () => this.progressListeners.delete(listener);
   }
 
-  private progressed(failure: Error | null = null): void {
-    this.progressListeners.forEach((l) => l(failure));
+  private progressed(failure: Error | null = null, cleared = false): void {
+    this.progressListeners.forEach((l) => l(failure, cleared));
   }
 
   /** Stops any load under way (at its next page) and forgets everything, listeners too. */
@@ -151,10 +154,8 @@ export class AnnotationIndex {
     this.libraries.clear();
     this.running.clear();
     this.partial.clear();
-    const stopped = this.totals.size > 0;
     this.totals.clear();
-    // Loads under way stop here without a word of their own.
-    if (stopped) this.progressed();
+    this.progressed(null, true);
   }
 
   private async run(groupId: string | null): Promise<void> {
