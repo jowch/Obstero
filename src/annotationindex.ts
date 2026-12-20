@@ -170,9 +170,10 @@ export class AnnotationIndex {
       for (let start = items.size; ; start += PAGE_SIZE * PARALLEL_PAGES) {
         const starts = Array.from({ length: PARALLEL_PAGES }, (_, i) => start + i * PAGE_SIZE);
         const before = items.size;
-        // Each page is kept as it lands, so a failure keeps the others; any gap it leaves is found
-        // by version below and fetched by key.
-        const lengths = await Promise.all(
+        // Each page is kept as it lands, and a page that fails (the web busy, say) doesn't stop the
+        // load: the gap it leaves is found by version below and fetched by key. A batch that fails
+        // whole does stop it.
+        const settled = await Promise.allSettled(
           starts.map((s) =>
             this.source.annotationPage(groupId, s, PAGE_SIZE).then((page) => {
               if (generation === this.generation) {
@@ -184,6 +185,9 @@ export class AnnotationIndex {
           ),
         );
         if (generation !== this.generation) return;
+        const failed = settled.find((r): r is PromiseRejectedResult => r.status === "rejected");
+        if (failed && settled.every((r) => r.status === "rejected")) throw failed.reason;
+        const lengths = settled.map((r) => (r.status === "fulfilled" ? r.value : PAGE_SIZE));
         if (items.size === before || lengths.some((n) => n < PAGE_SIZE)) break;
       }
       const stale = [...versions].filter(([key, v]) => items.get(key)?.version !== v).map(([key]) => key);

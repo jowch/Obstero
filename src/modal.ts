@@ -93,7 +93,8 @@ export class CitationModal extends SuggestModal<Suggestion> {
   }
 
   /** The key hints, led by how far a highlight download has got while one is under way. */
-  private showInstructions(loading: { loaded: number; total: number | null } | null): void {
+  /** problem: an error to show above results (some libraries failed), since the empty-state text is hidden then */
+  private showInstructions(loading: { loaded: number; total: number | null } | null, problem: string | null = null): void {
     const hints = [
       { command: "↑↓", purpose: "to navigate" },
       { command: "↵", purpose: "to cite" },
@@ -105,6 +106,7 @@ export class CitationModal extends SuggestModal<Suggestion> {
       const count = loading.total === null ? "" : `: ${n(loading.loaded)} of ${n(loading.total)}`;
       hints.unshift({ command: "", purpose: `Loading highlights from zotero.org${count}` });
     }
+    if (problem && this.mode === "annotations") hints.unshift({ command: "", purpose: `Some highlights are missing: ${problem} Tab twice to try again.` });
     this.setInstructions(hints);
   }
 
@@ -187,7 +189,7 @@ export class CitationModal extends SuggestModal<Suggestion> {
         this.annotationPending = null;
         this.annotationSeq++;
       }
-      this.showInstructions(null);
+      this.showInstructions(null, cached.results.length ? cached.error : null);
       this.emptyStateText = cached.error ?? "No matching highlights in Zotero";
       return cached.results;
     }
@@ -247,7 +249,7 @@ export class CitationModal extends SuggestModal<Suggestion> {
     const before = this.annotationResults?.query === query ? this.annotationResults : null;
     this.annotationResults = { query, results, error };
     if (this.mode !== "annotations") return;
-    this.showInstructions(null);
+    this.showInstructions(null, results.length ? error : null);
     // Redraw unless the same results are on screen already, so the selection stays put.
     const same = before !== null && this.shown > 0 && before.error === error && sameAnnotations(before.results, results);
     if (!same && this.inputEl.value.trim() === query) this.inputEl.dispatchEvent(new Event("input"));

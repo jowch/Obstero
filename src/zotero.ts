@@ -81,6 +81,9 @@ function waitSeconds(res: RequestUrlResponse): number {
 }
 
 
+/** How long to wait after a 429 or 503 that didn't say */
+const DEFAULT_WAIT_MS = 5000;
+
 /** How long a formatted request waits on a warm-up before asking the web instead */
 const WARM_WAIT_MS = 2000;
 
@@ -393,8 +396,12 @@ export class ZoteroClient {
       return res;
     };
     let res = await send();
-    // Rate limited (several highlight pages at once, say): wait as asked, if briefly, and try once more.
-    if ((res.status === 429 || res.status === 503) && this.webPausedUntil > Date.now()) res = await send();
+    // Rate limited (several highlight pages at once, say): wait as asked (a few seconds if it didn't
+    // say), if briefly, and try once more.
+    if (res.status === 429 || res.status === 503) {
+      if (this.webPausedUntil <= Date.now()) this.webPausedUntil = Date.now() + DEFAULT_WAIT_MS;
+      res = await send();
+    }
     if (res.status !== 200 && res.status !== 304) {
       // The key's access may have changed on zotero.org: look it up again next time.
       if (res.status === 403 && !path.startsWith("/groups/")) this.keyAccess = null;
