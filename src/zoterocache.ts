@@ -374,6 +374,8 @@ export class ZoteroCache {
     }
   }
 
+  /** Reloads so far: a version check from before one doesn't count (see noteWeb) */
+  private reloads = 0;
   /** The zotero.org version checks queued (see noteWeb) */
   private noting: Promise<void> = Promise.resolve();
 
@@ -428,6 +430,7 @@ export class ZoteroCache {
         record.version = null;
         // Not a hand-over either: everything comes again, from the app once it's back.
         record.webNoted = undefined;
+        this.reloads++;
         for (const kind of KINDS) record[kind].versions = new Map();
       }
     }
@@ -585,7 +588,9 @@ export class ZoteroCache {
     // Not awaited: a slow or unreachable zotero.org mustn't hold up the app's sync.
     // One at a time, and outside the request cap, so a slow zotero.org never holds up the app's syncs.
     if (!server.web && generation === this.generation) {
-      this.noting = this.noting.then(() => this.noteWeb(server, lib, generation));
+      // What it's for, as of now: a check that runs later only notes if nothing has moved since.
+      const asOf = { authority, version: lib.record.version, reloads: this.reloads };
+      this.noting = this.noting.then(() => this.noteWeb(server, lib, generation, asOf));
     }
   }
 
@@ -812,23 +817,33 @@ export class ZoteroCache {
    * has caught up with it, so the web can take over from there (see handoffVersion). Errors are
    * ignored: it's only a head start.
    */
-  private async noteWeb(server: CacheServer, lib: Library, generation: number): Promise<void> {
+  private async noteWeb(
+    server: CacheServer,
+    lib: Library,
+    generation: number,
+    asOf: { authority: string; version: number | null; reloads: number },
+  ): Promise<void> {
     const { record } = lib;
-    if (!server.webVersion || record.version === null || !record.filled) return;
+    const current = () =>
+      generation === this.generation &&
+      this.libraries.get(record.id) === lib &&
+      record.authority === asOf.authority &&
+      record.version === asOf.version &&
+      this.reloads === asOf.reloads;
+    if (!server.webVersion || record.version === null || !record.filled || !current()) return;
     const now = this.now();
     if (now - (this.webAsked.get(record.id) ?? -Infinity) < NOTE_EVERY_MS) return;
     this.webAsked.set(record.id, now);
     try {
-      const authority = record.authority;
       const noted = await server.webVersion(record.id || null, record.version);
-      // Dropped, or now another Zotero's, while zotero.org answered: nothing to note.
-      if (!noted || generation !== this.generation || this.libraries.get(record.id) !== lib || record.authority !== authority) return;
+      // Dropped, synced again, handed over or reloaded while zotero.org answered: nothing to note.
+      if (!noted || !current()) return;
       record.webNoted = noted;
       await this.save(lib, []);
     } catch (e) {
       // Out of reach: try again next time. Refused (say the app now syncs as another account than
       // the key's): what was noted no longer holds.
-      if (isUnavailable(e) || !record.webNoted || this.libraries.get(record.id) !== lib) return;
+      if (isUnavailable(e) || !record.webNoted || !current()) return;
       record.webNoted = undefined;
       await this.save(lib, []);
     }

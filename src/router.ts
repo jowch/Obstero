@@ -102,8 +102,11 @@ export class Router {
     return this.pinging;
   }
 
+  private resets = 0;
+
   /** After a settings change: back to the app, and a ping already running answers for the old settings only. */
   reset(): void {
+    this.resets++;
     this.pinging = null;
     this.moveTo("local");
   }
@@ -111,6 +114,11 @@ export class Router {
   private pinging: Promise<void> | null = null;
 
   private async pingOnce(): Promise<void> {
+    // A ping overtaken by reset() answers for the old settings: it moves nothing.
+    const resets = this.resets;
+    const moveTo = (target: Target) => {
+      if (resets === this.resets) this.moveTo(target);
+    };
     if (this.options.getSource() === "web") {
       await this.options.pingWeb();
       return;
@@ -125,11 +133,11 @@ export class Router {
         } catch (web) {
           throw bothFailed(web);
         }
-        this.moveTo("web");
+        moveTo("web");
         return;
       }
     }
-    this.moveTo("local");
+    moveTo("local");
   }
 
   /** In auto mode: asks the app alone (never the web) and moves back to it if it answers. */

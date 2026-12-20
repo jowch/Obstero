@@ -179,3 +179,15 @@ test("A ping started after a reset doesn't share one started before it", async (
   await Promise.all([first, second]);
   assert.deepEqual(f.calls, ["local:ping", "local:ping"]);
 });
+
+test("A ping overtaken by a reset doesn't move the router", async () => {
+  const f = new Fake();
+  f.app = "closed";
+  const moves: string[] = [];
+  f.router.onSwitch((t) => moves.push(t));
+  const ping = f.router.ping();
+  f.router.reset();
+  await ping;
+  assert.deepEqual(moves, []);
+  assert.equal(f.router.target(), "local");
+});
