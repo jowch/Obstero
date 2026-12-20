@@ -319,15 +319,17 @@ export default class ZitePlugin extends Plugin {
     }
     this.cache.clear();
     this.annotations.clear();
-    // After a new key, drop what the old one read before anything syncs. The search cache otherwise
-    // catches up on its own: a new source or user shows in the versions it reads.
-    // Set to the app alone, nothing from zotero.org stays.
+    // After a new key, drop what the old one read before anything syncs. Set to one Zotero alone,
+    // drop what only the other showed, as nothing will keep it current. The search cache otherwise
+    // catches up on its own.
     const forget =
       why === "key"
         ? this.library.forgetWeb(this.client.webAuthority())
         : why === "source" && this.source() === "local"
           ? this.library.forgetWeb(null)
-          : Promise.resolve();
+          : why === "source" && this.source() === "web"
+            ? this.library.forgetApp()
+            : Promise.resolve();
     void forget
       .then(() => (why === "reload" ? this.library.reload() : this.library.sourceChanged()))
       .catch(() => {});

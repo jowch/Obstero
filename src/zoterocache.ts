@@ -305,12 +305,20 @@ export class ZoteroCache {
    * a key change, it may be another user's. What the app also showed stays.
    */
   async forgetWeb(keep: string | null | Promise<string | null> = null): Promise<void> {
-    const user = await keep;
+    await this.forgetAll("web", await keep);
+  }
+
+  /** Forgets what the app showed, after the source is set to zotero.org alone: nothing will keep it current. */
+  forgetApp(): Promise<void> {
+    return this.forgetAll("app", null);
+  }
+
+  private async forgetAll(side: Side, keep: string | null): Promise<void> {
     await (this.loaded ??= this.load());
-    // A sync under way may be reading for the old key: stop it saving what it read.
+    // A sync under way may be reading for what's forgotten: stop it saving what it read.
     this.generation++;
     for (const lib of [...this.libraries.values()]) {
-      if (lib.record.web !== null && lib.record.web !== user) await this.forget(lib, "web");
+      if (lib.record[side] !== null && lib.record[side] !== keep) await this.forget(lib, side);
     }
     this.ready = this.libraries.size > 0;
     this.changed();
@@ -711,7 +719,10 @@ export class ZoteroCache {
       // After Reload: what this Zotero doesn't list goes (the other one, if it has it, brings it back).
       record.rebuild = false;
       for (const kind of KINDS) {
-        for (const key of [...record[kind].records.keys()]) if (!record[kind][side].has(key)) this.remove(lib, kind, key);
+        for (const key of [...record[kind].records.keys()]) {
+          // Kept if the other Zotero has shown it since: it vouches for it.
+          if (!record[kind][side].has(key) && !record[kind][OTHER[side]].has(key)) this.remove(lib, kind, key);
+        }
       }
       pruned = true;
       this.changed();

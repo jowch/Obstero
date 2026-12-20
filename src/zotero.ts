@@ -191,6 +191,8 @@ export class ZoteroClient {
     if (res.status !== 200 && res.status !== 304) {
       throw new ZoteroError(
         `Zotero returned ${res.status}: ${res.text.slice(0, 200)}. Run “Reload citations from Zotero” to try again.`,
+        "http",
+        res.status,
       );
     }
     this.zoteroVersion = header(res, "X-Zotero-Version") ?? this.zoteroVersion;
@@ -439,7 +441,8 @@ export class ZoteroClient {
                 await this.sendLocal(`/users/${user}/items/top`, { format: "versions", limit: "1" }, {}, false);
                 return `web:${user}`;
               } catch (e) {
-                return e instanceof ZoteroError && e.kind === "http" ? null : undefined;
+                // 400 is how the app refuses another account's library; anything else can't tell.
+                return e instanceof ZoteroError && e.status === 400 ? null : undefined;
               }
             },
           }

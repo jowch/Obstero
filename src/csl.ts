@@ -45,9 +45,12 @@ export type ZoteroErrorKind = "unreachable" | "api-off" | "unsupported" | "http"
 
 export class ZoteroError extends Error {
   kind: ZoteroErrorKind;
-  constructor(message: string, kind: ZoteroErrorKind = "http") {
+  /** The HTTP status Zotero answered with, for "http" errors where known */
+  status?: number;
+  constructor(message: string, kind: ZoteroErrorKind = "http", status?: number) {
     super(message);
     this.kind = kind;
+    if (status !== undefined) this.status = status;
   }
 }
 

@@ -949,6 +949,40 @@ describe("ZoteroCache", () => {
       assert.equal(cache.search("alphafold").length, 1);
     });
 
+    it("set to zotero.org alone, what only the app showed goes, and zotero.org keeps My Library current", async () => {
+      const { app, web, use, current } = pair();
+      app.account = undefined;
+      app.add(paper("APPONLY1", "Never synced", "Ng", app.libraryVersion + 1));
+      const { cache, store } = make(current);
+      await cache.refresh();
+      use("web");
+      await cache.forgetApp();
+      assert.deepEqual(cache.search("never synced"), []);
+      await cache.refresh();
+      assert.equal(cache.search("alphafold").length, 1);
+      web.add(paper("PHONE001", "Notes from the phone", "Okafor", web.libraryVersion + 1));
+      await cache.refresh();
+      assert.equal(cache.search("phone").length, 1);
+      assert.equal(store.records.get("")!.app, null);
+    });
+
+    it("a Reload left unfinished doesn't drop what the other Zotero has shown since", async () => {
+      const { app, web, use, current } = pair();
+      web.add(paper("PHONE001", "Notes from the phone", "Okafor", web.libraryVersion + 1));
+      const { cache } = make(current);
+      await cache.refresh();
+      // Reload on the app, which leaves its sync unfinished (an item listed but not sent).
+      app.hide.add("HL000001");
+      await cache.reload();
+      app.hide.clear();
+      use("web");
+      await cache.refresh();
+      assert.equal(cache.search("phone").length, 1);
+      use("app");
+      await cache.refresh();
+      assert.equal(cache.search("phone").length, 1);
+    });
+
     it("another app profile drops what only the old one showed", async () => {
       const { app, use, current } = pair();
       app.add(paper("APPONLY1", "Never synced", "Ng", app.libraryVersion + 1));
