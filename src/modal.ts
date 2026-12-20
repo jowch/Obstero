@@ -342,7 +342,7 @@ export class CitationModal extends SuggestModal<Suggestion> {
     this.showInstructions(complete ? null : (this.zotero.annotationLoading?.() ?? null), results.length ? error : null);
     // Redraw unless the same results are on screen already, so the selection stays put.
     const same = before !== null && this.shown > 0 && beforeError === error && sameAnnotations(before, results);
-    if (!same && this.inputEl.value.trim() === query) this.inputEl.dispatchEvent(new Event("input"));
+    if (!same && this.inputEl.value.trim() === query) this.redrawKeepingSelection();
   }
 
   renderSuggestion(suggestion: Suggestion, el: HTMLElement): void {
