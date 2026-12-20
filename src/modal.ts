@@ -226,6 +226,8 @@ export class CitationModal extends SuggestModal<Suggestion> {
   private async searchAnnotations(query: string, seq: number): Promise<void> {
     const message = (e: unknown) => (e instanceof ZoteroError ? e.message : String(e));
     let error: string | null = null;
+    /** Set once the final answer is out, so a search still running can't replace it */
+    let done = false;
     // Each library's highlights, as they arrive.
     const found = new Map<string | null, AnnotationInfo[]>();
     // In the order searched: a library the index drops meanwhile (a reload) keeps its results.
@@ -243,7 +245,7 @@ export class CitationModal extends SuggestModal<Suggestion> {
             return this.zotero.searchAnnotations(groupId, query, ANNOTATION_LIMIT).then(
               (annotations) => {
                 found.set(groupId, annotations);
-                this.publishAnnotations(query, seq, flat(), error, false);
+                if (!done) this.publishAnnotations(query, seq, flat(), error, false);
               },
               (e: unknown) => {
                 error ??= message(e);
@@ -254,16 +256,27 @@ export class CitationModal extends SuggestModal<Suggestion> {
     // Search the libraries known so far at once, without waiting for the item index: a first search
     // over the web downloads every highlight. The index names each highlight's item; the results
     // are matched to it when shown, so items it loads later show up then (see onOpen). Once its
-    // refresh is done, search any library it found meanwhile.
-    const first = searchAll();
-    const refreshed = this.index.refresh().then(
-      () => searchAll(),
-      (e: unknown) => {
-        // A failed refresh leaves the index as it was; say so, as highlights of items it lacks are left out.
-        error ??= message(e);
-      },
-    );
-    await Promise.all([first, refreshed]);
+    // refresh is done, search any library it found meanwhile. A refresh that ends with the index
+    // not ready was overtaken by a reload (a new key, say): wait for that one too.
+    const searches = [searchAll()];
+    try {
+      for (let i = 0; i < 3; i++) {
+        await this.index.refresh();
+        searches.push(searchAll());
+        if (this.index.ready) break;
+      }
+    } catch (e) {
+      if (!this.index.ready) {
+        // Without the item index no highlight can be cited: say why now, not after the download.
+        done = true;
+        this.publishAnnotations(query, seq, [], message(e), true);
+        return;
+      }
+      // A failed refresh leaves the index as it was; say so, as highlights of items it lacks are left out.
+      error ??= message(e);
+    }
+    await Promise.all(searches);
+    done = true;
     this.publishAnnotations(query, seq, flat(), error, true);
   }
 
