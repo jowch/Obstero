@@ -602,7 +602,8 @@ export class ZoteroCache {
       if (gaps) {
         // What the copy has is taken as is; only what it lacks is fetched.
         for (const [key, v] of listed) {
-          if (versions.get(key) === v || !(store.records.has(key) || store.app.has(key))) continue;
+          // Only keys zotero.org hasn't listed before: one it has, at another version, changed since.
+          if (versions.has(key) || !(store.records.has(key) || store.app.has(key))) continue;
           versions.set(key, v);
           changed = true;
         }

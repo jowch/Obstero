@@ -722,6 +722,22 @@ describe("ZoteroCache", () => {
       assert.equal(cache.searchHighlights("evoformer", 10).length, 1);
     });
 
+    it("after an unfinished first fill, zotero.org still fetches what changed on it", async () => {
+      const { web, use, current } = pair();
+      const { cache } = make(current);
+      await cache.refresh();
+      use("web");
+      // Listed but deleted before it's fetched: the fill is unfinished, so no checkpoint yet.
+      web.add(highlight("HL000009", "PDF00001", "gone again", web.libraryVersion + 1));
+      web.hide.add("HL000009");
+      await cache.refresh();
+      web.edit("VASWANI7", (i) => (i.csljson = { ...i.csljson!, title: "Attention is still all you need" }));
+      web.log = [];
+      await cache.refresh();
+      assert.ok(web.fetched().includes("items  papers VASWANI7"), web.fetched().join("; "));
+      assert.equal(cache.search("still").length, 1);
+    });
+
     it("the app keeps My Library current while its account can't be told", async () => {
       const { app, use, current } = pair();
       app.account = () => Promise.resolve(undefined);
