@@ -264,8 +264,9 @@ export class ZoteroClient {
     if (!key || this.options.getSource() === "local") return null;
     try {
       return `web:${(await this.access(key)).userId}`;
-    } catch {
-      return undefined;
+    } catch (e) {
+      // Out of reach: can't say yet. Refused (a bad or revoked key): no user.
+      return e instanceof ZoteroError && e.kind === "unreachable" ? undefined : null;
     }
   }
 
@@ -422,15 +423,16 @@ export class ZoteroClient {
       // While the app is in charge in auto mode, note zotero.org's version for a quick hand-over.
       ...(!web && this.options.getSource() === "auto" && this.options.getApiKey()
         ? {
-            webVersion: async (groupId: string | null) => {
+            webVersion: async (groupId: string | null, appVersion: number) => {
               // A group the key can't read would answer 403 every time; don't ask.
               const key = this.options.getApiKey();
               const access = key ? await this.access(key) : null;
               if (!access || (groupId !== null && !canReadGroup(access, groupId))) {
                 throw new ZoteroError("The Zotero API key can't read this library");
               }
-              // zotero.org's latest change: if the app has it too, the app has caught up with
-              // everything up to this version (it's behind if its sync is off or offline).
+              // zotero.org's latest edited item: if the app has it as edited, the app synced after it
+              // was uploaded, so it has everything up to that item's version (later deletions and
+              // the like are past it, and fetched at a hand-over). It doesn't if its sync is off.
               const lib = this.libraryPath(groupId);
               const res = await this.sendWeb(`${lib}/items`, { limit: "1", sort: "dateModified", direction: "desc" }, {}, false);
               const version = Number(header(res, "Last-Modified-Version"));
@@ -445,12 +447,13 @@ export class ZoteroClient {
                 {},
                 false,
               );
-              if (latest) {
-                // Asking by key also brings the item's children: pick the item itself.
-                const mine = (app.json as ApiItem[]).find((i) => i.key === latest.key);
-                if (mine?.data.dateModified !== latest.data.dateModified) return null;
-              }
-              return { user: `web:${access.userId}`, version };
+              // The app changed since the cache read it: what it has now isn't all in the cache.
+              if (Number(header(app, "Last-Modified-Version")) !== appVersion) return null;
+              if (!latest) return { user: `web:${access.userId}`, version };
+              // Asking by key also brings the item's children: pick the item itself.
+              const mine = (app.json as ApiItem[]).find((i) => i.key === latest.key);
+              if (mine?.data.dateModified !== latest.data.dateModified || latest.version === undefined) return null;
+              return { user: `web:${access.userId}`, version: latest.version };
             },
           }
         : {}),

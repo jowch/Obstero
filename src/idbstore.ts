@@ -13,12 +13,24 @@ export function idbStore(name: string): CacheStore & { close(): void } {
   let closed = false;
   const open = (): Promise<IDBDatabase> => {
     if (closed) return Promise.reject(new Error("Zite's cache is closed"));
-    db ??= new Promise<IDBDatabase>((resolve, reject) => {
+    if (db) return db;
+    const opening = new Promise<IDBDatabase>((resolve, reject) => {
       const req = indexedDB.open(name, 1);
       req.onupgradeneeded = () => req.result.createObjectStore(STORE);
-      req.onsuccess = () => resolve(req.result);
+      req.onsuccess = () => {
+        // Closed by the browser (say storage cleared): open again next time.
+        req.result.onclose = () => {
+          if (db === opening) db = null;
+        };
+        resolve(req.result);
+      };
       req.onerror = () => reject(req.error ?? new Error("Could not open Zite's cache"));
     });
+    // A failed open is tried again next time, rather than remembered.
+    opening.catch(() => {
+      if (db === opening) db = null;
+    });
+    db = opening;
     return db;
   };
   const done = (tx: IDBTransaction) =>

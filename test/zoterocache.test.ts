@@ -65,7 +65,7 @@ class FakeServer implements CacheServer {
   /** Keys deleted, with the library version that deleted them */
   deletions: [string, number][] = [];
   /** zotero.org's library version as the app sees it in auto mode with a key; undefined without */
-  webVersion?: (groupId: string | null) => Promise<{ user: string; version: number } | null>;
+  webVersion?: (groupId: string | null, appVersion: number) => Promise<{ user: string; version: number } | null>;
   changedSince?: CacheServer["changedSince"];
   deletedSince?: CacheServer["deletedSince"];
   /** Turns this into the web: changes and deletions since a version, and no web version to note. */
@@ -134,6 +134,9 @@ class FakeServer implements CacheServer {
     return this.log.filter((l) => l.startsWith("items"));
   }
 }
+
+/** Pages a fill asks for at once (PARALLEL in the cache) */
+const PARALLEL_PAGES = 4;
 
 function paper(key: string, title: string, family: string, version = 1, dateModified = "2024-01-01T00:00:00Z"): FakeItem {
   return {
@@ -645,6 +648,81 @@ describe("ZoteroCache", () => {
     assert.equal(cache.search("attention").length, 1);
     // Searchable as soon as the first page lands, not only at the end.
     assert.equal(readyDuringFill, true);
+  });
+
+  it("resumes a fill that stopped partway by pages, from about where it stopped", async () => {
+    const server = new FakeServer();
+    for (let i = 0; i < 12; i++) {
+      server.add(paper(`P${String(i).padStart(7, "0")}`, `Paper ${i}`, "Lee", i + 1, `2024-01-${String(i + 1).padStart(2, "0")}T00:00:00Z`));
+    }
+    server.pageSize = 2;
+    // The first fill fails after its first round of pages.
+    const page = server.page.bind(server);
+    let rounds = 0;
+    server.page = (groupId, kind, start, limit) => {
+      if (kind === "papers" && start >= 2 * PARALLEL_PAGES && rounds++ >= 0) return Promise.reject(new ZoteroError("dropped", "unreachable"));
+      return page(groupId, kind, start, limit);
+    };
+    const { cache } = make(server);
+    await cache.refresh().catch(() => {});
+    assert.equal(cache.search("paper").length, 2 * PARALLEL_PAGES);
+    server.page = page;
+    server.log = [];
+    let progress = false;
+    cache.onChange(() => (progress ||= cache.loading() !== null));
+    await cache.refresh();
+    assert.equal(cache.search("paper").length, 12);
+    // Pages from about where it stopped, and nothing by key.
+    const pages = server.log.filter((l) => l.startsWith("page  papers")).map((l) => Number(l.split(" ").at(-1)));
+    assert.ok(Math.min(...pages) >= 2 * PARALLEL_PAGES - 2, `pages from ${Math.min(...pages)}`);
+    assert.deepEqual(server.fetched().filter((f) => f.includes("papers")), []);
+    assert.equal(progress, true);
+  });
+
+  it("before Zotero 10, sees a file moved to another paper", async () => {
+    const server = library();
+    server.local = false;
+    server.add(paper("OTHER001", "Another paper", "Smith", 9));
+    const { cache } = make(server);
+    await cache.refresh();
+    const file = server.libraries.get("")!.find((i) => i.key === "PDF00001")!;
+    file.data = { ...file.data, parentItem: "OTHER001", dateModified: "2024-05-01T00:00:00Z" };
+    await cache.refresh();
+    const [hit] = cache.searchHighlights("evoformer", 10);
+    assert.equal(hit.entry.ref.key, "OTHER001");
+  });
+
+  it("has at most a few requests in flight across all libraries", async () => {
+    const server = library();
+    for (let g = 0; g < 6; g++) {
+      server.groupNames.set(`${g}`, `Group ${g}`);
+      server.libraries.set(`${g}`, [paper(`G${g}000001`, `Group paper ${g}`, "Lee")]);
+    }
+    let inFlight = 0;
+    let peak = 0;
+    const versions = server.versions.bind(server);
+    server.versions = async (...args) => {
+      peak = Math.max(peak, ++inFlight);
+      await new Promise((r) => setTimeout(r, 1));
+      inFlight--;
+      return versions(...args);
+    };
+    const { cache } = make(server);
+    await cache.refresh();
+    assert.equal(cache.search("group paper").length, 6);
+    assert.ok(peak <= 8, `peak ${peak}`);
+  });
+
+  it("forgets a version noted for another app profile", async () => {
+    const server = library();
+    server.noteWeb();
+    const { cache, store } = make(server);
+    await cache.refresh();
+    assert.ok(store.records.get("")!.webNoted);
+    server.goApp("app-2");
+    server.webVersion = undefined;
+    await cache.refresh();
+    assert.equal(store.records.get("")!.webNoted, undefined);
   });
 
   it("reports how far a first fill has got", async () => {

@@ -122,10 +122,10 @@ export interface CacheServer {
   /** The web: keys deleted since a version */
   deletedSince?(groupId: string | null, since: number): Promise<string[]>;
   /**
-   * The app, in auto mode with an API key: the library's version on zotero.org and whose it is, if
-   * the app has caught up with it (else null)
+   * The app, in auto mode with an API key: a zotero.org version of the library that the app, still
+   * at appVersion, has everything up to, and whose library it is; null if there's none now
    */
-  webVersion?(groupId: string | null): Promise<{ user: string; version: number } | null>;
+  webVersion?(groupId: string | null, appVersion: number): Promise<{ user: string; version: number } | null>;
 }
 
 /** A highlight found by a search, with the paper it cites. */
@@ -146,6 +146,8 @@ interface Library {
 export const KINDS: readonly Kind[] = ["papers", "highlights", "files"];
 /** Requests out at once while fetching by key */
 const PARALLEL = 4;
+/** Requests in flight at once across all libraries, so many groups don't swamp Zotero or zotero.org */
+const MAX_REQUESTS = 8;
 /** Before Zotero 10, versions miss local edits: also recheck this many recently modified items. */
 const RECENT = 50;
 /** Items built between pauses while reading the saved copy */
@@ -302,6 +304,35 @@ export class ZoteroCache {
     this.flat = null;
   }
 
+  private active = 0;
+  private waiting: (() => void)[] = [];
+
+  /** Runs one request once fewer than MAX_REQUESTS are in flight. */
+  private async limit<T>(request: () => Promise<T>): Promise<T> {
+    while (this.active >= MAX_REQUESTS) await new Promise<void>((go) => this.waiting.push(go));
+    this.active++;
+    try {
+      return await request();
+    } finally {
+      this.active--;
+      this.waiting.shift()?.();
+    }
+  }
+
+  /** The server, with the requests a sync makes per item kind going through limit(). */
+  private throttled(server: CacheServer): CacheServer {
+    type Since = Parameters<NonNullable<CacheServer["changedSince"]>>;
+    type Deleted = Parameters<NonNullable<CacheServer["deletedSince"]>>;
+    return Object.assign(Object.create(server) as CacheServer, {
+      versions: (...a: Parameters<CacheServer["versions"]>) => this.limit(() => server.versions(...a)),
+      items: (...a: Parameters<CacheServer["items"]>) => this.limit(() => server.items(...a)),
+      page: (...a: Parameters<CacheServer["page"]>) => this.limit(() => server.page(...a)),
+      recent: (...a: Parameters<CacheServer["recent"]>) => this.limit(() => server.recent(...a)),
+      changedSince: server.changedSince && ((...a: Since) => this.limit(() => server.changedSince!(...a))),
+      deletedSince: server.deletedSince && ((...a: Deleted) => this.limit(() => server.deletedSince!(...a))),
+    });
+  }
+
   private changed(): void {
     this.flat = null;
     this.listeners.forEach((l) => l());
@@ -370,8 +401,9 @@ export class ZoteroCache {
         for (const kind of KINDS) record[kind].versions = new Map();
       }
     }
-    const server = this.server();
-    if (!server || this.destroyed) return;
+    const raw = this.server();
+    if (!raw || this.destroyed) return;
+    const server = this.throttled(raw);
     let groups: { id: string; name: string }[] | null = null;
     let groupsError: unknown = null;
     try {
@@ -458,6 +490,8 @@ export class ZoteroCache {
     name: string | null,
     generation: number,
   ): Promise<void> {
+    // Overtaken (say by forgetWeb) before it started: change nothing.
+    if (generation !== this.generation) return;
     let lib = this.libraries.get(id);
     if (!lib) {
       lib = { record: emptyRecord(id, name, authority), entries: new Map(), folded: new Map() };
@@ -472,6 +506,8 @@ export class ZoteroCache {
       // web, which hold the same synced library, what is here stays searchable until replaced.
       if (sameKind) {
         for (const kind of KINDS) for (const key of [...record[kind].records.keys()]) this.remove(lib, kind, key);
+        // A version noted for another app profile or web user says nothing about this one.
+        record.webNoted = undefined;
         this.changed();
       }
       record.versionsFrom ??= from;
@@ -487,6 +523,7 @@ export class ZoteroCache {
         record.version = null;
         record.filled = false;
         record.versionsFrom = authority;
+        record.webNoted = undefined;
         for (const kind of KINDS) record[kind].versions = new Map();
       }
       // Saved now, so another user's items don't stay on this device if the new one can't be read.
@@ -557,10 +594,10 @@ export class ZoteroCache {
       }
       const isStale = ([key, v]: [string, number]) => store.versions.get(key) !== v;
       let stale = [...listed].filter(isStale);
-      const fill = store.versions.size === 0 && stale.length > 0;
+      // A first fill, or one resumed after it stopped partway: show how far it has got.
+      const fill = stale.length > 0 && (store.versions.size === 0 || stale.length > server.pageSize);
       if (fill) this.filling = { done: this.filling?.done ?? 0, total: (this.filling?.total ?? 0) + stale.length };
       const landed = (n: number) => {
-        checkSource(server, authority);
         if (fill && this.filling) this.filling.done = Math.min(this.filling.done + n, this.filling.total);
         changed = true;
         this.ready = true;
@@ -569,10 +606,15 @@ export class ZoteroCache {
       // Many to fetch (a fill): pages are far cheaper than keys. Pages can shift as items change
       // meanwhile, so what they miss is fetched by key below.
       if (kind !== "files" && stale.length > server.pageSize) {
-        for (let start = 0; ; start += server.pageSize * PARALLEL) {
+        // Pages run newest first, and a fill that stopped partway has the newest already: start
+        // about where it stopped (a page early, as items may have moved up meanwhile).
+        const known = listed.size - stale.length;
+        for (let start = Math.max(0, known - server.pageSize); ; start += server.pageSize * PARALLEL) {
           const starts = Array.from({ length: PARALLEL }, (_, i) => start + i * server.pageSize);
           const pages = await Promise.all(starts.map((s) => server.page(groupId, kind, s, server.pageSize)));
           if (generation !== this.generation) return;
+          // Before applying, so another Zotero's items never join this copy.
+          checkSource(server, authority);
           let n = 0;
           for (const item of pages.flat()) {
             // Added after the list was read: the next sync has it.
@@ -594,6 +636,7 @@ export class ZoteroCache {
         const round = batches.slice(i, i + PARALLEL);
         const answers = await Promise.all(round.map((keys) => server.items(groupId, kind, keys)));
         if (generation !== this.generation) return;
+        checkSource(server, authority);
         round.forEach((keys, j) => {
           const wanted = new Set(keys);
           for (const item of answers[j]) {
@@ -609,13 +652,22 @@ export class ZoteroCache {
         });
         landed(round.reduce((n, keys) => n + keys.length, 0));
       }
-      if (!localVersions && kind !== "files") {
+      if (!localVersions) {
+        // Zotero 7–9 bump versions only at sync: look at what was edited lately, a moved file too.
         for (const item of await server.recent(groupId, kind, RECENT)) {
           if (generation !== this.generation) return;
           if (!listed.has(item.key)) continue;
           const known = store.records.get(item.key);
-          // Unchanged, or a top-level note or file that holds no record.
-          if (known === undefined ? store.versions.get(item.key) === item.version : dateOf(known) === (item.data.dateModified ?? "")) continue;
+          if (kind === "files") {
+            if (known === (item.data.parentItem ?? null)) continue;
+          } else if (
+            // Unchanged, or a top-level note or file that holds no record.
+            known === undefined
+              ? store.versions.get(item.key) === item.version
+              : dateOf(known) === (item.data.dateModified ?? "")
+          ) {
+            continue;
+          }
           store.versions.set(item.key, item.version);
           this.apply(lib, kind, item);
           changed = true;
@@ -717,7 +769,7 @@ export class ZoteroCache {
     if (now - (this.webAsked.get(record.id) ?? -Infinity) < NOTE_EVERY_MS) return;
     this.webAsked.set(record.id, now);
     try {
-      const noted = await server.webVersion(record.id || null);
+      const noted = await server.webVersion(record.id || null, record.version);
       if (!noted || generation !== this.generation) return;
       record.webNoted = noted;
       await this.store.save(record, []);
