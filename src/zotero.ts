@@ -81,6 +81,9 @@ function waitSeconds(res: RequestUrlResponse): number {
 }
 
 
+/** How long a warm-up request may take before the app counts as still cold */
+const WARM_TIMEOUT_MS = 5000;
+
 /** How long to wait after a 429 or 503 that didn't say */
 const DEFAULT_WAIT_MS = 5000;
 
@@ -316,7 +319,9 @@ export class ZoteroClient {
       // app now: tell listeners so they fetch again.
       this.warmListeners.forEach((l) => l());
     };
-    this.warming = this.sendLocal(`${this.formattedLibrary}/items/top`, params, {}, true)
+    // A short timeout: a cold app (or one not listening yet) is tried again at the next probe, 15 s on,
+    // rather than this one request holding the warm-up for 30 s.
+    this.warming = this.sendLocal(`${this.formattedLibrary}/items/top`, params, {}, WARM_TIMEOUT_MS)
       .finally(() => (this.warming = null))
       .then(warmed, (e: unknown) => {
         // Still cold if it timed out: the next ping tries again, and the web serves meanwhile. An error
@@ -330,11 +335,12 @@ export class ZoteroClient {
     path: string,
     params: Record<string, string>,
     headers: Record<string, string>,
-    slow: boolean,
+    /** true for the long timeout, or a timeout in ms */
+    slow: boolean | number,
   ): Promise<RequestUrlResponse> {
     const url = `${BASE}${path}?${new URLSearchParams(params)}`;
     const send = () => requestUrl({ url, headers: { "Zotero-Allowed-Request": "1", ...headers }, throw: false });
-    const timeoutMs = slow ? SLOW_TIMEOUT_MS : REQUEST_TIMEOUT_MS;
+    const timeoutMs = typeof slow === "number" ? slow : slow ? SLOW_TIMEOUT_MS : REQUEST_TIMEOUT_MS;
     let res;
     try {
       // A timed-out request cannot be cancelled (requestUrl takes no AbortSignal); its late answer
