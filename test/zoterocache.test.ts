@@ -892,6 +892,15 @@ describe("ZoteroCache", () => {
       assert.equal(store.records.get("")!.webNoted, undefined);
     });
 
+    it("Reload while zotero.org stands in doesn't hand over from the noted version", async () => {
+      const { server, cache } = await handedOver(6 * MINUTE);
+      server.goWeb();
+      server.log = [];
+      await cache.reload();
+      assert.ok(!server.log.some((l) => l.startsWith("changed")));
+      assert.equal(cache.search("alphafold").length, 1, "the app's copy is still searched");
+    });
+
     it("an app on another profile after zotero.org took over starts empty", async () => {
       const { server, cache } = await handedOver(6 * MINUTE);
       server.goWeb();

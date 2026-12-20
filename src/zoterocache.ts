@@ -426,6 +426,8 @@ export class ZoteroCache {
       this.refetch = false;
       for (const { record } of this.libraries.values()) {
         record.version = null;
+        // Not a hand-over either: everything comes again, from the app once it's back.
+        record.webNoted = undefined;
         for (const kind of KINDS) record[kind].versions = new Map();
       }
     }
