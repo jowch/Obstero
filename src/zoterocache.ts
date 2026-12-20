@@ -418,18 +418,6 @@ export class ZoteroCache {
   private async sync(): Promise<void> {
     await (this.loaded ??= this.load());
     const generation = this.generation;
-    if (this.refetch) {
-      this.refetch = false;
-      for (const { record } of this.libraries.values()) {
-        for (const side of ["app", "web"] as const) {
-          record[VERSION[side]] = null;
-          record[FILLED[side]] = false;
-          for (const kind of KINDS) record[kind][side] = new Map();
-        }
-        // What's here stays searchable until the next complete sync, which drops what it doesn't list.
-        record.rebuild = true;
-      }
-    }
     const raw = this.server();
     if (!raw || this.destroyed) return;
     const server = this.throttled(raw);
@@ -449,6 +437,22 @@ export class ZoteroCache {
       return;
     }
     const side: Side = server.web ? "web" : "app";
+    if (this.refetch) {
+      // Reload: everything again from the Zotero in use. The other one starts over next time it's
+      // in use; what only it showed goes now. The rest stays searchable until the next complete
+      // sync, which drops what it doesn't list.
+      this.refetch = false;
+      for (const lib of [...this.libraries.values()]) {
+        if (lib.record[OTHER[side]] !== null) await this.forget(lib, OTHER[side]);
+        if (generation !== this.generation) return;
+        const { record } = lib;
+        if (this.libraries.get(record.id) !== lib) continue;
+        record[VERSION[side]] = null;
+        record[FILLED[side]] = false;
+        for (const kind of KINDS) record[kind][side] = new Map();
+        record.rebuild = true;
+      }
+    }
     if (groups) {
       // A group this Zotero no longer lists (left, or the key can't read it): what only it showed goes.
       const listed = new Set(groups.map((g) => g.id));
@@ -465,8 +469,8 @@ export class ZoteroCache {
       // No group list: those this Zotero synced before.
       for (const [id, lib] of this.libraries) if (id !== "" && lib.record[side] !== null) wanted.set(id, lib.record.name);
     }
-    const account = server.account ? await server.account().catch(() => undefined) : undefined;
-    if (generation !== this.generation) return;
+    // Asked alongside: only the personal library waits for it, so a slow zotero.org holds up nothing else.
+    const account: Promise<string | null | undefined> = server.account ? server.account().catch(() => undefined) : Promise.resolve(undefined);
     const results = await Promise.allSettled(
       [...wanted].map(([id, name]) => this.syncLibrary(server, side, source, id, name, account, generation)),
     );
@@ -499,7 +503,7 @@ export class ZoteroCache {
     source: string,
     id: string,
     name: string | null,
-    account: string | null | undefined,
+    accountAsked: Promise<string | null | undefined>,
     generation: number,
   ): Promise<void> {
     // Overtaken (say by forgetWeb) before it started: change nothing.
@@ -519,6 +523,8 @@ export class ZoteroCache {
     if (id === "") {
       // The personal library is the key's user's on zotero.org, and the app's account's in the app:
       // only one account's goes in.
+      const account = side === "app" ? await accountAsked : undefined;
+      if (generation !== this.generation) return;
       if (side === "app" && account === undefined && record.web !== null && record.appAccount !== record.web) {
         // Filled from zotero.org, and the app's account can't be told now: wait until it can.
         return;
@@ -811,12 +817,7 @@ export class ZoteroCache {
     for (const kind of KINDS) {
       const store = record[kind];
       store[side] = new Map();
-      for (const [key, held] of [...store.records]) {
-        // Kept if the other showed it, or its content came from the other (after Reload, say,
-        // which clears both sides' versions).
-        if (store[other].has(key) || (kind !== "files" && !!(held as { web?: true }).web === (other === "web"))) continue;
-        this.remove(lib, kind, key);
-      }
+      for (const key of [...store.records.keys()]) if (!store[other].has(key)) this.remove(lib, kind, key);
     }
     record[side] = null;
     record[VERSION[side]] = null;

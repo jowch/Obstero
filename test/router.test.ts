@@ -220,3 +220,19 @@ test("A slow older ping doesn't undo a newer one's move", async () => {
   await first;
   assert.equal(f.router.target(), "web");
 });
+
+test("A slow ping doesn't move away from the app after a probe found it", async () => {
+  const f = new Fake();
+  f.app = "closed";
+  let answer!: () => void;
+  const pingWeb = f.router["options"].pingWeb;
+  f.router["options"].pingWeb = () => new Promise<void>((r) => (answer = r));
+  const ping = f.router.ping();
+  await new Promise((r) => setTimeout(r, 2));
+  f.router["options"].pingWeb = pingWeb;
+  f.app = "up";
+  assert.equal(await f.router.probeLocal(), true);
+  answer();
+  await ping;
+  assert.equal(f.router.target(), "local");
+});

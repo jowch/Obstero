@@ -928,22 +928,25 @@ describe("ZoteroCache", () => {
       assert.equal(store.records.get("")!.papers.web.size, 0);
     });
 
-    it("after Reload, a key change keeps what the app brought, though no versions are left", async () => {
-      const { web, use, current } = pair();
-      const { cache } = make(current);
+    it("Reload on zotero.org starts the app over too, and the app refills when it's back", async () => {
+      const { app, use, current } = pair();
+      const { cache, store } = make(current);
       await cache.refresh();
       use("web");
-      web.add(paper("PHONE001", "Notes from the phone", "Okafor", web.libraryVersion + 1));
       await cache.refresh();
-      // Reload while Zotero is closed and zotero.org can't be reached: nothing is refetched yet.
-      const groups = web.groups.bind(web);
-      web.groups = () => Promise.reject(new ZoteroError("Could not reach Zotero's web API.", "unreachable"));
-      web.versions = () => Promise.reject(new ZoteroError("Could not reach Zotero's web API.", "unreachable"));
-      await cache.reload().catch(() => {});
-      web.groups = groups;
-      await cache.forgetWeb("web:2");
+      await cache.reload();
+      const saved = store.records.get("")!;
+      assert.equal(saved.app, null);
+      assert.equal(saved.web, "web:1");
       assert.equal(cache.search("alphafold").length, 1);
-      assert.deepEqual(cache.search("phone"), []);
+      // A key change now leaves nothing the app vouched for.
+      await cache.forgetWeb("web:2");
+      assert.deepEqual(cache.search("alphafold"), []);
+      use("app");
+      app.log = [];
+      await cache.refresh();
+      assert.equal(app.fetched().length, 4);
+      assert.equal(cache.search("alphafold").length, 1);
     });
 
     it("another app profile drops what only the old one showed", async () => {

@@ -58,6 +58,7 @@ export class Router {
 
   /** Moves auto mode to the app or the web, telling listeners if that is a change. */
   moveTo(target: Target): void {
+    this.epoch++;
     if (target === this.active) return;
     this.active = target;
     this.switches++;
@@ -107,8 +108,8 @@ export class Router {
   private pinging: { promise: Promise<void>; started: number } | null = null;
 
   private resets = 0;
-  /** Pings started: only the newest one moves the router, so a slow older one can't undo its move */
-  private pings = 0;
+  /** Bumped by every move and every ping started: a ping moves the router only if nothing has since */
+  private epoch = 0;
 
   /** After a settings change: back to the app, and a ping already running answers for the old settings only. */
   reset(): void {
@@ -119,12 +120,11 @@ export class Router {
 
 
   private async pingOnce(): Promise<void> {
-    // A ping overtaken by reset() answers for the old settings, and one overtaken by a newer ping
-    // for an older moment: neither moves anything.
+    // A ping overtaken by reset(), a newer ping or any move answers for an older moment: it moves nothing.
     const resets = this.resets;
-    const ping = ++this.pings;
+    const epoch = ++this.epoch;
     const moveTo = (target: Target) => {
-      if (resets === this.resets && ping === this.pings) this.moveTo(target);
+      if (resets === this.resets && epoch === this.epoch) this.moveTo(target);
     };
     if (this.options.getSource() === "web") {
       await this.options.pingWeb();
