@@ -901,6 +901,21 @@ describe("ZoteroCache", () => {
       assert.equal(cache.search("alphafold").length, 1, "the app's copy is still searched");
     });
 
+    it("a new key keeps the app's copy handed over to zotero.org, as the app's", async () => {
+      const { server, cache, store } = await handedOver(6 * MINUTE);
+      server.edit("HL000001", (i) => (i.data.annotationText = "the Evoformer trunk"));
+      server.goWeb();
+      await cache.refresh();
+      await cache.forgetWeb(null);
+      assert.equal(cache.search("alphafold").length, 1);
+      assert.equal(store.records.get("")!.authority, "app-1");
+      // Back on the app, what came from the web is fetched from it again.
+      server.goApp();
+      server.log = [];
+      await cache.refresh();
+      assert.deepEqual(server.fetched(), ["items  highlights HL000001"]);
+    });
+
     it("an app on another profile after zotero.org took over starts empty", async () => {
       const { server, cache } = await handedOver(6 * MINUTE);
       server.goWeb();

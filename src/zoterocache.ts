@@ -303,9 +303,21 @@ export class ZoteroCache {
       await (this.loaded ??= this.load());
       // A sync under way may hold one of them: stop it saving it back.
       this.generation++;
-      const gone = [...this.libraries]
-        .filter(([, lib]) => lib.record.authority.startsWith("web:") && lib.record.authority !== user)
-        .map(([id]) => id);
+      const gone: string[] = [];
+      for (const [id, lib] of this.libraries) {
+        const { record } = lib;
+        if (!record.authority.startsWith("web:") || record.authority === user) continue;
+        if (record.versionsFrom && !record.versionsFrom.startsWith("web:")) {
+          // The app's copy, handed over to zotero.org: it's the app's again (what came from the web
+          // is refetched from it), not the old key's.
+          record.authority = record.versionsFrom;
+          record.version = null;
+          record.webNoted = undefined;
+          await this.save(lib, []);
+        } else {
+          gone.push(id);
+        }
+      }
       for (const id of gone) this.libraries.delete(id);
       this.ready = this.libraries.size > 0;
       for (const id of gone) await this.store.remove(id).catch(() => {});
