@@ -220,7 +220,11 @@ export class CitationModal extends SuggestModal<Suggestion> {
       const results = this.annotationSuggestions(cached.found);
       const loading = cached.complete ? null : (this.zotero.annotationLoading?.() ?? null);
       this.showInstructions(loading, results.length ? cached.error : null);
-      this.emptyStateText = cached.error ?? (cached.complete ? "No matching highlights in Zotero" : "Searching highlights…");
+      // Highlights found for items the index hasn't loaded yet show up once it has.
+      const waiting = cached.found.length > 0 && !this.index.ready;
+      this.emptyStateText =
+        cached.error ??
+        (!cached.complete ? "Searching highlights…" : waiting ? "Loading your Zotero libraries…" : "No matching highlights in Zotero");
       return results;
     }
     this.emptyStateText = "Searching highlights…";
