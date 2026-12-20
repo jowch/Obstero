@@ -101,10 +101,11 @@ export async function resetAll(): Promise<void> {
     const plugin = (app as any).plugins.plugins.zite;
     await plugin.setCitationFormat("brackets");
     await plugin.setStyle("nature");
+    // The search cache is saved between runs: fill it again from the fixture library. First, so
+    // an open note can't refetch its citations while it runs, after the caches below are cleared.
+    await plugin.library.reload().catch(() => {});
     plugin.cache.clear();
     plugin.annotations.clear();
-    // The search cache is saved between runs: fill it again from the fixture library.
-    await plugin.library.reload().catch(() => {});
   });
   // Drop what the reset itself asked for.
   fakeZotero().requests = [];
