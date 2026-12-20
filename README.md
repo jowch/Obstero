@@ -44,7 +44,7 @@ Draft in Obsidian, cite as you write, and hand the draft to Google Docs or Word 
 
 ## Requirements
 
-- Obsidian 1.15 or later, on desktop.
+- Obsidian 1.15 or later. On a phone or tablet, Zite reads your synced library from zotero.org, so it needs a Zotero API key (Sign in with Zotero in its settings).
 - Zotero 7 or later should work (only Zotero 10 has been tested), running on the same computer, with its local API turned on (see below).
 - For Copy with citations: the Zotero Connector in your browser for Google Docs, or Zotero's Word add-in for Word.
 
@@ -105,7 +105,7 @@ Links separated only by spaces form one citation, such as `[1, 2]`. Right-click 
 ## Limitations
 
 - Zotero needs to be open, unless you add a Zotero API key so Zite can read your synced library from zotero.org. Without either, citations still show their numbers, but hover cards and the bibliography show plain link text until Zotero is back.
-- Desktop only.
+- On a phone or tablet, Zite reads only from zotero.org: it sees what Zotero has synced, image highlights don't show, and Copy with citations is meant for desktop. Not yet tried on a real phone or tablet.
 - So far tested only on macOS. See Known limitations for what should work elsewhere.
 
 See [Known limitations](https://github.com/jowch/Zite/blob/main/docs/known-limitations.md) for more, mostly about highlights and pasting into Google Docs.
