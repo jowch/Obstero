@@ -56,6 +56,10 @@ interface ZiteSettings {
   apiKeySecret: string;
 }
 
+/** Where a sign-in under way is kept, and for how long it counts */
+const SIGN_IN_KEY = "zite-sign-in";
+const SIGN_IN_MS = 15 * 60_000;
+
 const DEFAULT_SETTINGS: ZiteSettings = {
   style: "nature",
   bibliographyHeading: "References",
@@ -93,7 +97,18 @@ export default class ZitePlugin extends Plugin {
   /** Reading view calls the post-processor once per section with the same note text */
   private lastIndex: { text: string; index: CitationIndex } | null = null;
   /** The request token of a Sign in with Zotero waiting on the browser */
-  private pendingSignIn: { token: string; secret: string } | null = null;
+  /**
+   * The sign-in under way, kept in this device's local storage for a few minutes: on a phone the
+   * system may close Obsidian while the browser is open, and the reply must still find it.
+   */
+  private get pendingSignIn(): { token: string; secret: string } | null {
+    const saved = this.app.loadLocalStorage(SIGN_IN_KEY) as { token: string; secret: string; at: number } | null;
+    return saved && Date.now() - saved.at < SIGN_IN_MS ? { token: saved.token, secret: saved.secret } : null;
+  }
+
+  private set pendingSignIn(pending: { token: string; secret: string } | null) {
+    this.app.saveLocalStorage(SIGN_IN_KEY, pending && { ...pending, at: Date.now() });
+  }
   private settingTab!: ZiteSettingTab;
 
   async onload(): Promise<void> {

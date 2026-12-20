@@ -481,7 +481,9 @@ export class ZoteroCache {
     // fetched. Without one, the app's copy is searched as it is until the app is back. Nor does the
     // web's group list (a key may read fewer groups) prune what the app read.
     const standIn = server.web && server.appFirst;
-    const fromApp = (lib: Library) => !lib.record.authority.startsWith("web:");
+    // The app's copy: read from it, or handed over to the web from it.
+    const fromApp = (lib: Library) =>
+      !lib.record.authority.startsWith("web:") || (!!lib.record.versionsFrom && !lib.record.versionsFrom.startsWith("web:"));
     let wanted: Map<string, string | null>;
     if (groups && !(standIn && [...this.libraries.values()].some(fromApp))) {
       wanted = new Map([["", null], ...groups.map((g): [string, string] => [g.id, g.name])]);

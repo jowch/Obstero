@@ -821,16 +821,17 @@ describe("ZoteroCache", () => {
       assert.equal(cache.searchHighlights("trunk", 10).length, 1);
     });
 
-    it("after a reload on zotero.org, the app compares nothing against zotero.org's version numbers", async () => {
-      const { server, cache, store } = await handedOver(6 * MINUTE);
+    it("after a reload on zotero.org, the app's copy is refetched from the app once it's back", async () => {
+      const { server, cache } = await handedOver(6 * MINUTE);
       server.goWeb();
       await cache.refresh();
+      server.log = [];
       await cache.reload();
-      assert.equal(store.records.get("")!.versionsFrom, "web:1");
+      assert.ok(!server.log.some((l) => l.startsWith("items") || l.startsWith("page")), "nothing refetched from the web");
+      assert.equal(cache.search("alphafold").length, 1);
       server.goApp();
       server.log = [];
       await cache.refresh();
-      assert.equal(store.records.get("")!.versionsFrom, store.records.get("")!.authority);
       assert.ok(server.fetched().some((f) => f.includes("papers")), "the app fetches its items again");
     });
 
@@ -931,6 +932,22 @@ describe("ZoteroCache", () => {
       await cache.refresh();
       await cache.refresh();
       assert.equal(store.records.get("4711")!.authority, "app-1");
+      assert.equal(cache.search("group paper").length, 1);
+    });
+
+    it("keeps a group handed over to zotero.org once the key stops reading it", async () => {
+      const server = library();
+      server.groupNames.set("4711", "Lab group");
+      server.libraries.set("4711", [paper("GROUP001", "Group paper", "Lee")]);
+      server.noteWeb();
+      const { cache, store } = make(server);
+      await cache.refresh();
+      server.goWeb();
+      await cache.refresh();
+      assert.equal(store.records.get("4711")!.authority, "web:1");
+      server.groupNames.clear();
+      await cache.refresh();
+      assert.ok(store.records.has("4711"));
       assert.equal(cache.search("group paper").length, 1);
     });
 
