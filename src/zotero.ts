@@ -225,13 +225,16 @@ export class ZoteroClient {
         if (timedOut) this.warmMissed = warming;
       }
     }
+    /** The web's answer when it stood in for a cold app and failed, so it isn't asked twice */
+    let standInError: unknown = undefined;
     if (formatted && !this.localWarm && this.canUseWeb()) {
       // Set before asking: the warm-up may land while the web answers, and should still refetch.
       this.webStoodIn = true;
       try {
         return await this.sendWeb(path, params, withoutVersion(headers), slow);
-      } catch {
+      } catch (web) {
         // The web is no help: ask the app after all.
+        standInError = web;
       }
     }
     try {
@@ -242,6 +245,7 @@ export class ZoteroClient {
       // this one (a timeout while it still answers a ping): only this one does, and Zite stays.
       const away = await this.shouldFallBack(e);
       if (!away && !formatted) throw e;
+      if (standInError !== undefined) throw away ? bothFailed(standInError) : e;
       let res;
       if (formatted) this.webStoodIn = true;
       try {
