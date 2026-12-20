@@ -226,10 +226,10 @@ export class ZoteroClient {
       }
     }
     if (formatted && !this.localWarm && this.canUseWeb()) {
+      // Set before asking: the warm-up may land while the web answers, and should still refetch.
+      this.webStoodIn = true;
       try {
-        const res = await this.sendWeb(path, params, withoutVersion(headers), slow);
-        this.webStoodIn = true;
-        return res;
+        return await this.sendWeb(path, params, withoutVersion(headers), slow);
       } catch {
         // The web is no help: ask the app after all.
       }
@@ -243,12 +243,12 @@ export class ZoteroClient {
       const away = await this.shouldFallBack(e);
       if (!away && !formatted) throw e;
       let res;
+      if (formatted) this.webStoodIn = true;
       try {
         res = await this.sendWeb(path, params, withoutVersion(headers), slow);
       } catch (web) {
         throw away ? bothFailed(web) : e;
       }
-      if (formatted) this.webStoodIn = true;
       if (away) this.setActive("web");
       // Stuck on a formatted request while answering pings: send the next ones to the web too,
       // until the app formats again.
