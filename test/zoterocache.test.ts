@@ -849,6 +849,19 @@ describe("ZoteroCache", () => {
       assert.equal(store.records.get("")!.papers.records.size, 2);
     });
 
+    it("a sync aimed at the app while it's closed leaves a copy from zotero.org as it is", async () => {
+      const { server, cache, store } = await handedOver(6 * MINUTE);
+      server.goWeb();
+      await cache.refresh();
+      const before = structuredClone(store.records.get("")!);
+      server.goApp();
+      server.fail = new ZoteroError("Could not reach Zotero.", "unreachable");
+      await cache.refresh().catch(() => {});
+      assert.equal(store.records.get("")!.authority, before.authority);
+      assert.equal(store.records.get("")!.version, before.version);
+      assert.equal(cache.search("alphafold").length, 1);
+    });
+
     it("an app on another profile after zotero.org took over starts empty", async () => {
       const { server, cache } = await handedOver(6 * MINUTE);
       server.goWeb();
