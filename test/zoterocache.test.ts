@@ -738,6 +738,17 @@ describe("ZoteroCache", () => {
       assert.equal(cache.search("still").length, 1);
     });
 
+    it("drops an item zotero.org sends as in the trash", async () => {
+      const { web, use, current } = pair();
+      const { cache } = make(current);
+      await cache.refresh();
+      use("web");
+      await cache.refresh();
+      web.edit("VASWANI7", (i) => (i.data = { ...i.data, deleted: 1 }));
+      await cache.refresh();
+      assert.deepEqual(cache.search("attention"), []);
+    });
+
     it("the app keeps My Library current while its account can't be told", async () => {
       const { app, use, current } = pair();
       app.account = () => Promise.resolve(undefined);

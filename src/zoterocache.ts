@@ -29,7 +29,7 @@ export type Side = "app" | "web";
 export interface RawItem {
   key: string;
   version: number;
-  data: AnnotationData & { dateModified?: string; tags?: { tag: string }[] };
+  data: AnnotationData & { dateModified?: string; tags?: { tag: string }[]; deleted?: boolean | number };
   csljson?: CslItem;
 }
 
@@ -833,6 +833,12 @@ export class ZoteroCache {
     const older = (held: { dateModified: string; web?: true } | undefined) => fromApp(held) && held!.dateModified > dateModified;
     const flag = (held: { dateModified: string; web?: true } | undefined) =>
       side === "web" && !(fromApp(held) && held!.dateModified === dateModified) ? { web: true as const } : {};
+    // In the trash: no longer searched (zotero.org's by-key answers leave these out, but don't rely on it).
+    if (data.deleted) {
+      if (kind === "files") record.files.records.delete(item.key);
+      else this.remove(lib, kind, item.key);
+      return;
+    }
     if (kind === "files") {
       if (data.itemType === "attachment") record.files.records.set(item.key, data.parentItem ?? null);
       else record.files.records.delete(item.key);
