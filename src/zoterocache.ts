@@ -319,10 +319,11 @@ export class ZoteroCache {
     }
   }
 
-  /** The server, with the requests a sync makes per item kind going through limit(). */
+  /** The server, with every request a sync makes going through limit(). */
   private throttled(server: CacheServer): CacheServer {
     type Since = Parameters<NonNullable<CacheServer["changedSince"]>>;
     type Deleted = Parameters<NonNullable<CacheServer["deletedSince"]>>;
+    type Noted = Parameters<NonNullable<CacheServer["webVersion"]>>;
     return Object.assign(Object.create(server) as CacheServer, {
       versions: (...a: Parameters<CacheServer["versions"]>) => this.limit(() => server.versions(...a)),
       items: (...a: Parameters<CacheServer["items"]>) => this.limit(() => server.items(...a)),
@@ -330,6 +331,8 @@ export class ZoteroCache {
       recent: (...a: Parameters<CacheServer["recent"]>) => this.limit(() => server.recent(...a)),
       changedSince: server.changedSince && ((...a: Since) => this.limit(() => server.changedSince!(...a))),
       deletedSince: server.deletedSince && ((...a: Deleted) => this.limit(() => server.deletedSince!(...a))),
+      webVersion: server.webVersion && ((...a: Noted) => this.limit(() => server.webVersion!(...a))),
+      groups: () => this.limit(() => server.groups()),
     });
   }
 
