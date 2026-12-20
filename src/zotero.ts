@@ -399,6 +399,37 @@ export class ZoteroClient {
         );
         return (res.json as ApiItem[]).map(rawItem);
       },
+      ...(web
+        ? {
+            changedSince: async (groupId: string | null, kind: Kind, since: number) => {
+              const [path, params] = query(groupId, kind);
+              const res = await send(
+                path,
+                // Trashed too: an item moved to the trash changes, and isn't fetched, so it's dropped.
+                { ...params, format: "versions", since: String(since), includeTrashed: "1" },
+                { "If-Modified-Since-Version": String(since) },
+              );
+              if (res.status === 304) return null;
+              const version = Number(header(res, "Last-Modified-Version"));
+              return { version: Number.isFinite(version) ? version : null, versions: res.json as Record<string, number> };
+            },
+            deletedSince: async (groupId: string | null, since: number) => {
+              const res = await send(`${this.libraryPath(groupId)}/deleted`, { since: String(since) });
+              return (res.json as { items?: string[] }).items ?? [];
+            },
+          }
+        : {}),
+      // While the app is in charge in auto mode, note zotero.org's version for a quick hand-over.
+      ...(!web && this.options.getSource() === "auto" && this.options.getApiKey()
+        ? {
+            webVersion: async (groupId: string | null) => {
+              const res = await this.sendWeb(`${this.libraryPath(groupId)}/items/top`, { limit: "1" }, {}, false);
+              const version = Number(header(res, "Last-Modified-Version"));
+              if (!Number.isFinite(version) || this.webUserId === null) throw new ZoteroError("No library version from zotero.org");
+              return { user: `web:${this.webUserId}`, version };
+            },
+          }
+        : {}),
       recent: async (groupId, kind, limit) => {
         const [path, params] = query(groupId, kind);
         const res = await send(path, { ...params, include: include(kind), sort: "dateModified", direction: "desc", limit: String(limit) });

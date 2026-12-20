@@ -61,6 +61,42 @@ class FakeServer implements CacheServer {
     this.log.push(`items ${groupId ?? ""} ${kind} ${keys.join(",")}`);
     return Promise.resolve(this.list(groupId).filter((i) => i.kind === kind && keys.includes(i.key) && !this.hide.has(i.key)));
   }
+  /** Keys deleted, with the library version that deleted them */
+  deletions: [string, number][] = [];
+  /** zotero.org's library version as the app sees it in auto mode with a key; undefined without */
+  webVersion?: (groupId: string | null) => Promise<{ user: string; version: number }>;
+  changedSince?: CacheServer["changedSince"];
+  deletedSince?: CacheServer["deletedSince"];
+  /** Turns this into the web: changes and deletions since a version, and no web version to note. */
+  goWeb(user = "web:1"): void {
+    this.web = true;
+    this.serverId = user;
+    this.webVersion = undefined;
+    this.changedSince = (groupId, kind, since) => {
+      this.log.push(`changed ${groupId ?? ""} ${kind} ${since}`);
+      if (since >= this.libraryVersion) return Promise.resolve(null);
+      const items = this.list(groupId).filter((i) => i.kind === kind && i.version > since);
+      return Promise.resolve({ version: this.libraryVersion, versions: Object.fromEntries(items.map((i) => [i.key, i.version])) });
+    };
+    this.deletedSince = (groupId, since) => {
+      this.log.push(`deleted ${groupId ?? ""} ${since}`);
+      return Promise.resolve(this.deletions.filter(([, v]) => v > since).map(([k]) => k));
+    };
+  }
+  /** Back to the app, noting zotero.org's version as it goes. */
+  goApp(id = "app-1"): void {
+    this.web = false;
+    this.serverId = id;
+    this.changedSince = undefined;
+    this.deletedSince = undefined;
+    this.noteWeb();
+  }
+  noteWeb(user = "web:1"): void {
+    this.webVersion = () => {
+      this.log.push("webVersion");
+      return Promise.resolve({ user, version: this.libraryVersion });
+    };
+  }
   page(groupId: string | null, kind: Kind, start: number, limit: number): Promise<RawItem[]> {
     this.log.push(`page ${groupId ?? ""} ${kind} ${start}`);
     const items = this.list(groupId).filter((i) => i.kind === kind && !this.hide.has(i.key));
@@ -89,7 +125,7 @@ class FakeServer implements CacheServer {
   }
   remove(key: string, library = ""): void {
     this.libraries.set(library, this.libraries.get(library)!.filter((i) => i.key !== key));
-    this.libraryVersion++;
+    this.deletions.push([key, ++this.libraryVersion]);
   }
   fetched(): string[] {
     return this.log.filter((l) => l.startsWith("items"));
@@ -167,9 +203,11 @@ function library(): FakeServer {
   return server;
 }
 
-function make(server: FakeServer, store = new MemoryStore()): { cache: ZoteroCache; store: MemoryStore } {
-  return { cache: new ZoteroCache(() => server, store), store };
+function make(server: FakeServer, store = new MemoryStore(), now = () => 0): { cache: ZoteroCache; store: MemoryStore } {
+  return { cache: new ZoteroCache(() => server, store, now), store };
 }
+
+const MINUTE = 60_000;
 
 describe("ZoteroCache", () => {
   it("fills every list from nothing, newest first, and saves it", async () => {
@@ -611,5 +649,94 @@ describe("ZoteroCache", () => {
     await cache.refresh();
     assert.ok(seen.length > 0);
     assert.equal(cache.loading(), null);
+  });
+  describe("hand-over to zotero.org", () => {
+    /** An app-filled library with zotero.org's version noted at minute 0 and the app synced at `at`. */
+    async function handedOver(at: number) {
+      const server = library();
+      server.noteWeb();
+      let clock = 0;
+      const { cache, store } = make(server, new MemoryStore(), () => clock);
+      await cache.refresh();
+      clock = at;
+      await cache.refresh();
+      return { server, cache, store, setClock: (t: number) => (clock = t) };
+    }
+
+    it("fetches only what changed on zotero.org since the version noted, and drops deletions", async () => {
+      const { server, cache, store } = await handedOver(6 * MINUTE);
+      server.edit("HL000001", (i) => (i.data.annotationText = "the Evoformer trunk"));
+      server.remove("VASWANI7");
+      server.add(highlight("HL000003", "PDF00001", "invariant point attention", server.libraryVersion + 1));
+      server.goWeb();
+      server.log = [];
+      await cache.refresh();
+      // No full lists: changes and deletions since the noted version, then those items by key.
+      assert.ok(!server.log.some((l) => l.startsWith("versions")));
+      assert.deepEqual(server.fetched(), ["items  highlights HL000001,HL000003"]);
+      assert.equal(cache.searchHighlights("trunk", 10).length, 1);
+      assert.equal(cache.searchHighlights("invariant", 10).length, 1);
+      assert.deepEqual(cache.search("attention is all"), []);
+      assert.equal(store.records.get("")!.authority, "web:1");
+      // And keeps current the same way.
+      server.edit("JUMPER21", (i) => (i.csljson = { ...i.csljson!, title: "AlphaFold 2" }));
+      server.log = [];
+      await cache.refresh();
+      assert.deepEqual(server.fetched(), ["items  papers JUMPER21"]);
+      assert.equal(cache.search("alphafold 2").length, 1);
+    });
+
+    it("doesn't take over before a noted version is old enough", async () => {
+      const { server, cache } = await handedOver(2 * MINUTE);
+      server.goWeb();
+      server.log = [];
+      await cache.refresh();
+      assert.deepEqual(server.log, ["groups"]);
+    });
+
+    it("hands back to the app, which refetches only what came from the web", async () => {
+      const { server, cache } = await handedOver(6 * MINUTE);
+      server.edit("HL000001", (i) => (i.data.annotationText = "the Evoformer trunk"));
+      server.goWeb();
+      await cache.refresh();
+      server.goApp();
+      server.log = [];
+      await cache.refresh();
+      assert.deepEqual(server.fetched(), ["items  highlights HL000001"]);
+      assert.equal(cache.searchHighlights("trunk", 10).length, 1);
+    });
+
+    it("drops an item moved to the trash on zotero.org", async () => {
+      const { server, cache } = await handedOver(6 * MINUTE);
+      server.goWeb();
+      server.edit("HL000002", () => {});
+      server.hide.add("HL000002");
+      await cache.refresh();
+      assert.equal(cache.searchHighlights("recycling", 10).length, 0);
+    });
+
+    it("needs the same zotero.org user as the one noted", async () => {
+      const { server, cache } = await handedOver(6 * MINUTE);
+      server.goWeb("web:2");
+      server.log = [];
+      await cache.refresh();
+      // Another user's zotero.org doesn't take over: the app's copy is searched as it is.
+      assert.deepEqual(server.log, ["groups"]);
+      assert.equal(cache.search("alphafold").length, 1);
+    });
+  });
+
+  it("keeps a copy filled from zotero.org current from its version, without full lists", async () => {
+    const server = library();
+    server.goWeb();
+    server.appFirst = false;
+    const { cache } = make(server);
+    await cache.refresh();
+    server.edit("VASWANI7", (i) => (i.csljson = { ...i.csljson!, title: "Attention is still all you need" }));
+    server.log = [];
+    await cache.refresh();
+    assert.ok(!server.log.some((l) => l.startsWith("versions")));
+    assert.deepEqual(server.fetched(), ["items  papers VASWANI7"]);
+    assert.equal(cache.search("still").length, 1);
   });
 });
