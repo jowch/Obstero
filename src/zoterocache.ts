@@ -39,7 +39,7 @@ export interface RawItem {
 export interface CachedPaper {
   csl: CslItem;
   dateModified: string;
-  /** Came from zotero.org (else the app) */
+  /** Came from zotero.org, newer than the app's or not in it (else the app's own) */
   web?: true;
 }
 
@@ -53,7 +53,7 @@ export interface CachedHighlight {
   /** The file (attachment) it is on */
   file: string;
   dateModified: string;
-  /** Came from zotero.org (else the app) */
+  /** Came from zotero.org, newer than the app's or not in it (else the app's own) */
   web?: true;
 }
 
@@ -728,8 +728,11 @@ export class ZoteroCache {
     const touched = new Set<Kind>();
     for (const key of deleted) {
       for (const kind of KINDS) {
-        // The app's version is kept: it doesn't fetch the item back unless it changes there.
+        // The app's version goes too: if the app still has it (it hasn't synced the deletion, or
+        // kept a newer edit), it fetches it back, as that's what the app shows.
         record[kind].web.delete(key);
+        // Its list read in full next time, rather than skipped as unchanged.
+        if (record[kind].app.delete(key)) record.appVersion = null;
         this.remove(lib, kind, key);
         // Saved even if already gone here: a sync cut short may have dropped it unsaved.
         touched.add(kind);
@@ -791,7 +794,12 @@ export class ZoteroCache {
     for (const kind of KINDS) {
       const store = record[kind];
       store[side] = new Map();
-      for (const key of [...store.records.keys()]) if (!store[other].has(key)) this.remove(lib, kind, key);
+      for (const [key, held] of [...store.records]) {
+        // Kept if the other showed it, or its content came from the other (after Reload, say,
+        // which clears both sides' versions).
+        if (store[other].has(key) || (kind !== "files" && !!(held as { web?: true }).web === (other === "web"))) continue;
+        this.remove(lib, kind, key);
+      }
     }
     record[side] = null;
     record[VERSION[side]] = null;
@@ -811,10 +819,11 @@ export class ZoteroCache {
     const { data } = item;
     const dateModified = data.dateModified ?? "";
     // zotero.org doesn't replace newer content from the app (edits not uploaded yet). A tie applies,
-    // as a tag rename doesn't move dateModified.
-    const older = (held: { dateModified: string; web?: true } | undefined) =>
-      side === "web" && !!held && !held.web && held.dateModified > dateModified;
-    const web = side === "web" ? { web: true as const } : {};
+    // as a tag rename doesn't move dateModified, and still counts as the app's: it's the same edit.
+    const fromApp = (held: { dateModified: string; web?: true } | undefined) => side === "web" && !!held && !held.web;
+    const older = (held: { dateModified: string; web?: true } | undefined) => fromApp(held) && held!.dateModified > dateModified;
+    const flag = (held: { dateModified: string; web?: true } | undefined) =>
+      side === "web" && !(fromApp(held) && held!.dateModified === dateModified) ? { web: true as const } : {};
     if (kind === "files") {
       if (data.itemType === "attachment") record.files.records.set(item.key, data.parentItem ?? null);
       else record.files.records.delete(item.key);
@@ -825,8 +834,9 @@ export class ZoteroCache {
         this.remove(lib, kind, item.key);
         return;
       }
-      if (older(record.papers.records.get(item.key))) return;
-      const paper: CachedPaper = { csl: compactCsl(item.csljson), dateModified, ...web };
+      const held = record.papers.records.get(item.key);
+      if (older(held)) return;
+      const paper: CachedPaper = { csl: compactCsl(item.csljson), dateModified, ...flag(held) };
       record.papers.records.set(item.key, paper);
       lib.entries.set(item.key, paperEntry(record, item.key, paper));
     } else {
@@ -834,7 +844,8 @@ export class ZoteroCache {
         this.remove(lib, kind, item.key);
         return;
       }
-      if (older(record.highlights.records.get(item.key))) return;
+      const held = record.highlights.records.get(item.key);
+      if (older(held)) return;
       const h: CachedHighlight = {
         type: data.annotationType ?? "",
         text: (data.annotationText ?? "").trim(),
@@ -843,7 +854,7 @@ export class ZoteroCache {
         pageLabel: (data.annotationPageLabel ?? "").trim(),
         file: data.parentItem,
         dateModified,
-        ...web,
+        ...flag(held),
       };
       record.highlights.records.set(item.key, h);
       lib.folded.set(item.key, foldHighlight(h));

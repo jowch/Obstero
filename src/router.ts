@@ -107,6 +107,8 @@ export class Router {
   private pinging: { promise: Promise<void>; started: number } | null = null;
 
   private resets = 0;
+  /** Pings started: only the newest one moves the router, so a slow older one can't undo its move */
+  private pings = 0;
 
   /** After a settings change: back to the app, and a ping already running answers for the old settings only. */
   reset(): void {
@@ -117,10 +119,12 @@ export class Router {
 
 
   private async pingOnce(): Promise<void> {
-    // A ping overtaken by reset() answers for the old settings: it moves nothing.
+    // A ping overtaken by reset() answers for the old settings, and one overtaken by a newer ping
+    // for an older moment: neither moves anything.
     const resets = this.resets;
+    const ping = ++this.pings;
     const moveTo = (target: Target) => {
-      if (resets === this.resets) this.moveTo(target);
+      if (resets === this.resets && ping === this.pings) this.moveTo(target);
     };
     if (this.options.getSource() === "web") {
       await this.options.pingWeb();

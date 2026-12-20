@@ -792,7 +792,7 @@ describe("ZoteroCache", () => {
       assert.equal(cache.searchHighlights("fast clock", 10).length, 0);
     });
 
-    it("a delete on either side stays deleted", async () => {
+    it("a delete on either side goes, and comes back only while the app still has it", async () => {
       const { app, web, use, current } = pair();
       const { cache } = make(current);
       await cache.refresh();
@@ -805,8 +805,12 @@ describe("ZoteroCache", () => {
       use("app");
       app.log = [];
       await cache.refresh();
+      // The app still has it, so it shows, until Zotero syncs the deletion.
+      assert.deepEqual(app.fetched(), ["items  papers VASWANI7"]);
+      assert.equal(cache.search("attention").length, 1);
+      app.remove("VASWANI7");
+      await cache.refresh();
       assert.deepEqual(cache.search("attention"), []);
-      assert.deepEqual(app.fetched(), []);
       // Deleted in the app: gone, and zotero.org, which hasn't heard yet, doesn't bring it back.
       app.remove("JUMPER21");
       await cache.refresh();
@@ -903,6 +907,24 @@ describe("ZoteroCache", () => {
       assert.equal(cache.search("alphafold").length, 1);
       assert.equal(store.records.get("")!.web, null);
       assert.equal(store.records.get("")!.papers.web.size, 0);
+    });
+
+    it("after Reload, a key change keeps what the app brought, though no versions are left", async () => {
+      const { web, use, current } = pair();
+      const { cache } = make(current);
+      await cache.refresh();
+      use("web");
+      web.add(paper("PHONE001", "Notes from the phone", "Okafor", web.libraryVersion + 1));
+      await cache.refresh();
+      // Reload while Zotero is closed and zotero.org can't be reached: nothing is refetched yet.
+      const groups = web.groups.bind(web);
+      web.groups = () => Promise.reject(new ZoteroError("Could not reach Zotero's web API.", "unreachable"));
+      web.versions = () => Promise.reject(new ZoteroError("Could not reach Zotero's web API.", "unreachable"));
+      await cache.reload().catch(() => {});
+      web.groups = groups;
+      await cache.forgetWeb("web:2");
+      assert.equal(cache.search("alphafold").length, 1);
+      assert.deepEqual(cache.search("phone"), []);
     });
 
     it("another app profile drops what only the old one showed", async () => {

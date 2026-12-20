@@ -203,3 +203,20 @@ test("A request that failed after a ping started gets a ping of its own", async 
   await Promise.all([first, second]);
   assert.equal(f.router.target(), "web");
 });
+
+test("A slow older ping doesn't undo a newer one's move", async () => {
+  const f = new Fake();
+  // The first ping reaches the app, which then answers slowly and quits.
+  let answer!: () => void;
+  const pingLocal = f.router["options"].pingLocal;
+  f.router["options"].pingLocal = () => new Promise<void>((r) => (answer = r));
+  const first = f.router.ping();
+  await new Promise((r) => setTimeout(r, 2));
+  f.router["options"].pingLocal = pingLocal;
+  f.app = "closed";
+  await f.router.ping(Date.now());
+  assert.equal(f.router.target(), "web");
+  answer();
+  await first;
+  assert.equal(f.router.target(), "web");
+});
