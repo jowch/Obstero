@@ -252,7 +252,7 @@ export class CitationModal extends SuggestModal<Suggestion> {
     // others. A library Zotero refuses doesn't hide the others' highlights.
     const searchAll = (ids = this.index.libraryIds()) =>
       Promise.all(
-        ids
+        (done || seq !== this.annotationSeq ? [] : ids)
           .filter((id) => !searched.has(id))
           .map((groupId) => {
             searched.add(groupId);
@@ -272,9 +272,10 @@ export class CitationModal extends SuggestModal<Suggestion> {
     // are matched to it when shown, so items it loads later show up then (see onOpen). Once its
     // refresh is done, search any library it found meanwhile.
     const searches: Promise<unknown>[] = [searchAll()];
-    // A cold index knows its groups only once every item has loaded (minutes over the web): ask
-    // for the group list itself, so their highlights download meanwhile.
-    if (!this.index.ready && this.zotero.groups) {
+    // The index learns of a group only once all its items have loaded (minutes over the web, on a
+    // first load or after a switch): ask for the group list itself, so their highlights download
+    // meanwhile.
+    if (this.zotero.groups) {
       searches.push(
         this.zotero.groups().then(
           (groups) => searchAll([null, ...groups.map((g) => g.id)]),
