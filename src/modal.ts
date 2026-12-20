@@ -115,12 +115,9 @@ export class CitationModal extends SuggestModal<Suggestion> {
     // landing late never moves the selection the user is arrowing through.
     this.unsubscribe = this.index.onChange(() => {
       // Highlights left out for want of their item may have it now.
-      if (this.annotationResults?.unindexed) {
-        this.annotationResults = null;
-        if (this.mode === "annotations") this.inputEl.dispatchEvent(new Event("input"));
-        return;
-      }
-      if (this.shown === 0) this.inputEl.dispatchEvent(new Event("input"));
+      const stale = this.annotationResults?.unindexed ?? false;
+      if (stale) this.annotationResults = null;
+      if (this.shown === 0 || (stale && this.mode === "annotations")) this.inputEl.dispatchEvent(new Event("input"));
     });
     this.index.refresh().catch(() => {});
     // A first search over the web waits for every highlight to download: show how far it has got.
