@@ -115,9 +115,13 @@ export class CitationModal extends SuggestModal<Suggestion> {
     // landing late never moves the selection the user is arrowing through.
     this.unsubscribe = this.index.onChange(() => {
       // Highlights left out for want of their item may have it now.
-      const stale = this.annotationResults?.unindexed ?? false;
-      if (stale) this.annotationResults = null;
-      if (this.shown === 0 || (stale && this.mode === "annotations")) this.inputEl.dispatchEvent(new Event("input"));
+      const shown = this.annotationResults;
+      if (shown?.unindexed && this.mode === "annotations" && this.annotationPending === null) {
+        // Search again in the background; the list changes only if the results do.
+        void this.searchAnnotations(shown.query, ++this.annotationSeq);
+      } else if (this.shown === 0) {
+        this.inputEl.dispatchEvent(new Event("input"));
+      }
     });
     this.index.refresh().catch(() => {});
     // A first search over the web waits for every highlight to download: show how far it has got.
@@ -245,10 +249,13 @@ export class CitationModal extends SuggestModal<Suggestion> {
     }
     if (seq !== this.annotationSeq) return;
     this.annotationPending = null;
+    const before = this.annotationResults?.query === query ? this.annotationResults : null;
     this.annotationResults = { query, results, error, unindexed };
     if (this.mode !== "annotations") return;
     this.showInstructions(null);
-    if (this.inputEl.value.trim() === query) this.inputEl.dispatchEvent(new Event("input"));
+    // Redraw unless the same results are on screen already, so the selection stays put.
+    const same = before !== null && this.shown > 0 && before.error === error && sameAnnotations(before.results, results);
+    if (!same && this.inputEl.value.trim() === query) this.inputEl.dispatchEvent(new Event("input"));
   }
 
   renderSuggestion(suggestion: Suggestion, el: HTMLElement): void {
@@ -283,3 +290,7 @@ export class CitationModal extends SuggestModal<Suggestion> {
   }
 }
 
+function sameAnnotations(a: Suggestion[], b: Suggestion[]): boolean {
+  const key = (s: Suggestion) => (s.kind === "annotation" ? `${s.annotation.ref.groupId ?? ""}/${s.annotation.ref.key}` : "");
+  return a.length === b.length && a.every((s, i) => key(s) === key(b[i]));
+}

@@ -124,6 +124,8 @@ export class ZoteroClient {
   private webStoodIn = false;
   /** The warm-up request out, settling when it does */
   private warming: Promise<void> | null = null;
+  /** A warm-up that a formatted request already waited out */
+  private warmMissed: Promise<void> | null = null;
   /** When the app last counted as warm, and how long to wait before warming it again after it stuck once more */
   private warmedAt = 0;
   private warmBackoff = 0;
@@ -214,8 +216,14 @@ export class ZoteroClient {
       // A warm app answers the warm-up in milliseconds: give it a moment before asking the web,
       // so a start with Zotero already running doesn't fetch everything twice.
       this.warmUp();
-      if (this.warming) {
-        await Promise.race([this.warming, new Promise((resolve) => window.setTimeout(resolve, WARM_WAIT_MS))]);
+      const warming = this.warming;
+      // Once one request has waited this warm-up out, the rest go straight to the web.
+      if (warming && warming !== this.warmMissed) {
+        const timedOut = await Promise.race([
+          warming.then(() => false),
+          new Promise<boolean>((resolve) => window.setTimeout(() => resolve(true), WARM_WAIT_MS)),
+        ]);
+        if (timedOut) this.warmMissed = warming;
       }
     }
     if (formatted && !this.localWarm && this.canUseWeb()) {
