@@ -661,12 +661,16 @@ describe("ZoteroCache", () => {
     store.save = (record, kinds) => (kinds.length ? Promise.reject(new Error("quota")) : save(record, kinds));
     await cache.refresh();
     assert.equal(store.records.get("")!.version, before);
-    // Kept in memory as before, so the next sync fetches it again.
+    // The list goes with the next save, here a later change.
     store.save = save;
-    server.log = [];
+    server.edit("JUMPER21", (i) => (i.csljson = { ...i.csljson!, title: "AlphaFold 2" }));
     await cache.refresh();
-    assert.deepEqual(server.fetched(), ["items  highlights HL000001"]);
-    assert.notEqual(store.records.get("")!.version, before);
+    assert.equal(store.records.get("")!.version, server.libraryVersion);
+    const restarted = make(server, store).cache;
+    server.log = [];
+    await restarted.refresh();
+    assert.deepEqual(server.fetched(), []);
+    assert.equal(restarted.searchHighlights("trunk", 10).length, 1);
   });
 
   it("resumes a fill that stopped partway by pages, from about where it stopped", async () => {

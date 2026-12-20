@@ -140,6 +140,8 @@ interface Library {
   entries: Map<string, PickerEntry>;
   /** Each highlight's text and comment, folded for matching */
   folded: Map<string, string>;
+  /** Lists a save failed to write: written with the next save, so no saved version claims them */
+  unsaved: Set<Kind>;
 }
 
 /** Order filled: files last, as only those that hold highlights are needed. */
@@ -386,7 +388,7 @@ export class ZoteroCache {
 
   /** Builds what searches need from a saved library, a slice at a time so Obsidian stays responsive. */
   private async open(record: LibraryRecord): Promise<Library> {
-    const lib: Library = { record, entries: new Map(), folded: new Map() };
+    const lib: Library = { record, entries: new Map(), folded: new Map(), unsaved: new Set() };
     let n = 0;
     for (const [key, paper] of record.papers.records) {
       lib.entries.set(key, paperEntry(record, key, paper));
@@ -503,7 +505,7 @@ export class ZoteroCache {
     if (generation !== this.generation) return;
     let lib = this.libraries.get(id);
     if (!lib) {
-      lib = { record: emptyRecord(id, name, authority), entries: new Map(), folded: new Map() };
+      lib = { record: emptyRecord(id, name, authority), entries: new Map(), folded: new Map(), unsaved: new Set() };
       this.libraries.set(id, lib);
     }
     const { record } = lib;
@@ -536,7 +538,7 @@ export class ZoteroCache {
         for (const kind of KINDS) record[kind].versions = new Map();
       }
       // Saved now, so another user's items don't stay on this device if the new one can't be read.
-      await this.store.save(record, KINDS).catch(() => {});
+      await this.save(lib, KINDS);
       if (generation !== this.generation) return;
     }
     if (record.name !== name) {
@@ -567,7 +569,7 @@ export class ZoteroCache {
       record.versionsFrom = authority;
       for (const kind of KINDS) record[kind].versions = new Map();
       // All lists at once, so a stop midway leaves no other Zotero's numbers under this one's name.
-      await this.store.save(record, KINDS).catch(() => {});
+      await this.save(lib, KINDS);
       if (generation !== this.generation) return;
     }
     // Library version first: anything edited while the items load gets a newer one and is caught next time.
@@ -584,8 +586,6 @@ export class ZoteroCache {
       files: new Map(Object.entries(files?.versions ?? {})),
     };
     let complete = true;
-    /** A list that couldn't be saved: the saved version mustn't claim it */
-    let saveFailed = false;
     /** Whether any kind changed, so the record needs saving */
     let touched = false;
     for (const kind of KINDS) {
@@ -688,18 +688,16 @@ export class ZoteroCache {
       if (changed && generation === this.generation) {
         // Saved as each kind finishes, so a fill cut short picks up where it stopped. Only that
         // kind: a big library's whole record is megabytes.
-        await this.store.save(record, [kind]).catch(() => {
-          saveFailed = true;
-        });
+        await this.save(lib, [kind]);
         if (generation !== this.generation) return;
         this.changed();
       }
     }
-    const version = complete && !saveFailed ? papers.version : null;
+    const version = complete ? papers.version : null;
     if (generation !== this.generation || (version === record.version && record.filled && !touched)) return;
     record.version = version;
     record.filled = true;
-    await this.store.save(record, []).catch(() => {});
+    await this.save(lib, []);
   }
 
   /**
@@ -723,8 +721,10 @@ export class ZoteroCache {
     const touched = new Set<Kind>();
     for (const key of deleted) {
       for (const kind of KINDS) {
-        const had = record[kind].versions.delete(key);
-        if (this.remove(lib, kind, key) || had) touched.add(kind);
+        record[kind].versions.delete(key);
+        this.remove(lib, kind, key);
+        // Saved even if already gone here: a sync cut short may have dropped it unsaved.
+        touched.add(kind);
       }
     }
     const lists: Record<Kind, string[]> = {
@@ -766,9 +766,7 @@ export class ZoteroCache {
     if (generation !== this.generation) return;
     // Lists and version in one write, so a saved version never runs ahead of its lists.
     record.version = papers.version;
-    await this.store.save(record, [...touched]).catch(() => {
-      record.version = since;
-    });
+    await this.save(lib, [...touched]);
     if (touched.size) this.changed();
   }
 
@@ -789,7 +787,7 @@ export class ZoteroCache {
       // Dropped, or now another Zotero's, while zotero.org answered: nothing to note.
       if (!noted || generation !== this.generation || this.libraries.get(record.id) !== lib || record.authority !== authority) return;
       record.webNoted = noted;
-      await this.store.save(record, []);
+      await this.save(lib, []);
     } catch {
       // zotero.org out of reach: try again next time.
     }
@@ -836,6 +834,20 @@ export class ZoteroCache {
       };
       record.highlights.records.set(item.key, h);
       lib.folded.set(item.key, foldHighlight(h));
+    }
+  }
+
+  /**
+   * Saves the library's own fields and these lists, with any list an earlier save failed to write,
+   * all in one write: a saved version never runs ahead of the lists it covers.
+   */
+  private async save(lib: Library, kinds: readonly Kind[]): Promise<void> {
+    const all = [...new Set([...kinds, ...lib.unsaved])];
+    try {
+      await this.store.save(lib.record, all);
+      for (const kind of all) lib.unsaved.delete(kind);
+    } catch {
+      for (const kind of all) lib.unsaved.add(kind);
     }
   }
 
