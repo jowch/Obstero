@@ -123,14 +123,17 @@ export class CitationModal extends SuggestModal<Suggestion> {
     // Re-run the query only while the list is empty (loading, or nothing matched yet), so a refresh
     // landing late never moves the selection the user is arrowing through. Highlights are the
     // exception: those found for items the index lacked show up once it has them.
-    this.unsubscribe = this.index.onChange(() => {
-      const cached = this.annotationResults;
-      const more =
-        this.mode === "annotations" &&
-        cached?.query === this.inputEl.value.trim() &&
-        !sameAnnotations(this.shownAnnotations, this.annotationSuggestions(cached.found));
-      if (this.shown === 0 || more) this.inputEl.dispatchEvent(new Event("input"));
+    const unsubscribeChange = this.index.onChange(() => {
+      if (this.shown === 0 || this.moreHighlights()) this.inputEl.dispatchEvent(new Event("input"));
     });
+    // A library done loading mid-refresh can name the items of highlights already found.
+    const unsubscribeLibrary = this.index.onLibraryChange(() => {
+      if (this.moreHighlights()) this.inputEl.dispatchEvent(new Event("input"));
+    });
+    this.unsubscribe = () => {
+      unsubscribeChange();
+      unsubscribeLibrary();
+    };
     this.index.refresh().catch(() => {});
     // A first search over the web waits for every highlight to download: show how far it has got.
     this.unsubscribeProgress =
@@ -147,6 +150,16 @@ export class CitationModal extends SuggestModal<Suggestion> {
     this.unsubscribeProgress?.();
     if (this.annotationTimer !== null) window.clearTimeout(this.annotationTimer);
     this.annotationSeq++;
+  }
+
+  /** Whether highlights found for the query on screen now match other items than those shown. */
+  private moreHighlights(): boolean {
+    const cached = this.annotationResults;
+    return (
+      this.mode === "annotations" &&
+      cached?.query === this.inputEl.value.trim() &&
+      !sameAnnotations(this.shownAnnotations, this.annotationSuggestions(cached.found))
+    );
   }
 
   getSuggestions(query: string): Suggestion[] {
