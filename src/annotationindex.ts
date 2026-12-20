@@ -132,7 +132,10 @@ export class AnnotationIndex {
     const id = groupId ?? "";
     const lib = this.libraries.get(id) ?? { version: null, loaded: false, versions: new Map(), items: new Map() };
     // A first load counts as under way from the start, before the API says how many there are.
-    if (!lib.loaded) this.totals.set(id, null);
+    if (!lib.loaded) {
+      this.totals.set(id, null);
+      this.progressed();
+    }
     try {
       await this.load(groupId, id, lib, generation);
     } finally {

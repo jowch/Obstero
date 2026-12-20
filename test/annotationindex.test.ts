@@ -136,7 +136,7 @@ test("loading() says how far a first load has got", async () => {
   const search = index.search(null, "quote", 500);
   await new Promise((r) => setTimeout(r, 20));
   assert.deepEqual(index.loading(), { loaded: 100, total: 300 });
-  assert.equal(progress, 2, "once for the total, once for the first page");
+  assert.equal(progress, 3, "at the start, for the total, and for the first page");
   release();
   assert.equal((await search).length, 300);
   assert.equal(index.loading(), null);

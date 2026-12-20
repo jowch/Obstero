@@ -199,6 +199,8 @@ export class CitationModal extends SuggestModal<Suggestion> {
       return cached.results;
     }
     this.emptyStateText = "Searching highlights…";
+    // A download already under way shows its count at once.
+    this.showInstructions(this.zotero.annotationLoading?.() ?? null);
     // Re-runs for the same query (the item index loading, say) leave its search alone.
     if (this.annotationPending === q) return [];
     if (this.annotationTimer !== null) window.clearTimeout(this.annotationTimer);
