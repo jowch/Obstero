@@ -189,7 +189,7 @@ export default class ZitePlugin extends Plugin {
       id: "refresh-citations",
       name: "Reload citations from Zotero",
       // Also looks the API key up again, in case its access changed on zotero.org.
-      callback: () => this.reconnect(),
+      callback: () => this.reconnect("reload"),
     });
 
     this.settingTab = new ZiteSettingTab(this.app, this);
@@ -256,7 +256,7 @@ export default class ZitePlugin extends Plugin {
       }
       this.settings.apiKeySecret = SIGN_IN_SECRET;
       await this.saveData(this.settings);
-      this.reconnect(true);
+      this.reconnect("key");
       this.settingTab.update();
       new Notice(form.username ? `Signed in to Zotero as ${form.username}.` : "Signed in to Zotero.");
     } catch (e) {
@@ -268,10 +268,11 @@ export default class ZitePlugin extends Plugin {
   private reconnecting = false;
 
   /**
-   * After the source or the API key changes: forget what came from the old one and load again.
-   * newKey: the key changed, so what was read with the old one (another user's, maybe) is dropped.
+   * After the source or the API key changes, or on Reload: forget what came from the old one and
+   * load again. "key": what the old key read is dropped unless the new one is the same user's.
+   * "reload": the search cache fetches everything again too.
    */
-  reconnect(newKey = false): void {
+  reconnect(why: "reload" | "source" | "key"): void {
 
     this.reconnecting = true;
     try {
@@ -281,9 +282,10 @@ export default class ZitePlugin extends Plugin {
     }
     this.cache.clear();
     this.annotations.clear();
-    // After a new key, drop what the old one read before anything syncs.
-    void (newKey ? this.library.forgetWeb() : Promise.resolve())
-      .then(() => this.library.reload())
+    // After a new key, drop what the old one read before anything syncs. The search cache otherwise
+    // catches up on its own: a new source or user shows in the versions it reads.
+    void (why === "key" ? this.client.webAuthority().then((keep) => this.library.forgetWeb(keep)) : Promise.resolve())
+      .then(() => (why === "reload" ? this.library.reload() : this.library.sourceChanged()))
       .catch(() => {});
     void this.checkZotero();
   }
@@ -319,7 +321,7 @@ export default class ZitePlugin extends Plugin {
     this.register(this.status.onChange(() => this.updateStatusBar()));
     // The key's value changed under the same secret name (another account, other rights): start over
     // as for a settings change.
-    this.register(this.client.onKeyChange(() => this.reconnect(true)));
+    this.register(this.client.onKeyChange(() => this.reconnect("key")));
     this.register(
       this.client.onSwitch(() => {
         this.updateStatusBar();
@@ -834,7 +836,7 @@ class ZiteSettingTab extends PluginSettingTab {
         settings.source = value;
         this.refreshDomState();
         await this.plugin.saveData(settings);
-        this.plugin.reconnect();
+        this.plugin.reconnect("source");
         return;
       case "apiKeySecret": {
         // Clearing the field gives null.
@@ -843,7 +845,7 @@ class ZiteSettingTab extends PluginSettingTab {
         if (name === settings.apiKeySecret) return;
         settings.apiKeySecret = name;
         await this.plugin.saveData(settings);
-        this.plugin.reconnect(true);
+        this.plugin.reconnect("key");
         return;
       }
       case "zoteroDataDir":

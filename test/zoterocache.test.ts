@@ -141,8 +141,11 @@ class MemoryStore implements CacheStore {
   load(): Promise<LibraryRecord[]> {
     return Promise.resolve([...this.records.values()].map((r) => structuredClone(r)));
   }
-  save(record: LibraryRecord): Promise<void> {
+  /** Lists written, by kind, as IndexedDB would write them */
+  written: string[] = [];
+  save(record: LibraryRecord, kinds: readonly Kind[]): Promise<void> {
     this.saves++;
+    this.written.push(...kinds);
     this.records.set(record.id, structuredClone(record));
     return Promise.resolve();
   }
@@ -366,6 +369,16 @@ describe("ZoteroCache", () => {
     assert.equal(store.records.has("old"), false);
   });
 
+  it("saves only the list that changed", async () => {
+    const server = library();
+    const { cache, store } = make(server);
+    await cache.refresh();
+    store.written = [];
+    server.edit("HL000001", (i) => (i.data.annotationText = "the Evoformer trunk"));
+    await cache.refresh();
+    assert.deepEqual(store.written, ["highlights"]);
+  });
+
   it("reload keeps the saved copy while Zotero can't be reached", async () => {
     const server = library();
     const { cache, store } = make(server);
@@ -483,7 +496,8 @@ describe("ZoteroCache", () => {
       return items(groupId, kind, keys);
     };
     const { cache, store } = make(server);
-    await assert.rejects(cache.refresh(), /Zotero changed/);
+    await cache.refresh();
+    assert.equal(cache.lastError, null);
     server.items = items;
     server.log = [];
     await cache.refresh();
@@ -522,9 +536,24 @@ describe("ZoteroCache", () => {
       return items(groupId, kind, keys);
     };
     const { cache } = make(server);
-    await assert.rejects(cache.refresh(), /Zotero changed/);
+    await cache.refresh();
+    assert.equal(cache.lastError, null);
     // One round of papers, then nothing more.
     assert.ok(server.fetched().every((l) => l.startsWith("items  papers")));
+  });
+
+  it("keeps what the same web user's new key would read", async () => {
+    const server = library();
+    server.web = true;
+    server.serverId = "web:1";
+    const { cache, store } = make(server);
+    await cache.refresh();
+    await cache.forgetWeb("web:1");
+    assert.equal(cache.search("attention").length, 1);
+    assert.equal(store.records.size, 1);
+    server.log = [];
+    await cache.refresh();
+    assert.deepEqual(server.fetched(), []);
   });
 
   it("forgets what came from the web after a key change", async () => {

@@ -14,7 +14,7 @@ import { ZoteroError } from "./csl.ts";
 import { type PickerEntry, fold, search, toEntry, tokens } from "./search.ts";
 
 /** Bumped when what a saved library holds changes shape, so an old copy is refilled rather than read. */
-export const CACHE_FORMAT = 2;
+export const CACHE_FORMAT = 3;
 
 /** The three lists a library keeps: top-level items, annotations and attachments. */
 export type Kind = "papers" | "highlights" | "files";
@@ -71,7 +71,8 @@ export interface LibraryRecord {
 /** Where saved libraries live: IndexedDB in Obsidian (see idbstore.ts), memory in tests. */
 export interface CacheStore {
   load(): Promise<LibraryRecord[]>;
-  save(record: LibraryRecord): Promise<void>;
+  /** Saves the record's own fields, and of its lists only those named. */
+  save(record: LibraryRecord, kinds: readonly Kind[]): Promise<void>;
   remove(id: string): Promise<void>;
 }
 
@@ -121,7 +122,7 @@ interface Library {
 }
 
 /** Order filled: files last, as only those that hold highlights are needed. */
-const KINDS: Kind[] = ["papers", "highlights", "files"];
+export const KINDS: readonly Kind[] = ["papers", "highlights", "files"];
 /** Requests out at once while fetching by key */
 const PARALLEL = 4;
 /** Before Zotero 10, versions miss local edits: also recheck this many recently modified items. */
@@ -248,12 +249,17 @@ export class ZoteroCache {
     return this.sourceChanged();
   }
 
-  /** Drops, here and saved, every library read from zotero.org: after a key change, it may be another user's. */
-  async forgetWeb(): Promise<void> {
+  /**
+   * Drops, here and saved, every library read from zotero.org except as `keep` (web:<user ID>):
+   * after a key change, the rest may be another user's.
+   */
+  async forgetWeb(keep: string | null = null): Promise<void> {
     await (this.loaded ??= this.load());
     // A sync under way may hold one of them: stop it saving it back.
     this.generation++;
-    const gone = [...this.libraries].filter(([, lib]) => lib.record.authority.startsWith("web:")).map(([id]) => id);
+    const gone = [...this.libraries]
+      .filter(([, lib]) => lib.record.authority.startsWith("web:") && lib.record.authority !== keep)
+      .map(([id]) => id);
     for (const id of gone) this.libraries.delete(id);
     this.ready = this.libraries.size > 0;
     this.changed();
@@ -384,6 +390,9 @@ export class ZoteroCache {
       this.lastError = null;
       return;
     }
+    // Zotero moved (to the web, or another profile) midway: no error to show, the next sync reads
+    // from where it went.
+    if (results.some((r) => r.status === "rejected" && r.reason instanceof SourceMoved)) return;
     const failure =
       results.find((r): r is PromiseRejectedResult => r.status === "rejected") ??
       (groupsError ? { status: "rejected" as const, reason: groupsError } : undefined);
@@ -427,7 +436,7 @@ export class ZoteroCache {
       record.filled = false;
       for (const kind of KINDS) record[kind].versions = new Map();
       // Saved now, so another user's items don't stay on this device if the new one can't be read.
-      await this.store.save(record).catch(() => {});
+      await this.store.save(record, KINDS).catch(() => {});
       if (generation !== this.generation) return;
     }
     if (record.name !== name) {
@@ -475,7 +484,7 @@ export class ZoteroCache {
       const landed = (n: number) => {
         // Zotero restarted on another profile meanwhile: what came since isn't this authority's.
         if (server.id() !== authority || !server.inUse()) {
-          throw new ZoteroError("Zotero changed while Zite was reading it. Try again in a moment.");
+          throw new SourceMoved();
         }
         if (fill && this.filling) this.filling.done = Math.min(this.filling.done + n, this.filling.total);
         changed = true;
@@ -539,8 +548,9 @@ export class ZoteroCache {
       }
       touched ||= changed;
       if (changed && generation === this.generation) {
-        // Saved as each kind finishes, so a fill cut short picks up where it stopped.
-        await this.store.save(record).catch(() => {});
+        // Saved as each kind finishes, so a fill cut short picks up where it stopped. Only that
+        // kind: a big library's whole record is megabytes.
+        await this.store.save(record, [kind]).catch(() => {});
         if (generation !== this.generation) return;
         this.changed();
       }
@@ -549,7 +559,7 @@ export class ZoteroCache {
     if (generation !== this.generation || (version === record.version && record.filled && !touched)) return;
     record.version = version;
     record.filled = true;
-    await this.store.save(record).catch(() => {});
+    await this.store.save(record, []).catch(() => {});
   }
 
   private apply(lib: Library, kind: Kind, item: RawItem): void {
@@ -600,6 +610,9 @@ export class ZoteroCache {
     return e;
   }
 }
+
+/** Stops a sync whose Zotero moved midway; not an error to report. */
+class SourceMoved extends Error {}
 
 function pause(): Promise<void> {
   return new Promise((resolve) => window.setTimeout(resolve, 0));

@@ -1,8 +1,10 @@
 /**
- * Saves the cache's libraries in IndexedDB, one record per library. IndexedDB is per device and
- * outside the vault, so a vault synced between devices doesn't carry (or fight over) the copy.
+ * Saves the cache's libraries in IndexedDB. IndexedDB is per device and outside the vault, so a
+ * vault synced between devices doesn't carry (or fight over) the copy. Each library is four
+ * entries: its own fields under its ID, and each list under "<ID>:<kind>", so a change to one list
+ * rewrites only that one.
  */
-import type { CacheStore, LibraryRecord } from "./zoterocache.ts";
+import { KINDS, type Kind, type CacheStore, type LibraryRecord } from "./zoterocache.ts";
 
 const STORE = "libraries";
 
@@ -19,21 +21,46 @@ export function idbStore(name: string): CacheStore & { close(): void } {
     });
     return db;
   };
-  const run = async <T>(mode: IDBTransactionMode, op: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> => {
-    const tx = (await open()).transaction(STORE, mode);
-    const req = op(tx.objectStore(STORE));
-    return new Promise<T>((resolve, reject) => {
-      tx.oncomplete = () => resolve(req.result);
+  const done = (tx: IDBTransaction) =>
+    new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve();
       tx.onerror = tx.onabort = () => reject(tx.error ?? new Error("Zite's cache could not be saved"));
     });
-  };
   return {
-    load: () => run("readonly", (s) => s.getAll() as IDBRequest<LibraryRecord[]>),
-    save: async (record) => {
-      await run("readwrite", (s) => s.put(record, record.id));
+    load: async () => {
+      // Keys and values in one transaction, so they line up.
+      const tx = (await open()).transaction(STORE, "readonly");
+      const keys = tx.objectStore(STORE).getAllKeys();
+      const values = tx.objectStore(STORE).getAll();
+      await done(tx);
+      const entries = new Map((keys.result as string[]).map((k, i): [string, unknown] => [k, values.result[i]]));
+      const records: LibraryRecord[] = [];
+      for (const [key, value] of entries) {
+        if (key.includes(":")) continue;
+        const record = value as LibraryRecord;
+        for (const kind of KINDS) {
+          const list = entries.get(`${key}:${kind}`) as LibraryRecord[Kind] | undefined;
+          // A list not saved yet (a fill cut short before it) starts empty and is fetched then.
+          (record as unknown as Record<Kind, unknown>)[kind] = list ?? { versions: new Map(), records: new Map() };
+        }
+        records.push(record);
+      }
+      return records;
+    },
+    save: async (record, kinds) => {
+      const tx = (await open()).transaction(STORE, "readwrite");
+      const store = tx.objectStore(STORE);
+      const { papers: _p, highlights: _h, files: _f, ...own } = record;
+      store.put(own, record.id);
+      for (const kind of kinds) store.put(record[kind], `${record.id}:${kind}`);
+      await done(tx);
     },
     remove: async (id) => {
-      await run("readwrite", (s) => s.delete(id));
+      const tx = (await open()).transaction(STORE, "readwrite");
+      const store = tx.objectStore(STORE);
+      store.delete(id);
+      for (const kind of KINDS) store.delete(`${id}:${kind}`);
+      await done(tx);
     },
     close: () => {
       closed = true;

@@ -258,6 +258,17 @@ export class ZoteroClient {
     }
   }
 
+  /** The search cache's name for the key's user (web:<user ID>), or null without a usable key. */
+  async webAuthority(): Promise<string | null> {
+    const key = this.options.getApiKey();
+    if (!key || this.options.getSource() === "local") return null;
+    try {
+      return `web:${(await this.access(key)).userId}`;
+    } catch {
+      return null;
+    }
+  }
+
   /** Who the API key belongs to and what it reads, asked once per key. */
   private access(key: string): Promise<KeyAccess> {
     if (this.lastKey !== null && this.lastKey !== key) {
