@@ -256,7 +256,7 @@ export default class ZitePlugin extends Plugin {
       }
       this.settings.apiKeySecret = SIGN_IN_SECRET;
       await this.saveData(this.settings);
-      this.reconnect();
+      this.reconnect(true);
       this.settingTab.update();
       new Notice(form.username ? `Signed in to Zotero as ${form.username}.` : "Signed in to Zotero.");
     } catch (e) {
@@ -267,8 +267,12 @@ export default class ZitePlugin extends Plugin {
   /** Set while reconnect() resets the client, whose switch back to the app needs no refresh of its own */
   private reconnecting = false;
 
-  /** After the source or the API key changes: forget what came from the old one and load again. */
-  reconnect(): void {
+  /**
+   * After the source or the API key changes: forget what came from the old one and load again.
+   * newKey: the key changed, so what was read with the old one (another user's, maybe) is dropped.
+   */
+  reconnect(newKey = false): void {
+    if (newKey) this.library.forgetWeb().catch(() => {});
     this.reconnecting = true;
     try {
       this.client.reset();
@@ -312,7 +316,7 @@ export default class ZitePlugin extends Plugin {
     this.register(this.status.onChange(() => this.updateStatusBar()));
     // The key's value changed under the same secret name (another account, other rights): start over
     // as for a settings change.
-    this.register(this.client.onKeyChange(() => this.reconnect()));
+    this.register(this.client.onKeyChange(() => this.reconnect(true)));
     this.register(
       this.client.onSwitch(() => {
         this.updateStatusBar();
@@ -836,7 +840,7 @@ class ZiteSettingTab extends PluginSettingTab {
         if (name === settings.apiKeySecret) return;
         settings.apiKeySecret = name;
         await this.plugin.saveData(settings);
-        this.plugin.reconnect();
+        this.plugin.reconnect(true);
         return;
       }
       case "zoteroDataDir":

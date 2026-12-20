@@ -458,6 +458,45 @@ describe("ZoteroCache", () => {
     assert.equal(store.records.get("")!.files.records.size, 2);
   });
 
+  it("matches a highlight's tags", async () => {
+    const server = library();
+    server.edit("HL000001", (i) => (i.data.tags = [{ tag: "methods" }]));
+    const { cache } = make(server);
+    await cache.refresh();
+    assert.deepEqual(
+      cache.searchHighlights("methods", 10).map((h) => h.annotation.ref.key),
+      ["HL000001"],
+    );
+  });
+
+  it("stops a sync when Zotero turns out to be another profile midway, and refills next time", async () => {
+    const server = library();
+    const items = server.items.bind(server);
+    server.items = (groupId, kind, keys) => {
+      server.serverId = "app-2";
+      return items(groupId, kind, keys);
+    };
+    const { cache, store } = make(server);
+    await assert.rejects(cache.refresh(), /Zotero changed/);
+    server.items = items;
+    server.log = [];
+    await cache.refresh();
+    assert.equal(store.records.get("")!.authority, "app-2");
+    assert.equal(server.fetched().length, 4);
+  });
+
+  it("forgets what came from the web after a key change", async () => {
+    const server = library();
+    server.web = true;
+    server.serverId = "web:1";
+    const { cache, store } = make(server);
+    await cache.refresh();
+    await cache.forgetWeb();
+    assert.deepEqual(cache.search("attention"), []);
+    assert.equal(store.records.size, 0);
+    assert.equal(cache.ready, false);
+  });
+
   it("leaves out highlights on a standalone file, which have no paper to cite", async () => {
     const server = library();
     server.add(file("PDF00002", null, 20));

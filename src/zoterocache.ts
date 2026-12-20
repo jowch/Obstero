@@ -14,7 +14,7 @@ import { ZoteroError } from "./csl.ts";
 import { type PickerEntry, fold, search, toEntry, tokens } from "./search.ts";
 
 /** Bumped when what a saved library holds changes shape, so an old copy is refilled rather than read. */
-export const CACHE_FORMAT = 1;
+export const CACHE_FORMAT = 2;
 
 /** The three lists a library keeps: top-level items, annotations and attachments. */
 export type Kind = "papers" | "highlights" | "files";
@@ -23,7 +23,7 @@ export type Kind = "papers" | "highlights" | "files";
 export interface RawItem {
   key: string;
   version: number;
-  data: AnnotationData & { dateModified?: string };
+  data: AnnotationData & { dateModified?: string; tags?: { tag: string }[] };
   csljson?: CslItem;
 }
 
@@ -36,6 +36,8 @@ export interface CachedHighlight {
   type: string;
   text: string;
   comment: string;
+  /** Tag names, space-separated, for matching */
+  tags: string;
   pageLabel: string;
   /** The file (attachment) it is on */
   file: string;
@@ -168,8 +170,8 @@ export class ZoteroCache {
   }
 
   /**
-   * Highlights that match every word of the query in their text, comment, or paper (title, authors,
-   * journal, year), and whose paper is known. Those matching more words in their own text come
+   * Highlights that match every word of the query in their text, comment, tags, or paper (title,
+   * authors, journal, year), and whose paper is known. Those matching more words in their own text come
    * first, then the most recently changed.
    */
   searchHighlights(query: string, limit: number): HighlightHit[] {
@@ -244,6 +246,18 @@ export class ZoteroCache {
   reload(): Promise<void> {
     this.refetch = true;
     return this.sourceChanged();
+  }
+
+  /** Drops, here and saved, every library read from zotero.org: after a key change, it may be another user's. */
+  async forgetWeb(): Promise<void> {
+    await (this.loaded ??= this.load());
+    for (const [id, lib] of [...this.libraries]) {
+      if (!lib.record.authority.startsWith("web:")) continue;
+      this.libraries.delete(id);
+      await this.store.remove(id).catch(() => {});
+    }
+    this.ready = this.libraries.size > 0;
+    this.changed();
   }
 
   destroy(): void {
@@ -452,6 +466,8 @@ export class ZoteroCache {
       const fill = store.versions.size === 0 && stale.length > 0;
       if (fill) this.filling = { done: this.filling?.done ?? 0, total: (this.filling?.total ?? 0) + stale.length };
       const landed = (n: number) => {
+        // Zotero restarted on another profile meanwhile: what came since isn't this authority's.
+        if (server.id() !== authority) throw new ZoteroError("Zotero changed while Zite was reading it. Try again in a moment.");
         if (fill && this.filling) this.filling.done = Math.min(this.filling.done + n, this.filling.total);
         changed = true;
         this.ready = true;
@@ -552,6 +568,7 @@ export class ZoteroCache {
         type: data.annotationType ?? "",
         text: (data.annotationText ?? "").trim(),
         comment: (data.annotationComment ?? "").trim(),
+        tags: (data.tags ?? []).map((t) => t.tag).join(" "),
         pageLabel: (data.annotationPageLabel ?? "").trim(),
         file: data.parentItem,
         dateModified: data.dateModified ?? "",
@@ -589,7 +606,7 @@ function paperEntry(record: LibraryRecord, key: string, paper: CachedPaper): Pic
 }
 
 function foldHighlight(h: CachedHighlight): string {
-  return ` ${fold(`${h.text} ${h.comment}`)} `;
+  return ` ${fold(`${h.text} ${h.comment} ${h.tags}`)} `;
 }
 
 function dateOf(record: unknown): string | undefined {
