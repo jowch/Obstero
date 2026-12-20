@@ -81,11 +81,6 @@ function waitSeconds(res: RequestUrlResponse): number {
   return Math.max(Number.isFinite(backoff) ? backoff : 0, Number.isFinite(retry) ? retry : 0);
 }
 
-/** Annotations found, and whether they come from part of a download still under way */
-export interface AnnotationSearchResult {
-  annotations: AnnotationInfo[];
-  partial: boolean;
-}
 
 /** How long a formatted request waits on a warm-up before asking the web instead */
 const WARM_WAIT_MS = 2000;
@@ -678,13 +673,9 @@ export class ZoteroClient {
     return out;
   }
 
-  /**
-   * Annotations whose text or comment contains every word of the query, in one library. partial: the
-   * answer comes from a download from the web still under way. peek: search what has arrived from
-   * the web without asking it for anything new.
-   */
-  async searchAnnotations(groupId: string | null, query: string, limit: number, peek = false): Promise<AnnotationSearchResult> {
-    if (this.target() === "web") return this.searchWebAnnotations(groupId, query, limit, peek);
+  /** Annotations whose text or comment contains every word of the query, in one library. */
+  async searchAnnotations(groupId: string | null, query: string, limit: number): Promise<AnnotationInfo[]> {
+    if (this.target() === "web") return this.searchWebAnnotations(groupId, query, limit);
     const params = {
       itemType: "annotation",
       q: query,
@@ -704,14 +695,14 @@ export class ZoteroClient {
         // The search can answer from nothing after a short wait: make sure the web answers at all
         // before moving to it.
         await this.sendWeb("/users/0/items/top", { limit: "1" }, {}, false);
-        found = await this.searchWebAnnotations(groupId, query, limit, peek);
+        found = await this.searchWebAnnotations(groupId, query, limit);
       } catch (web) {
         throw bothFailed(web);
       }
       this.setActive("web");
       return found;
     }
-    return { annotations: await this.withParents(groupId, res.json as ApiItem[]), partial: false };
+    return this.withParents(groupId, res.json as ApiItem[]);
   }
 
   /** Stops background work (a highlight download) and drops listeners, when the plugin unloads. */
@@ -723,7 +714,7 @@ export class ZoteroClient {
   }
 
   /** Hears when a download of annotations from the web gets further or ends. */
-  onAnnotationProgress(listener: (failure: Error | null, cleared: boolean) => void): () => void {
+  onAnnotationProgress(listener: () => void): () => void {
     return this.webAnnotations.onProgress(listener);
   }
 
@@ -733,16 +724,8 @@ export class ZoteroClient {
   }
 
   /** The web API doesn't search annotation text, so search a copy of every annotation here. */
-  private async searchWebAnnotations(
-    groupId: string | null,
-    query: string,
-    limit: number,
-    peek = false,
-  ): Promise<AnnotationSearchResult> {
-    const { found, partial } = peek
-      ? this.webAnnotations.peek(groupId, query, limit)
-      : await this.webAnnotations.searchSoFar(groupId, query, limit);
-    return { annotations: await this.withParents(groupId, found, true), partial };
+  private async searchWebAnnotations(groupId: string | null, query: string, limit: number): Promise<AnnotationInfo[]> {
+    return this.withParents(groupId, await this.webAnnotations.search(groupId, query, limit), true);
   }
 
   private async annotationVersions(

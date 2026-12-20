@@ -2,7 +2,6 @@ import { App, Editor, Notice, SuggestModal, renderMatches } from "obsidian";
 import { type AnnotationInfo, annotationSummary } from "./annotations.ts";
 import { escapeLinkText, itemUri } from "./citations.ts";
 import { ZoteroError } from "./csl.ts";
-import type { AnnotationSearchResult } from "./zotero.ts";
 import type { LibraryIndex } from "./library.ts";
 import { type Mark, type Segment, highlightRuns } from "./richtext.ts";
 import { type PickerEntry, matchRanges } from "./search.ts";
@@ -27,15 +26,12 @@ function renderRichMatches(el: HTMLElement, segments: Segment[], ranges: [number
 
 /** Searches annotations in one library; ZoteroClient.searchAnnotations. */
 export interface AnnotationSearch {
-  searchAnnotations(groupId: string | null, query: string, limit: number, peek?: boolean): Promise<AnnotationSearchResult>;
-  /** A download of every annotation under way (reading from the web), so results so far are partial */
+  searchAnnotations(groupId: string | null, query: string, limit: number): Promise<AnnotationInfo[]>;
+  /** How far a download of every annotation (reading from the web) has got, which a search waits for */
   annotationLoading?(): { loaded: number; total: number | null } | null;
-  /** Hears when that download gets further or ends */
-  onAnnotationProgress?(listener: (failure: Error | null, cleared: boolean) => void): () => void;
+  /** Hears when that download gets further */
+  onAnnotationProgress?(listener: () => void): () => void;
 }
-
-/** While highlights download, search again at most this often as pages land. */
-const LOADING_RESEARCH_MS = 500;
 
 /** What the picker lists: items from the in-memory index, or annotations from Zotero. */
 export type PickerMode = "items" | "annotations";
@@ -62,19 +58,8 @@ export class CitationModal extends SuggestModal<Suggestion> {
   private shown = 0;
   private unsubscribe: (() => void) | null = null;
   /** Annotation results for the last query Zotero answered, or its error */
-  /** partial: found while highlights were still downloading */
-  private annotationResults: { query: string; results: Suggestion[]; error: string | null; partial: boolean } | null =
-    null;
+  private annotationResults: { query: string; results: Suggestion[]; error: string | null } | null = null;
   private unsubscribeProgress: (() => void) | null = null;
-  /** A search again after download progress, waiting to run */
-  private progressTimer: number | null = null;
-  /** A highlight download stopped with this error, not yet shown */
-  private downloadFailure: string | null = null;
-  /** The downloaded highlights were dropped (a reload, a new key): the next search loads them again */
-  private highlightsCleared = false;
-  /** A peek is out; peekAgain: progress came meanwhile, so peek once more when it lands */
-  private peeking = false;
-  private peekAgain = false;
   private annotationTimer: number | null = null;
   /** Bumped per annotation search, so a late answer to an older query is dropped */
   private annotationSeq = 0;
@@ -116,7 +101,7 @@ export class CitationModal extends SuggestModal<Suggestion> {
     if (loading && this.mode === "annotations") {
       const n = (x: number) => x.toLocaleString();
       const count = loading.total === null ? "" : `: ${n(loading.loaded)} of ${n(loading.total)}`;
-      hints.unshift({ command: "", purpose: `Loading highlights from zotero.org${count}, results so far` });
+      hints.unshift({ command: "", purpose: `Loading highlights from zotero.org${count}` });
     }
     this.setInstructions(hints);
   }
@@ -130,40 +115,13 @@ export class CitationModal extends SuggestModal<Suggestion> {
       if (this.shown === 0) this.inputEl.dispatchEvent(new Event("input"));
     });
     this.index.refresh().catch(() => {});
+    // A first search over the web waits for every highlight to download: show how far it has got.
     this.unsubscribeProgress =
-      this.zotero.onAnnotationProgress?.((failure, cleared) => {
-        if (failure) this.downloadFailure = failure instanceof ZoteroError ? failure.message : String(failure);
-        if (cleared) this.highlightsCleared = true;
-        this.searchAfterProgress();
+      this.zotero.onAnnotationProgress?.(() => {
+        if (this.mode === "annotations" && this.annotationPending !== null) {
+          this.showInstructions(this.zotero.annotationLoading?.() ?? null);
+        }
       }) ?? null;
-  }
-
-  /**
-   * Highlights downloaded further (or all, or stopped): search partial results again, once per short
-   * while. These searches only peek, so they never start a download themselves.
-   */
-  private searchAfterProgress(): void {
-    // The count moves on even before the first results are in (not over complete results, such as
-    // the app's while a web download finishes in the background).
-    if (this.mode === "annotations" && this.annotationResults?.partial !== false) {
-      this.showInstructions(this.zotero.annotationLoading?.() ?? null);
-    }
-    if (this.progressTimer !== null) return;
-    this.progressTimer = window.setTimeout(() => {
-      this.progressTimer = null;
-      const shown = this.annotationResults;
-      const query = this.inputEl.value.trim();
-      if (this.mode !== "annotations" || !shown || shown.query !== query) return;
-      if (this.highlightsCleared) {
-        // Nothing left to peek at: search in full, which downloads again.
-        this.highlightsCleared = false;
-        void this.searchAnnotations(query, ++this.annotationSeq);
-      } else if (shown.partial) {
-        // A newer peek would drop one still waiting on the web, so let that one land first.
-        if (this.peeking) this.peekAgain = true;
-        else void this.searchAnnotations(query, ++this.annotationSeq, true);
-      }
-    }, LOADING_RESEARCH_MS);
   }
 
   onClose(): void {
@@ -171,7 +129,6 @@ export class CitationModal extends SuggestModal<Suggestion> {
     this.unsubscribe?.();
     this.unsubscribeProgress?.();
     if (this.annotationTimer !== null) window.clearTimeout(this.annotationTimer);
-    if (this.progressTimer !== null) window.clearTimeout(this.progressTimer);
     this.annotationSeq++;
   }
 
@@ -219,13 +176,8 @@ export class CitationModal extends SuggestModal<Suggestion> {
       this.emptyStateText = "Type to search the text and comments of your Zotero highlights";
       return [];
     }
-    // Highlights dropped since these results (a new key, say): they may be another library's.
-    if (this.highlightsCleared) this.annotationResults = null;
     const cached = this.annotationResults;
     if (cached?.query === q) {
-      // Partial results with the download over (it ended while the picker showed items, say): show
-      // them, and look again at all that arrived.
-      if (cached.partial && !this.zotero.annotationLoading?.()) this.searchAfterProgress();
       // Back to a query already answered: a search still waiting for another one is moot.
       if (this.annotationPending !== null) {
         if (this.annotationTimer !== null) window.clearTimeout(this.annotationTimer);
@@ -233,7 +185,7 @@ export class CitationModal extends SuggestModal<Suggestion> {
         this.annotationPending = null;
         this.annotationSeq++;
       }
-      this.showInstructions(cached.partial ? (this.zotero.annotationLoading?.() ?? null) : null);
+      this.showInstructions(null);
       this.emptyStateText = cached.error ?? "No matching highlights in Zotero";
       return cached.results;
     }
@@ -250,62 +202,35 @@ export class CitationModal extends SuggestModal<Suggestion> {
     return [];
   }
 
-  /** peek: a search again while highlights download, which reads what has arrived and asks for nothing new */
-  private async searchAnnotations(query: string, seq: number, peek = false): Promise<void> {
-    const loadingAtStart = this.zotero.annotationLoading?.() ?? null;
-    if (!peek) this.highlightsCleared = false;
-    if (peek) this.peeking = true;
-    try {
-      await this.runAnnotationSearch(query, seq, peek, loadingAtStart);
-    } finally {
-      if (peek) {
-        this.peeking = false;
-        if (this.peekAgain) {
-          this.peekAgain = false;
-          this.searchAfterProgress();
-        }
-      }
-    }
-  }
-
-  private async runAnnotationSearch(
-    query: string,
-    seq: number,
-    peek: boolean,
-    loadingAtStart: { loaded: number; total: number | null } | null,
-  ): Promise<void> {
+  private async searchAnnotations(query: string, seq: number): Promise<void> {
     let results: Suggestion[] = [];
     let error: string | null = null;
-    let partial = false;
     try {
       const search = (libraries: (string | null)[]) =>
-        Promise.allSettled(
-          libraries.map((groupId) => this.zotero.searchAnnotations(groupId, query, ANNOTATION_LIMIT, peek)),
-        );
+        Promise.allSettled(libraries.map((groupId) => this.zotero.searchAnnotations(groupId, query, ANNOTATION_LIMIT)));
       // Search the libraries known so far at once: a first search over the web has to download every
       // highlight, and shouldn't wait for the item index. The item index names each annotation's
       // item, so wait for its refresh too (shared with the one the picker started on opening), and
       // search again if it found more libraries.
       const libraries = this.index.libraryIds();
       let pending = search(libraries);
-      if (!peek) {
-        await this.index.refresh().catch((e) => {
-          if (!this.index.ready) throw e;
-        });
-        const now = this.index.libraryIds();
-        if (now.length !== libraries.length || now.some((id, i) => id !== libraries[i])) pending = search(now);
-      }
+      await this.index.refresh().catch((e) => {
+        if (!this.index.ready) throw e;
+      });
+      const now = this.index.libraryIds();
+      if (now.length !== libraries.length || now.some((id, i) => id !== libraries[i])) pending = search(now);
       // A library Zotero refuses should not hide the others' highlights.
       const settled = await pending;
       const failure = settled.find((r): r is PromiseRejectedResult => r.status === "rejected");
       if (failure) error = failure.reason instanceof ZoteroError ? failure.reason.message : String(failure.reason);
-      const found = settled.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
-      partial = found.some((r) => r.partial);
-      for (const annotation of found.flatMap((r) => r.annotations)) {
-        // Only annotations on a file that belongs to an item can be cited.
-        if (!annotation.parentKey) continue;
-        const entry = this.index.entry({ groupId: annotation.ref.groupId, key: annotation.parentKey });
-        if (entry) results.push({ kind: "annotation", annotation, entry });
+      for (const r of settled) {
+        if (r.status !== "fulfilled") continue;
+        for (const annotation of r.value) {
+          // Only annotations on a file that belongs to an item can be cited.
+          if (!annotation.parentKey) continue;
+          const entry = this.index.entry({ groupId: annotation.ref.groupId, key: annotation.parentKey });
+          if (entry) results.push({ kind: "annotation", annotation, entry });
+        }
       }
       results = results.slice(0, this.limit);
     } catch (e) {
@@ -313,26 +238,10 @@ export class CitationModal extends SuggestModal<Suggestion> {
     }
     if (seq !== this.annotationSeq) return;
     this.annotationPending = null;
-    const loading = this.zotero.annotationLoading?.() ?? null;
-    // Nothing downloading any more, and this peek read everything that arrived: it is final. If a
-    // download stopped short, show its error with what arrived; the next query tries again.
-    // (A full search whose download ended meanwhile peeks once more, below.)
-    if (peek && partial && !loadingAtStart && !loading) {
-      partial = false;
-      error ??= this.downloadFailure;
-    }
-    if (!partial && !loading) this.downloadFailure = null;
-    const before = this.annotationResults?.query === query ? this.annotationResults : null;
-    this.annotationResults = { query, results, error, partial };
-    if (this.mode === "annotations") this.showInstructions(partial ? loading : null);
-    // Redraw if something changed, or the list is empty while it waited for these results; not
-    // otherwise, so a search again while loading doesn't move the selection for nothing.
-    const same = before !== null && before.error === error && sameAnnotations(before.results, results);
-    if ((!same || this.shown === 0) && this.mode === "annotations" && this.inputEl.value.trim() === query) {
-      this.inputEl.dispatchEvent(new Event("input"));
-    }
-    // The download ended during this search: search the whole of it.
-    if (partial && !loading) this.searchAfterProgress();
+    this.annotationResults = { query, results, error };
+    if (this.mode !== "annotations") return;
+    this.showInstructions(null);
+    if (this.inputEl.value.trim() === query) this.inputEl.dispatchEvent(new Event("input"));
   }
 
   renderSuggestion(suggestion: Suggestion, el: HTMLElement): void {
@@ -367,7 +276,3 @@ export class CitationModal extends SuggestModal<Suggestion> {
   }
 }
 
-function sameAnnotations(a: Suggestion[], b: Suggestion[]): boolean {
-  const key = (s: Suggestion) => (s.kind === "annotation" ? `${s.annotation.ref.groupId ?? ""}/${s.annotation.ref.key}` : "");
-  return a.length === b.length && a.every((s, i) => key(s) === key(b[i]));
-}
