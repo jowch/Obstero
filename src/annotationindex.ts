@@ -60,7 +60,12 @@ export class AnnotationIndex {
    * Waits for a first load, which takes a while in a big library (see loading() and onProgress()).
    */
   async search(groupId: string | null, query: string, limit: number): Promise<RawAnnotation[]> {
-    await this.refresh(groupId);
+    // clear() during the wait drops what it was loading: load again rather than answer from nothing.
+    let generation;
+    do {
+      generation = this.generation;
+      await this.refresh(groupId);
+    } while (generation !== this.generation);
     const items = this.libraries.get(groupId ?? "")?.items;
     return items ? matchAnnotations([...items.values()], query, limit) : [];
   }
