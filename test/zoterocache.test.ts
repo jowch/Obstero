@@ -42,7 +42,11 @@ class FakeServer implements CacheServer {
     if (this.fail) return Promise.reject(this.fail);
     return Promise.resolve([...this.groupNames].map(([id, name]) => ({ id, name })));
   }
-  versions(groupId: string | null, kind: Kind, since: number | null) {
+  versions(
+    groupId: string | null,
+    kind: Kind,
+    since: number | null,
+  ): Promise<{ version: number | null; versions: Record<string, number> } | null> {
     this.log.push(`versions ${groupId ?? ""} ${kind} ${since ?? "-"}`);
     if (this.fail) return Promise.reject(this.fail);
     if (since !== null && since >= this.libraryVersion) return Promise.resolve(null);
@@ -232,11 +236,14 @@ describe("ZoteroCache", () => {
     assert.equal(cache.searchHighlights("evoformer", 10).length, 1);
   });
 
-  it("refetches everything from another Zotero, searching the old copy meanwhile", async () => {
+  it("refetches everything when the web takes over, searching the app's copy meanwhile", async () => {
     const server = library();
     const { cache, store } = make(server);
     await cache.refresh();
-    server.serverId = "app-2";
+    // Set to the web alone.
+    server.web = true;
+    server.appFirst = false;
+    server.serverId = "web:1";
     server.log = [];
     let seenDuringFill = -1;
     cache.onChange(() => {
@@ -245,7 +252,25 @@ describe("ZoteroCache", () => {
     await cache.refresh();
     assert.equal(server.fetched().length, 4);
     assert.equal(seenDuringFill, 1);
-    assert.equal(store.records.get("")!.authority, "app-2");
+    assert.equal(store.records.get("")!.authority, "web:1");
+  });
+
+  it("starts empty for another web user, even if their library can't be read", async () => {
+    const server = library();
+    server.web = true;
+    server.serverId = "web:1";
+    const { cache, store } = make(server);
+    await cache.refresh();
+    server.serverId = "web:2";
+    const versions = server.versions.bind(server);
+    server.versions = () => Promise.reject(new ZoteroError("Your Zotero API key can't read your personal library.", "http"));
+    await assert.rejects(cache.refresh());
+    assert.deepEqual(cache.search("attention"), []);
+    assert.equal(store.records.get("")!.papers.records.size, 0);
+    assert.equal(cache.searchHighlights("evoformer", 10).length, 0);
+    server.versions = versions;
+    await cache.refresh();
+    assert.equal(store.records.get("")!.authority, "web:2");
   });
 
   it("keeps what the app filled while the app is away, rather than refill from the web", async () => {

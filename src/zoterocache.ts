@@ -136,6 +136,8 @@ export class ZoteroCache {
   private loaded: Promise<void> | null = null;
   private running: Promise<void> | null = null;
   private again = false;
+  /** Set by reload(): the next sync forgets every version, so everything is fetched again */
+  private refetch = false;
   /** Bumped by destroy(), so a sync started before stops applying what it reads */
   private generation = 0;
   private listeners = new Set<() => void>();
@@ -240,16 +242,8 @@ export class ZoteroCache {
    * replaced, and stays saved if Zotero can't be reached.
    */
   reload(): Promise<void> {
-    return (this.running ?? Promise.resolve())
-      .catch(() => {})
-      .then(async () => {
-        await (this.loaded ??= this.load());
-        for (const { record } of this.libraries.values()) {
-          record.version = null;
-          for (const kind of KINDS) record[kind].versions = new Map();
-        }
-        return this.refresh();
-      });
+    this.refetch = true;
+    return this.sourceChanged();
   }
 
   destroy(): void {
@@ -317,6 +311,13 @@ export class ZoteroCache {
   private async sync(): Promise<void> {
     await (this.loaded ??= this.load());
     const generation = this.generation;
+    if (this.refetch) {
+      this.refetch = false;
+      for (const { record } of this.libraries.values()) {
+        record.version = null;
+        for (const kind of KINDS) record[kind].versions = new Map();
+      }
+    }
     const server = this.server();
     if (!server || this.destroyed) return;
     let groups: { id: string; name: string }[] | null = null;
@@ -393,12 +394,20 @@ export class ZoteroCache {
     }
     const { record } = lib;
     if (record.authority !== authority) {
-      // Another Zotero counts versions its own way: fetch everything from it again. What is here
-      // stays searchable until replaced.
+      // Another Zotero counts versions its own way: fetch everything from it again. Between the app
+      // and the web, which hold the same synced library, what is here stays searchable until
+      // replaced. Another web user or app profile is another library: start empty.
+      if (record.authority.startsWith("web:") === authority.startsWith("web:")) {
+        for (const kind of KINDS) for (const key of [...record[kind].records.keys()]) this.remove(lib, kind, key);
+        this.changed();
+      }
       record.authority = authority;
       record.version = null;
       record.filled = false;
       for (const kind of KINDS) record[kind].versions = new Map();
+      // Saved now, so another user's items don't stay on this device if the new one can't be read.
+      await this.store.save(record).catch(() => {});
+      if (generation !== this.generation) return;
     }
     if (record.name !== name) {
       record.name = name;
@@ -512,7 +521,7 @@ export class ZoteroCache {
       }
     }
     const version = complete ? papers.version : null;
-    if (version === record.version && record.filled && !touched) return;
+    if (generation !== this.generation || (version === record.version && record.filled && !touched)) return;
     record.version = version;
     record.filled = true;
     await this.store.save(record).catch(() => {});

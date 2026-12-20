@@ -8,13 +8,17 @@ const STORE = "libraries";
 
 export function idbStore(name: string): CacheStore & { close(): void } {
   let db: Promise<IDBDatabase> | null = null;
-  const open = () =>
-    (db ??= new Promise<IDBDatabase>((resolve, reject) => {
+  let closed = false;
+  const open = (): Promise<IDBDatabase> => {
+    if (closed) return Promise.reject(new Error("Zite's cache is closed"));
+    db ??= new Promise<IDBDatabase>((resolve, reject) => {
       const req = indexedDB.open(name, 1);
       req.onupgradeneeded = () => req.result.createObjectStore(STORE);
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error ?? new Error("Could not open Zite's cache"));
-    }));
+    });
+    return db;
+  };
   const run = async <T>(mode: IDBTransactionMode, op: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> => {
     const tx = (await open()).transaction(STORE, mode);
     const req = op(tx.objectStore(STORE));
@@ -32,6 +36,7 @@ export function idbStore(name: string): CacheStore & { close(): void } {
       await run("readwrite", (s) => s.delete(id));
     },
     close: () => {
+      closed = true;
       void db?.then((d) => d.close(), () => {});
       db = null;
     },
