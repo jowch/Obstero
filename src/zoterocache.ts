@@ -495,7 +495,8 @@ export class ZoteroCache {
     } else {
       await this.syncLists(server, authority, lib, generation);
     }
-    if (!server.web && generation === this.generation) await this.noteWeb(server, lib, generation);
+    // Not awaited: a slow or unreachable zotero.org mustn't hold up the app's sync.
+    if (!server.web && generation === this.generation) void this.noteWeb(server, lib, generation);
   }
 
   /**
@@ -506,6 +507,12 @@ export class ZoteroCache {
     const { record } = lib;
     const groupId = record.id || null;
     const localVersions = server.localVersions();
+    if ((record.versionsFrom ?? authority) !== authority) {
+      // The versions held are another Zotero's numbers, which say nothing against this one's lists:
+      // compare against nothing, so everything is fetched again (what's here stays searchable).
+      record.versionsFrom = authority;
+      for (const kind of KINDS) record[kind].versions = new Map();
+    }
     // Library version first: anything edited while the items load gets a newer one and is caught next time.
     const papers = await server.versions(groupId, "papers", localVersions ? record.version : null);
     if (generation !== this.generation || !papers) return;

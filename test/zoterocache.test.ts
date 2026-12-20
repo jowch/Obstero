@@ -706,6 +706,19 @@ describe("ZoteroCache", () => {
       assert.equal(cache.searchHighlights("trunk", 10).length, 1);
     });
 
+    it("after a reload on zotero.org, the app compares nothing against zotero.org's version numbers", async () => {
+      const { server, cache, store } = await handedOver(6 * MINUTE);
+      server.goWeb();
+      await cache.refresh();
+      await cache.reload();
+      assert.equal(store.records.get("")!.versionsFrom, "web:1");
+      server.goApp();
+      server.log = [];
+      await cache.refresh();
+      assert.equal(store.records.get("")!.versionsFrom, store.records.get("")!.authority);
+      assert.ok(server.fetched().some((f) => f.includes("papers")), "the app fetches its items again");
+    });
+
     it("drops an item moved to the trash on zotero.org", async () => {
       const { server, cache } = await handedOver(6 * MINUTE);
       server.goWeb();

@@ -169,3 +169,13 @@ test("Pings that start together share one ping of each API", async () => {
   await f.router.ping();
   assert.equal(f.calls.length, 4, "a later ping asks again");
 });
+
+test("A ping started after a reset doesn't share one started before it", async () => {
+  const f = new Fake();
+  const first = f.router.ping();
+  f.router.reset();
+  const second = f.router.ping();
+  assert.notEqual(first, second);
+  await Promise.all([first, second]);
+  assert.deepEqual(f.calls, ["local:ping", "local:ping"]);
+});

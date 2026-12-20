@@ -122,7 +122,7 @@ export class ZoteroClient {
     this.noteStyles.clear();
     this.webUserId = null;
     this.pacer.reset();
-    this.router.moveTo("local");
+    this.router.reset();
   }
 
   private async get(path: string, params: Record<string, string>, slow = false): Promise<ApiItem[]> {
@@ -425,9 +425,13 @@ export class ZoteroClient {
             webVersion: async (groupId: string | null) => {
               // A group the key can't read would answer 403 every time; don't ask.
               const key = this.options.getApiKey();
-              if (!key || (groupId !== null && !canReadGroup(await this.access(key), groupId))) {
+              const access = key ? await this.access(key) : null;
+              if (!access || (groupId !== null && !canReadGroup(access, groupId))) {
                 throw new ZoteroError("The Zotero API key can't read this library");
               }
+              // My Library is the key's user's only if the app syncs as that user: the app answers
+              // for /users/<id> only when <id> is the account it's signed in to.
+              if (groupId === null) await this.sendLocal(`/users/${access.userId}/items/top`, { limit: "1" }, {}, false);
               const res = await this.sendWeb(`${this.libraryPath(groupId)}/items/top`, { limit: "1" }, {}, false);
               const version = Number(header(res, "Last-Modified-Version"));
               if (!Number.isFinite(version) || this.webUserId === null) throw new ZoteroError("No library version from zotero.org");

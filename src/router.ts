@@ -93,8 +93,19 @@ export class Router {
    */
   ping(): Promise<void> {
     // Requests that fail together (say, every list of a sync when Zotero quits) share one ping.
-    this.pinging ??= this.pingOnce().finally(() => (this.pinging = null));
+    if (!this.pinging) {
+      const ping = this.pingOnce().finally(() => {
+        if (this.pinging === ping) this.pinging = null;
+      });
+      this.pinging = ping;
+    }
     return this.pinging;
+  }
+
+  /** After a settings change: back to the app, and a ping already running answers for the old settings only. */
+  reset(): void {
+    this.pinging = null;
+    this.moveTo("local");
   }
 
   private pinging: Promise<void> | null = null;
