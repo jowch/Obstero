@@ -142,10 +142,6 @@ class MemoryStore implements CacheStore {
     this.records.delete(id);
     return Promise.resolve();
   }
-  clear(): Promise<void> {
-    this.records.clear();
-    return Promise.resolve();
-  }
 }
 
 /** A library with two papers, one with a PDF holding two highlights, plus a standalone note. */
@@ -339,7 +335,38 @@ describe("ZoteroCache", () => {
     assert.equal(store.records.get("")!.format, CACHE_FORMAT);
   });
 
-  it("reload forgets the saved copy and fills again", async () => {
+  it("reload keeps the saved copy while Zotero can't be reached", async () => {
+    const server = library();
+    const { cache, store } = make(server);
+    await cache.refresh();
+    server.fail = new ZoteroError("Could not reach Zotero.", "unreachable");
+    await assert.rejects(cache.reload());
+    assert.equal(cache.search("alphafold").length, 1);
+    assert.equal(store.records.get("")!.papers.records.size, 2);
+  });
+
+  it("while the app is away, the web fills what the app didn't finish, and leaves the rest", async () => {
+    const server = library();
+    server.groupNames.set("4711", "Lab group");
+    server.libraries.set("4711", [paper("GROUP001", "Group paper", "Lee")]);
+    const items = server.items.bind(server);
+    // The app quits during the group's fill.
+    server.items = (groupId, kind, keys) =>
+      groupId === "4711" ? Promise.reject(new ZoteroError("Could not reach Zotero.", "unreachable")) : items(groupId, kind, keys);
+    const { cache } = make(server);
+    await cache.refresh();
+    assert.equal(cache.search("group paper").length, 0);
+    server.items = items;
+    server.web = true;
+    server.serverId = "web:1";
+    server.log = [];
+    await cache.refresh();
+    assert.equal(cache.search("group paper").length, 1);
+    // The personal library, which the app filled, is left alone.
+    assert.ok(server.log.every((l) => l === "groups" || l.includes("4711")));
+  });
+
+  it("reload fetches everything again", async () => {
     const server = library();
     const { cache, store } = make(server);
     await cache.refresh();

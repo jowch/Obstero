@@ -58,6 +58,8 @@ export interface LibraryRecord {
   authority: string;
   /** The library's version once everything up to it is in, else null (a fill not finished) */
   version: number | null;
+  /** Whether a sync from this authority has finished at least once */
+  filled?: boolean;
   papers: KindStore<CachedPaper>;
   highlights: KindStore<CachedHighlight>;
   /** The paper of each file that holds highlights, or null for a standalone file */
@@ -69,7 +71,6 @@ export interface CacheStore {
   load(): Promise<LibraryRecord[]>;
   save(record: LibraryRecord): Promise<void>;
   remove(id: string): Promise<void>;
-  clear(): Promise<void>;
 }
 
 /** One Zotero to read from, fixed for a whole sync: every request goes there and nowhere else. */
@@ -135,7 +136,7 @@ export class ZoteroCache {
   private loaded: Promise<void> | null = null;
   private running: Promise<void> | null = null;
   private again = false;
-  /** Bumped by reload() and destroy(), so a sync started before stops applying what it reads */
+  /** Bumped by destroy(), so a sync started before stops applying what it reads */
   private generation = 0;
   private listeners = new Set<() => void>();
   private flat: PickerEntry[] | null = null;
@@ -234,18 +235,19 @@ export class ZoteroCache {
     return this.refresh();
   }
 
-  /** Forgets everything, here and saved, and fills again. */
+  /**
+   * Fetches everything again from the Zotero in use. What is cached stays searchable until
+   * replaced, and stays saved if Zotero can't be reached.
+   */
   reload(): Promise<void> {
     return (this.running ?? Promise.resolve())
       .catch(() => {})
       .then(async () => {
-        this.generation++;
-        this.libraries.clear();
-        this.flat = null;
-        this.ready = false;
-        this.loaded = Promise.resolve();
-        await this.store.clear().catch(() => {});
-        this.changed();
+        await (this.loaded ??= this.load());
+        for (const { record } of this.libraries.values()) {
+          record.version = null;
+          for (const kind of KINDS) record[kind].versions = new Map();
+        }
         return this.refresh();
       });
   }
@@ -330,13 +332,13 @@ export class ZoteroCache {
       if (groupsError) throw this.fail(groupsError);
       return;
     }
-    // While the app is away, keep what it filled rather than refill from the web: they hold the
-    // same synced library, and the app is back soon.
-    if (server.web && server.appFirst && [...this.libraries.values()].some((l) => !l.record.authority.startsWith("web:"))) {
-      return;
-    }
+    // While the app is away, the web stands in only for what the app hasn't filled: a library the
+    // app filled holds the same synced items, and the app is back soon. Nor does the web's group
+    // list (a key may read fewer groups) prune what the app read.
+    const standIn = server.web && server.appFirst;
+    const fromApp = (lib: Library) => !lib.record.authority.startsWith("web:");
     let wanted: Map<string, string | null>;
-    if (groups) {
+    if (groups && !(standIn && [...this.libraries.values()].some(fromApp))) {
       wanted = new Map([["", null], ...groups.map((g): [string, string] => [g.id, g.name])]);
       for (const id of [...this.libraries.keys()]) {
         if (wanted.has(id)) continue;
@@ -349,7 +351,12 @@ export class ZoteroCache {
       wanted = new Map([["", null], ...[...this.libraries].map(([id, lib]): [string, string | null] => [id, lib.record.name])]);
     }
     const results = await Promise.allSettled(
-      [...wanted].map(([id, name]) => this.syncLibrary(server, authority, id, name, generation)),
+      [...wanted]
+        .filter(([id]) => {
+          const lib = this.libraries.get(id);
+          return !(standIn && lib && fromApp(lib) && lib.record.filled);
+        })
+        .map(([id, name]) => this.syncLibrary(server, authority, id, name, generation)),
     );
     this.filling = null;
     if (generation !== this.generation) return;
@@ -388,6 +395,7 @@ export class ZoteroCache {
       // stays searchable until replaced.
       record.authority = authority;
       record.version = null;
+      record.filled = false;
       for (const kind of KINDS) record[kind].versions = new Map();
     }
     if (record.name !== name) {
@@ -496,6 +504,7 @@ export class ZoteroCache {
       }
     }
     record.version = complete ? papers.version : null;
+    record.filled = true;
     await this.store.save(record).catch(() => {});
   }
 

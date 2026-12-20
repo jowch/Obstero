@@ -31,9 +31,6 @@ export function idbStore(name: string): CacheStore & { close(): void } {
     remove: async (id) => {
       await run("readwrite", (s) => s.delete(id));
     },
-    clear: async () => {
-      await run("readwrite", (s) => s.clear());
-    },
     close: () => {
       void db?.then((d) => d.close(), () => {});
       db = null;

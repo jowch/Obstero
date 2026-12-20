@@ -101,8 +101,12 @@ export class CitationModal extends SuggestModal<Suggestion> {
     // the user arrowed to selected.
     this.unsubscribe = this.index.onChange(() => {
       this.showInstructions();
-      const query = this.inputEl.value;
-      if (!sameSuggestions(this.shownNow, this.suggest(query))) this.redrawKeepingSelection();
+      const text = this.emptyStateText;
+      const fresh = this.suggest(this.inputEl.value);
+      // Also when the list stays empty but says something else now (loading done, an error).
+      if (!sameSuggestions(this.shownNow, fresh) || (!fresh.length && this.emptyStateText !== text)) {
+        this.redrawKeepingSelection();
+      }
     });
     this.index.refresh().catch(() => {});
   }
