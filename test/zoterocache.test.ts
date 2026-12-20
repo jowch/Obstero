@@ -863,17 +863,24 @@ describe("ZoteroCache", () => {
       assert.equal(cache.search("alphafold").length, 1);
     });
 
-    it("an app slow to answer just after it starts still has its libraries synced", async () => {
-      const { server, cache } = await handedOver(6 * MINUTE);
+    it("an app too slow to answer after it starts changes nothing until it answers", async () => {
+      const { server, cache, store } = await handedOver(6 * MINUTE);
       server.goWeb();
       await cache.refresh();
+      const authority = store.records.get("")!.authority;
       server.goApp();
       const groups = server.groups.bind(server);
       server.groups = () => Promise.reject(new LocalTimeout("Zotero did not answer."));
       server.log = [];
-      await cache.refresh();
-      assert.ok(server.log.some((l) => l.startsWith("versions")));
+      await cache.refresh().catch(() => {});
+      assert.deepEqual(server.log, []);
+      assert.equal(store.records.get("")!.authority, authority);
+      assert.equal(cache.search("alphafold").length, 1);
+      // Once it answers, the next sync hands back.
       server.groups = groups;
+      await cache.refresh();
+      assert.equal(store.records.get("")!.authority, "app-1");
+      assert.equal(cache.lastError, null);
     });
 
     it("an app on another profile after zotero.org took over starts empty", async () => {
