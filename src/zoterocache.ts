@@ -313,7 +313,15 @@ export class ZoteroCache {
           record.authority = record.versionsFrom;
           record.version = null;
           record.webNoted = undefined;
-          await this.save(lib, []);
+          // What came from the web with the old key goes; the app fetches it again.
+          for (const kind of KINDS) {
+            for (const [key, v] of [...record[kind].versions]) {
+              if (v !== -1) continue;
+              record[kind].versions.delete(key);
+              this.remove(lib, kind, key);
+            }
+          }
+          await this.save(lib, KINDS);
         } else {
           gone.push(id);
         }
@@ -503,7 +511,9 @@ export class ZoteroCache {
       [...wanted]
         .filter(([id]) => {
           const lib = this.libraries.get(id);
-          return !(standIn && lib && fromApp(lib) && lib.record.filled && this.handoffVersion(lib.record, authority) === null);
+          // Handed over only if the key still reads it: else the app's copy stays as it is.
+          const listed = id === "" || !groups || groups.some((g) => g.id === id);
+          return !(standIn && lib && fromApp(lib) && lib.record.filled && (!listed || this.handoffVersion(lib.record, authority) === null));
         })
         .map(([id, name]) => this.syncLibrary(server, authority, id, name, generation)),
     );
