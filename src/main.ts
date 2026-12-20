@@ -292,11 +292,7 @@ export default class ZitePlugin extends Plugin {
     this.annotations.clear();
     // After a new key, drop what the old one read before anything syncs. The search cache otherwise
     // catches up on its own: a new source or user shows in the versions it reads.
-    // If zotero.org can't say whose the key is, nothing is dropped yet: a sync from the web clears
-    // another user's libraries itself.
-    void (why === "key"
-      ? this.client.webAuthority().then((keep) => (keep === undefined ? undefined : this.library.forgetWeb(keep)))
-      : Promise.resolve())
+    void (why === "key" ? this.client.webAuthority().then((keep) => this.library.forgetWeb(keep)) : Promise.resolve())
       .then(() => (why === "reload" ? this.library.reload() : this.library.sourceChanged()))
       .catch(() => {});
     void this.checkZotero();

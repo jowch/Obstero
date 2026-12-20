@@ -538,7 +538,7 @@ describe("ZoteroCache", () => {
     );
   });
 
-  it("stops a sync when Zotero turns out to be another profile midway, and refills next time", async () => {
+  it("stops a sync when Zotero turns out to be another profile midway, and refills from it at once", async () => {
     const server = library();
     const items = server.items.bind(server);
     server.items = (groupId, kind, keys) => {
@@ -548,11 +548,9 @@ describe("ZoteroCache", () => {
     const { cache, store } = make(server);
     await cache.refresh();
     assert.equal(cache.lastError, null);
-    server.items = items;
-    server.log = [];
-    await cache.refresh();
     assert.equal(store.records.get("")!.authority, "app-2");
-    assert.equal(server.fetched().length, 4);
+    assert.equal(cache.searchHighlights("evoformer", 10).length, 1);
+    assert.equal(cache.search("attention").length, 1);
   });
 
   it("a sync under way when the key changes doesn't save the old user's library back", async () => {
@@ -648,6 +646,27 @@ describe("ZoteroCache", () => {
     assert.equal(cache.search("attention").length, 1);
     // Searchable as soon as the first page lands, not only at the end.
     assert.equal(readyDuringFill, true);
+  });
+
+  it("a list that can't be saved doesn't let the saved version run ahead of it", async () => {
+    const server = library();
+    server.goWeb();
+    server.appFirst = false;
+    const store = new MemoryStore();
+    const { cache } = make(server, store);
+    await cache.refresh();
+    const before = store.records.get("")!.version;
+    server.edit("HL000001", (i) => (i.data.annotationText = "the Evoformer trunk"));
+    const save = store.save.bind(store);
+    store.save = (record, kinds) => (kinds.length ? Promise.reject(new Error("quota")) : save(record, kinds));
+    await cache.refresh();
+    assert.equal(store.records.get("")!.version, before);
+    // Kept in memory as before, so the next sync fetches it again.
+    store.save = save;
+    server.log = [];
+    await cache.refresh();
+    assert.deepEqual(server.fetched(), ["items  highlights HL000001"]);
+    assert.notEqual(store.records.get("")!.version, before);
   });
 
   it("resumes a fill that stopped partway by pages, from about where it stopped", async () => {

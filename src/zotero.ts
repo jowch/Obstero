@@ -258,15 +258,15 @@ export class ZoteroClient {
     }
   }
 
-  /** The search cache's name for the key's user (web:<user ID>), null without a key, undefined if zotero.org couldn't say. */
-  async webAuthority(): Promise<string | null | undefined> {
+  /** The search cache's name for the key's user (web:<user ID>), or null without a key whose user zotero.org confirms. */
+  async webAuthority(): Promise<string | null> {
     const key = this.options.getApiKey();
     if (!key || this.options.getSource() === "local") return null;
     try {
       return `web:${(await this.access(key)).userId}`;
-    } catch (e) {
-      // Out of reach: can't say yet. Refused (a bad or revoked key): no user.
-      return e instanceof ZoteroError && e.kind === "unreachable" ? undefined : null;
+    } catch {
+      // Unconfirmed (out of reach, or a bad key): treat as another user.
+      return null;
     }
   }
 

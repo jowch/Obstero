@@ -339,18 +339,23 @@ export class ZoteroCache {
   }
 
   private async run(): Promise<void> {
-    for (;;) {
+    // Zotero moving midway has the sync run again from where it went, a few times at most.
+    for (let moves = 0; ; ) {
       this.again = false;
+      this.moved = false;
       try {
         await this.sync();
       } catch (e) {
         // A sync asked for by sourceChanged() still runs, even when this one failed.
-        if (!this.again || this.destroyed) throw e;
+        if (!(this.again || (this.moved && moves++ < 2)) || this.destroyed) throw e;
         continue;
       }
-      if (!this.again || this.destroyed) return;
+      if (!(this.again || (this.moved && moves++ < 2)) || this.destroyed) return;
     }
   }
+
+  /** Set by a sync that Zotero moved away from midway */
+  private moved = false;
 
   private async load(): Promise<void> {
     const generation = this.generation;
@@ -463,16 +468,17 @@ export class ZoteroCache {
       this.lastError = null;
       return;
     }
-    // Zotero moved (to the web, or another profile) midway: no error to show, the next sync reads
-    // from where it went.
-    if (results.some((r) => r.status === "rejected" && r.reason instanceof SourceMoved)) return;
+    // Zotero moved (to the web, or another profile) midway: not an error, and run() syncs again
+    // from where it went. Other libraries' errors still count.
+    const isMoved = (r: PromiseSettledResult<void>) => r.status === "rejected" && r.reason instanceof SourceMoved;
+    this.moved = results.some(isMoved);
     const failure =
-      results.find((r): r is PromiseRejectedResult => r.status === "rejected") ??
+      results.find((r): r is PromiseRejectedResult => r.status === "rejected" && !isMoved(r)) ??
       (groupsError ? { status: "rejected" as const, reason: groupsError } : undefined);
     if (failure) {
       this.fail(failure.reason);
       // A group that can't be read shouldn't hide the others, so fail only when nothing synced.
-      if (results.every((r) => r.status === "rejected")) {
+      if (!this.moved && results.every((r) => r.status === "rejected")) {
         this.changed();
         throw failure.reason;
       }
@@ -575,6 +581,8 @@ export class ZoteroCache {
       files: new Map(Object.entries(files?.versions ?? {})),
     };
     let complete = true;
+    /** A list that couldn't be saved: the saved version mustn't claim it */
+    let saveFailed = false;
     /** Whether any kind changed, so the record needs saving */
     let touched = false;
     for (const kind of KINDS) {
@@ -677,12 +685,14 @@ export class ZoteroCache {
       if (changed && generation === this.generation) {
         // Saved as each kind finishes, so a fill cut short picks up where it stopped. Only that
         // kind: a big library's whole record is megabytes.
-        await this.store.save(record, [kind]).catch(() => {});
+        await this.store.save(record, [kind]).catch(() => {
+          saveFailed = true;
+        });
         if (generation !== this.generation) return;
         this.changed();
       }
     }
-    const version = complete ? papers.version : null;
+    const version = complete && !saveFailed ? papers.version : null;
     if (generation !== this.generation || (version === record.version && record.filled && !touched)) return;
     record.version = version;
     record.filled = true;
@@ -750,10 +760,12 @@ export class ZoteroCache {
         this.changed();
       }
     }
-    if (touched.size) await this.store.save(record, [...touched]).catch(() => {});
     if (generation !== this.generation) return;
+    // Lists and version in one write, so a saved version never runs ahead of its lists.
     record.version = papers.version;
-    await this.store.save(record, []).catch(() => {});
+    await this.store.save(record, [...touched]).catch(() => {
+      record.version = since;
+    });
     if (touched.size) this.changed();
   }
 
@@ -769,8 +781,10 @@ export class ZoteroCache {
     if (now - (this.webAsked.get(record.id) ?? -Infinity) < NOTE_EVERY_MS) return;
     this.webAsked.set(record.id, now);
     try {
+      const authority = record.authority;
       const noted = await server.webVersion(record.id || null, record.version);
-      if (!noted || generation !== this.generation) return;
+      // Dropped, or now another Zotero's, while zotero.org answered: nothing to note.
+      if (!noted || generation !== this.generation || this.libraries.get(record.id) !== lib || record.authority !== authority) return;
       record.webNoted = noted;
       await this.store.save(record, []);
     } catch {
