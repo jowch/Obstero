@@ -953,6 +953,20 @@ describe("ZoteroCache", () => {
       assert.equal(cache.search("group paper").length, 1);
     });
 
+    it("Reload while the app is closed leaves alone a group the key can't read", async () => {
+      const server = library();
+      server.groupNames.set("4711", "Lab group");
+      server.libraries.set("4711", [paper("GROUP001", "Group paper", "Lee")]);
+      const { cache, store } = make(server);
+      await cache.refresh();
+      server.goWeb();
+      server.groupNames.clear();
+      await cache.reload();
+      await cache.refresh();
+      assert.equal(store.records.get("4711")!.authority, "app-1");
+      assert.equal(cache.search("group paper").length, 1);
+    });
+
     it("an app on another profile after zotero.org took over starts empty", async () => {
       const { server, cache } = await handedOver(6 * MINUTE);
       server.goWeb();

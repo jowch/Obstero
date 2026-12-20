@@ -216,6 +216,8 @@ export default class ZitePlugin extends Plugin {
     this.settingTab = new ZiteSettingTab(this.app, this);
     this.addSettingTab(this.settingTab);
     this.registerObsidianProtocolHandler(CALLBACK_ACTION, (params) => void this.finishSignIn(params));
+    // A sign-in left unfinished last time, once expired, leaves nothing behind.
+    if (this.pendingSignIn === null) this.app.saveLocalStorage(SIGN_IN_KEY, null);
   }
 
   /** The Zotero API key from Obsidian's secret storage, or null if none is set. */

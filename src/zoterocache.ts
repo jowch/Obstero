@@ -448,7 +448,7 @@ export class ZoteroCache {
       this.refetch = false;
       for (const { record } of this.libraries.values()) {
         record.version = null;
-        // Not a hand-over either: everything comes again, from the app once it's back.
+        // Not a hand-over either: everything comes again.
         record.webNoted = undefined;
         // Filled again by whichever Zotero is in use, zotero.org too if it stands in.
         record.filled = false;
@@ -517,7 +517,7 @@ export class ZoteroCache {
           const lib = this.libraries.get(id);
           // Handed over only if the key still reads it: else the app's copy stays as it is.
           const listed = id === "" || !groups || groups.some((g) => g.id === id);
-          return !(standIn && lib && fromApp(lib) && lib.record.filled && (!listed || this.handoffVersion(lib.record, authority) === null));
+          return !(standIn && lib && fromApp(lib) && (!listed || (lib.record.filled && this.handoffVersion(lib.record, authority) === null)));
         })
         .map(([id, name]) => this.syncLibrary(server, authority, id, name, generation)),
     );
