@@ -91,7 +91,15 @@ export class Router {
    * One tiny request: resolves if Zotero is usable, throws ZoteroError if not. In auto mode it asks
    * the app first, even while on the web, and moves to whichever answered.
    */
-  async ping(): Promise<void> {
+  ping(): Promise<void> {
+    // Requests that fail together (say, every list of a sync when Zotero quits) share one ping.
+    this.pinging ??= this.pingOnce().finally(() => (this.pinging = null));
+    return this.pinging;
+  }
+
+  private pinging: Promise<void> | null = null;
+
+  private async pingOnce(): Promise<void> {
     if (this.options.getSource() === "web") {
       await this.options.pingWeb();
       return;

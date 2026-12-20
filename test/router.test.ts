@@ -160,3 +160,12 @@ test("WebPacer waits out a short pause and fails fast during a long one", async 
   await pacer.wait();
   assert.deepEqual(slept, [5000]);
 });
+
+test("Pings that start together share one ping of each API", async () => {
+  const f = new Fake();
+  f.app = "closed";
+  await Promise.all([f.router.ping(), f.router.ping(), f.router.ping()]);
+  assert.deepEqual(f.calls, ["local:ping", "web:ping"]);
+  await f.router.ping();
+  assert.equal(f.calls.length, 4, "a later ping asks again");
+});

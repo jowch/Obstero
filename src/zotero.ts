@@ -423,6 +423,11 @@ export class ZoteroClient {
       ...(!web && this.options.getSource() === "auto" && this.options.getApiKey()
         ? {
             webVersion: async (groupId: string | null) => {
+              // A group the key can't read would answer 403 every time; don't ask.
+              const key = this.options.getApiKey();
+              if (!key || (groupId !== null && !canReadGroup(await this.access(key), groupId))) {
+                throw new ZoteroError("The Zotero API key can't read this library");
+              }
               const res = await this.sendWeb(`${this.libraryPath(groupId)}/items/top`, { limit: "1" }, {}, false);
               const version = Number(header(res, "Last-Modified-Version"));
               if (!Number.isFinite(version) || this.webUserId === null) throw new ZoteroError("No library version from zotero.org");
