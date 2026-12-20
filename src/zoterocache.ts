@@ -60,7 +60,7 @@ export interface LibraryRecord {
   version: number | null;
   papers: KindStore<CachedPaper>;
   highlights: KindStore<CachedHighlight>;
-  /** Each file's paper, or null for a standalone file */
+  /** The paper of each file that holds highlights, or null for a standalone file */
   files: KindStore<string | null>;
 }
 
@@ -115,8 +115,8 @@ interface Library {
   folded: Map<string, string>;
 }
 
-/** Order filled: files first, so highlights name their paper as soon as they arrive. */
-const KINDS: Kind[] = ["files", "papers", "highlights"];
+/** Order filled: files last, as only those that hold highlights are needed. */
+const KINDS: Kind[] = ["papers", "highlights", "files"];
 /** Requests out at once while fetching by key */
 const PARALLEL = 4;
 /** Before Zotero 10, versions miss local edits: also recheck this many recently modified items. */
@@ -412,7 +412,13 @@ export class ZoteroCache {
     };
     let complete = true;
     for (const kind of KINDS) {
-      const listed = lists[kind];
+      let listed = lists[kind];
+      if (kind === "files") {
+        // Only files that hold highlights: Zotero is slow to send attachments (a few ms each), and
+        // a big library has thousands without any.
+        const needed = new Set([...record.highlights.records.values()].map((h) => h.file));
+        listed = new Map([...listed].filter(([key]) => needed.has(key)));
+      }
       const store = record[kind];
       let changed = false;
       for (const key of [...store.versions.keys(), ...store.records.keys()]) {
@@ -432,7 +438,7 @@ export class ZoteroCache {
       };
       // Many to fetch (a fill): pages are far cheaper than keys. Pages can shift as items change
       // meanwhile, so what they miss is fetched by key below.
-      if (stale.length > server.pageSize) {
+      if (kind !== "files" && stale.length > server.pageSize) {
         for (let start = 0; ; start += server.pageSize * PARALLEL) {
           const starts = Array.from({ length: PARALLEL }, (_, i) => start + i * server.pageSize);
           const pages = await Promise.all(starts.map((s) => server.page(groupId, kind, s, server.pageSize)));

@@ -180,12 +180,13 @@ describe("ZoteroCache", () => {
     assert.equal(hits[0].annotation.attachmentKey, "PDF00001");
     assert.equal(hits[0].annotation.pageLabel, "3");
     assert.equal(hits[0].entry.ref.key, "JUMPER21");
-    // Few enough to fetch by key: files first, newest first within a kind, in batches of server.batch.
+    // Few enough to fetch by key, newest first within a kind, in batches of server.batch. Files
+    // last, and only those holding highlights.
     assert.deepEqual(server.fetched(), [
-      "items  files PDF00001",
       "items  papers NOTE0001,VASWANI7",
       "items  papers JUMPER21",
       "items  highlights HL000002,HL000001",
+      "items  files PDF00001",
     ]);
     const saved = store.records.get("")!;
     assert.equal(saved.format, CACHE_FORMAT);
@@ -367,6 +368,21 @@ describe("ZoteroCache", () => {
     );
   });
 
+  it("fetches only files that hold highlights", async () => {
+    const server = library();
+    server.add(file("PDF00009", "VASWANI7", 30));
+    const { cache, store } = make(server);
+    await cache.refresh();
+    assert.ok(!server.fetched().some((l) => l.includes("PDF00009")));
+    // Once a highlight is made on it, it is fetched.
+    server.add(highlight("HL000009", "PDF00009", "multi-head attention", 31));
+    server.log = [];
+    await cache.refresh();
+    assert.deepEqual(server.fetched(), ["items  highlights HL000009", "items  files PDF00009"]);
+    assert.equal(cache.searchHighlights("multi head", 10)[0].entry.ref.key, "VASWANI7");
+    assert.equal(store.records.get("")!.files.records.size, 2);
+  });
+
   it("leaves out highlights on a standalone file, which have no paper to cite", async () => {
     const server = library();
     server.add(file("PDF00002", null, 20));
@@ -391,7 +407,7 @@ describe("ZoteroCache", () => {
     await cache.refresh();
     assert.ok(server.log.some((l) => l.startsWith("page  highlights")));
     // The one file is too few for pages; of the highlights, only the one the pages missed.
-    assert.deepEqual(server.fetched(), ["items  files PDF00001", "items  highlights HL000001"]);
+    assert.deepEqual(server.fetched(), ["items  highlights HL000001", "items  files PDF00001"]);
     assert.equal(cache.searchHighlights("evoformer", 10).length, 1);
     assert.equal(cache.searchHighlights("recycling", 10).length, 1);
     assert.equal(cache.search("attention").length, 1);
