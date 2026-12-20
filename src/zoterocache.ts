@@ -25,9 +25,6 @@ export type Kind = "papers" | "highlights" | "files";
 /** Which Zotero a version or a record came from. */
 export type Side = "app" | "web";
 
-/** How zotero.org first fills a library the app already filled: everything, or only what the copy lacks. */
-export type WebFill = "full" | "gaps";
-
 /** An item as Zotero sends it, with its CSL-JSON parsed (top-level items only). */
 export interface RawItem {
   key: string;
@@ -88,8 +85,6 @@ export interface LibraryRecord {
    * another account than the key's, unset if not known
    */
   appAccount?: string | null;
-  /** Set by Reload: the next complete sync drops whatever its Zotero no longer lists */
-  rebuild?: boolean;
   papers: KindStore<CachedPaper>;
   highlights: KindStore<CachedHighlight>;
   /** The paper of each file that holds highlights, or null for a standalone file */
@@ -186,7 +181,7 @@ export class ZoteroCache {
   private loaded: Promise<void> | null = null;
   private running: Promise<void> | null = null;
   private again = false;
-  /** Set by reload(): the next sync forgets every version, so everything is fetched again */
+  /** Set by reload(): the next sync that reaches a Zotero empties the copy first */
   private refetch = false;
   /** Bumped by forgetWeb() and destroy(), so a sync started before stops applying what it reads */
   private generation = 0;
@@ -201,12 +196,9 @@ export class ZoteroCache {
   /** The Zotero to sync from now, or null when none may be used */
   private server: () => CacheServer | null;
   private store: CacheStore;
-  private webFill: () => WebFill;
-
-  constructor(server: () => CacheServer | null, store: CacheStore, webFill: () => WebFill = () => "full") {
+  constructor(server: () => CacheServer | null, store: CacheStore) {
     this.server = server;
     this.store = store;
-    this.webFill = webFill;
   }
 
   /** Hears when what a search would find changes: as a fill goes along, and after each sync. */
@@ -292,8 +284,8 @@ export class ZoteroCache {
   }
 
   /**
-   * Fetches everything again from the Zotero in use, and drops what it no longer lists. What is
-   * cached stays searchable until replaced, and stays saved if Zotero can't be reached.
+   * Empties the copy and fills it again from the Zotero in use, once that Zotero answers: until
+   * then, the copy stays as it is.
    */
   reload(): Promise<void> {
     this.refetch = true;
@@ -445,21 +437,15 @@ export class ZoteroCache {
       return;
     }
     const side: Side = server.web ? "web" : "app";
-    if (this.refetch) {
-      // Reload: everything again from the Zotero in use. The other one starts over next time it's
-      // in use; what only it showed goes now. The rest stays searchable until the next complete
-      // sync, which drops what it doesn't list.
+    if (this.refetch && groups) {
+      // Reload, now that this Zotero answers: everything is fetched again from it, from empty.
       this.refetch = false;
-      for (const lib of [...this.libraries.values()]) {
-        if (lib.record[OTHER[side]] !== null) await this.forget(lib, OTHER[side]);
-        if (generation !== this.generation) return;
-        const { record } = lib;
-        if (this.libraries.get(record.id) !== lib) continue;
-        record[VERSION[side]] = null;
-        record[FILLED[side]] = false;
-        for (const kind of KINDS) record[kind][side] = new Map();
-        record.rebuild = true;
-      }
+      const gone = [...this.libraries.keys()];
+      this.libraries.clear();
+      this.ready = false;
+      this.changed();
+      for (const id of gone) await this.store.remove(id).catch(() => {});
+      if (generation !== this.generation) return;
     }
     if (groups) {
       // A group this Zotero no longer lists (left, or the key can't read it): what only it showed goes.
@@ -530,14 +516,10 @@ export class ZoteroCache {
     const { record } = lib;
     if (id === "") {
       // The personal library is the key's user's on zotero.org, and the app's account's in the app:
-      // only one account's goes in.
+      // once the app is known to be signed in to another account, zotero.org's items stay out.
       const account = side === "app" ? await accountAsked : undefined;
       if (generation !== this.generation) return;
-      if (side === "app" && account === undefined && record.web !== null && record.appAccount !== record.web) {
-        // Filled from zotero.org, and the app's account can't be told now: wait until it can.
-        return;
-      }
-      if (side === "app" && account !== undefined && record.appAccount !== account) {
+      if (account !== undefined && record.appAccount !== account) {
         // The app's from now on, so forgetting zotero.org's items keeps the library.
         record.app = source;
         record.appAccount = account;
@@ -545,9 +527,8 @@ export class ZoteroCache {
         await this.save(lib, []);
         if (generation !== this.generation) return;
       }
-      if (side === "web" && record.app !== null && record.appAccount !== source) {
-        // The app is signed in as someone else, or that isn't known yet: the app's account it stays.
-        if (record.appAccount !== undefined && record.web !== null) await this.forget(lib, "web");
+      if (side === "web" && record.app !== null && record.appAccount !== undefined && record.appAccount !== source) {
+        if (record.web !== null) await this.forget(lib, "web");
         return;
       }
     }
@@ -587,8 +568,9 @@ export class ZoteroCache {
       highlights: new Map(Object.entries(highlights?.versions ?? {})),
       files: new Map(Object.entries(files?.versions ?? {})),
     };
-    // zotero.org filling a library the app filled: optionally only what the copy lacks.
-    const gaps = side === "web" && !!record.appFilled && !record.rebuild && this.webFill() === "gaps";
+    // zotero.org filling a library the app filled: only what the copy lacks is fetched. Edits made
+    // elsewhere that the app hasn't synced yet wait for it.
+    const gaps = side === "web" && !!record.appFilled;
     const filled = !!record[FILLED[side]];
     let complete = true;
     /** Whether any kind changed, so the record needs saving */
@@ -714,24 +696,11 @@ export class ZoteroCache {
       }
     }
     if (generation !== this.generation) return;
-    let pruned = false;
-    if (complete && record.rebuild) {
-      // After Reload: what this Zotero doesn't list goes (the other one, if it has it, brings it back).
-      record.rebuild = false;
-      for (const kind of KINDS) {
-        for (const key of [...record[kind].records.keys()]) {
-          // Kept if the other Zotero has shown it since: it vouches for it.
-          if (!record[kind][side].has(key) && !record[kind][OTHER[side]].has(key)) this.remove(lib, kind, key);
-        }
-      }
-      pruned = true;
-      this.changed();
-    }
     const version = complete ? papers.version : null;
-    if (!pruned && version === record[VERSION[side]] && filled && !touched) return;
+    if (version === record[VERSION[side]] && filled && !touched) return;
     record[VERSION[side]] = version;
     record[FILLED[side]] = true;
-    await this.save(lib, pruned ? KINDS : []);
+    await this.save(lib, []);
   }
 
   /**
@@ -828,7 +797,11 @@ export class ZoteroCache {
     for (const kind of KINDS) {
       const store = record[kind];
       store[side] = new Map();
-      for (const key of [...store.records.keys()]) if (!store[other].has(key)) this.remove(lib, kind, key);
+      for (const [key, held] of [...store.records]) {
+        if (!store[other].has(key)) this.remove(lib, kind, key);
+        // Kept for zotero.org alone: the app's edits no longer hold zotero.org's back.
+        else if (side === "app" && held && typeof held === "object") (held as { web?: true }).web = true;
+      }
     }
     record[side] = null;
     record[VERSION[side]] = null;

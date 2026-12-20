@@ -10,7 +10,6 @@ import {
   type LibraryRecord,
   type RawItem,
   KINDS,
-  type WebFill,
   ZoteroCache,
 } from "../src/zoterocache.ts";
 
@@ -199,13 +198,9 @@ function library(): FakeServer {
   return server;
 }
 
-function make(
-  server: FakeServer | (() => FakeServer),
-  store = new MemoryStore(),
-  webFill: () => WebFill = () => "full",
-): { cache: ZoteroCache; store: MemoryStore } {
+function make(server: FakeServer | (() => FakeServer), store = new MemoryStore()): { cache: ZoteroCache; store: MemoryStore } {
   const current = typeof server === "function" ? server : () => server;
-  return { cache: new ZoteroCache(current, store, webFill), store };
+  return { cache: new ZoteroCache(current, store), store };
 }
 
 /**
@@ -687,18 +682,14 @@ describe("ZoteroCache", () => {
   });
 
   describe("the app and zotero.org together", () => {
-    it("zotero.org fills a library the app filled, which stays searchable meanwhile", async () => {
+    it("zotero.org's first fill of a library the app filled fetches only what the copy lacks", async () => {
       const { web, use, current } = pair();
       const { cache, store } = make(current);
       await cache.refresh();
       use("web");
-      let seenDuringFill = -1;
-      cache.onChange(() => {
-        if (seenDuringFill < 0) seenDuringFill = cache.search("attention").length;
-      });
+      web.log = [];
       await cache.refresh();
-      assert.equal(seenDuringFill, 1);
-      assert.equal(web.fetched().length, 4);
+      assert.deepEqual(web.fetched(), []);
       const saved = store.records.get("")!;
       assert.equal(saved.app, "app-1");
       assert.equal(saved.web, "web:1");
@@ -712,6 +703,48 @@ describe("ZoteroCache", () => {
       await cache.refresh();
       assert.deepEqual(web.log, []);
       assert.equal(cache.search("alphafold").length, 1);
+    });
+
+    it("zotero.org fetches what an unfinished app fill missed, searching what the app brought meanwhile", async () => {
+      const { app, web, use, current } = pair();
+      app.hide.add("HL000001");
+      const { cache } = make(current);
+      await cache.refresh();
+      use("web");
+      let seenDuringFill = -1;
+      cache.onChange(() => {
+        if (seenDuringFill < 0) seenDuringFill = cache.search("attention").length;
+      });
+      web.log = [];
+      await cache.refresh();
+      assert.equal(seenDuringFill, 1);
+      assert.deepEqual(web.fetched(), ["items  highlights HL000001"]);
+      assert.equal(cache.searchHighlights("evoformer", 10).length, 1);
+    });
+
+    it("the app keeps My Library current while its account can't be told", async () => {
+      const { app, use, current } = pair();
+      app.account = () => Promise.resolve(undefined);
+      use("web");
+      const { cache } = make(current);
+      await cache.refresh();
+      use("app");
+      app.add(paper("APPONLY1", "Added in the app", "Ng", app.libraryVersion + 1));
+      await cache.refresh();
+      assert.equal(cache.search("added in the app").length, 1);
+    });
+
+    it("once set to zotero.org alone, zotero.org's older content replaces what the app had", async () => {
+      const { app, web, use, current } = pair();
+      app.edit("HL000001", (i) => (i.data = { ...i.data, annotationText: "never uploaded", dateModified: "2025-01-01T00:00:00Z" }));
+      const { cache } = make(current);
+      await cache.refresh();
+      use("web");
+      await cache.forgetApp();
+      web.edit("HL000001", (i) => (i.data = { ...i.data, annotationText: "the Evoformer trunk", dateModified: "2024-06-01T00:00:00Z" }));
+      await cache.refresh();
+      assert.equal(cache.searchHighlights("trunk", 10).length, 1);
+      assert.deepEqual(cache.searchHighlights("uploaded", 10), []);
     });
 
     it("keeps an item added on the phone when the app answers before Zotero syncs it", async () => {
@@ -849,25 +882,6 @@ describe("ZoteroCache", () => {
       assert.equal(store.records.get("")!.web, null);
     });
 
-    it("doesn't mix the app's My Library into zotero.org's while the app's account can't be told", async () => {
-      const { app, use, current } = pair();
-      app.add(paper("APPONLY1", "Another account's paper", "Ng", app.libraryVersion + 1));
-      app.account = () => Promise.resolve(undefined);
-      use("web");
-      const { cache } = make(current);
-      await cache.refresh();
-      use("app");
-      app.log = [];
-      await cache.refresh();
-      assert.deepEqual(app.fetched(), []);
-      assert.deepEqual(cache.search("another account"), []);
-      assert.equal(cache.search("alphafold").length, 1);
-      // Once it can be told, and it's the key's user, the app's items join.
-      app.account = () => Promise.resolve("web:1");
-      await cache.refresh();
-      assert.equal(cache.search("another account").length, 1);
-    });
-
     it("leaves My Library to the app while the app's account isn't known", async () => {
       const { app, web, use, current } = pair();
       app.account = undefined;
@@ -882,7 +896,7 @@ describe("ZoteroCache", () => {
     it("in gaps mode, zotero.org's first fill fetches only what the copy lacks", async () => {
       const { web, use, current } = pair();
       web.add(paper("PHONE001", "Notes from the phone", "Okafor", web.libraryVersion + 1));
-      const { cache, store } = make(current, new MemoryStore(), () => "gaps");
+      const { cache, store } = make(current);
       await cache.refresh();
       use("web");
       web.log = [];
@@ -964,23 +978,6 @@ describe("ZoteroCache", () => {
       await cache.refresh();
       assert.equal(cache.search("phone").length, 1);
       assert.equal(store.records.get("")!.app, null);
-    });
-
-    it("a Reload left unfinished doesn't drop what the other Zotero has shown since", async () => {
-      const { app, web, use, current } = pair();
-      web.add(paper("PHONE001", "Notes from the phone", "Okafor", web.libraryVersion + 1));
-      const { cache } = make(current);
-      await cache.refresh();
-      // Reload on the app, which leaves its sync unfinished (an item listed but not sent).
-      app.hide.add("HL000001");
-      await cache.reload();
-      app.hide.clear();
-      use("web");
-      await cache.refresh();
-      assert.equal(cache.search("phone").length, 1);
-      use("app");
-      await cache.refresh();
-      assert.equal(cache.search("phone").length, 1);
     });
 
     it("another app profile drops what only the old one showed", async () => {
