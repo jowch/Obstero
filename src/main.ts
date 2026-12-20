@@ -184,31 +184,15 @@ export default class ZitePlugin extends Plugin {
 
   /** The Zotero API key from Obsidian's secret storage, or null if none is set. */
   apiKey(): string | null {
-    const key = this.readApiKey();
-    // The secret's value can change under the same name (another account, other rights): start over
-    // as for a settings change, after this call returns.
-    if (this.lastApiKey !== undefined && key !== this.lastApiKey) window.setTimeout(() => {
-        if (!this.unloaded) this.reconnect();
-      }, 0);
-    this.lastApiKey = key;
-    return key;
-  }
-
-  private readApiKey(): string | null {
     const name = this.settings.apiKeySecret;
     return name ? this.app.secretStorage.getSecret(name)?.trim() || null : null;
   }
 
   /** Set while reconnect() resets the client, whose switch back to the app needs no refresh of its own */
   private reconnecting = false;
-  private unloaded = false;
-
-  /** The key apiKey() last returned; undefined before the first call */
-  private lastApiKey: string | null | undefined = undefined;
 
   /** After the source or the API key changes: forget what came from the old one and load again. */
   reconnect(): void {
-    this.lastApiKey = this.readApiKey();
     this.reconnecting = true;
     try {
       this.client.reset();
@@ -222,7 +206,6 @@ export default class ZitePlugin extends Plugin {
   }
 
   onunload(): void {
-    this.unloaded = true;
     this.client.destroy();
     closeHoverCards();
     this.status.destroy();
@@ -250,6 +233,9 @@ export default class ZitePlugin extends Plugin {
     this.register(connectCacheToStatus(this.cache, this.status));
     this.register(connectCacheToStatus(this.annotations, this.status));
     this.register(this.status.onChange(() => this.updateStatusBar()));
+    // The key's value changed under the same secret name (another account, other rights): start over
+    // as for a settings change.
+    this.register(this.client.onKeyChange(() => this.reconnect()));
     this.register(
       this.client.onSwitch(() => {
         this.updateStatusBar();
@@ -259,20 +245,12 @@ export default class ZitePlugin extends Plugin {
         if (!this.reconnecting) this.library.sourceChanged().catch(() => {});
       }),
     );
-    this.register(
-      this.client.onWarm(() => {
-        // Back on the app: it may have items the web hasn't synced yet, and formats with its own
-        // copy of the style, so fetch the cited items again, keeping the web's on screen meanwhile.
-        this.cache.refetch();
-        this.annotations.refetch();
-      }),
-    );
     // While auto mode reads from the web, look for the Zotero app now and then, and go back to it.
-    // Also, back on the app but not warmed up yet (Zotero still starting), try again, so formatting
-    // moves back from the web without waiting for a focus or a note to open. Asks the app only.
+    // Entries the web formatted stay: the app was closed meanwhile, so it has nothing newer.
+    // Asks the app only.
     this.registerInterval(
       window.setInterval(() => {
-        if (this.client.target() !== "web" && !this.client.isWarming()) return;
+        if (this.client.target() !== "web") return;
         // Back on the app: let the status and failed items know too.
         void this.client.probeLocal().then((answered) => {
           if (answered) void this.checkZotero();

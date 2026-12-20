@@ -20,10 +20,6 @@ export class ItemCache<T = ZoteroItem> {
   /** Refused items (not Zotero being away) already retried once; they wait for clear() now */
   private retriedRefused = new Set<string>();
   private pending = new Set<string>();
-  /** Every ref asked for since the last clear(), so refetch() can ask again */
-  private known = new Map<string, ItemRef>();
-  /** Items refetch() found already out: asked again once their answer lands */
-  private refetchAfter = new Set<string>();
   private queue: ItemRef[] = [];
   private flushTimer: number | null = null;
   private listeners = new Set<(ids: Set<string>) => void>();
@@ -68,9 +64,7 @@ export class ItemCache<T = ZoteroItem> {
 
   /** Why the item's fetch failed, if it did. */
   error(ref: ItemRef): string | undefined {
-    const id = itemId(ref);
-    // A failed refetch leaves the old entry on screen, which is better shown without an error.
-    return this.items.has(id) ? undefined : this.failed.get(id)?.error;
+    return this.failed.get(itemId(ref))?.error;
   }
 
   state(ref: ItemRef): ItemState {
@@ -85,7 +79,6 @@ export class ItemCache<T = ZoteroItem> {
   request(refs: ItemRef[]): void {
     for (const ref of refs) {
       const id = itemId(ref);
-      this.known.set(id, ref);
       if (this.items.has(id) || this.missing.has(id) || this.failed.has(id) || this.pending.has(id)) continue;
       this.pending.add(id);
       this.queue.push(ref);
@@ -97,7 +90,6 @@ export class ItemCache<T = ZoteroItem> {
 
   /** Fetches refs now and waits for them. */
   async load(refs: ItemRef[]): Promise<void> {
-    for (const ref of refs) this.known.set(itemId(ref), ref);
     const need = refs.filter((r) => !this.items.has(itemId(r)));
     if (!need.length) return;
     const generation = this.generation;
@@ -112,31 +104,9 @@ export class ItemCache<T = ZoteroItem> {
     this.reportOutcome(null);
   }
 
-  /**
-   * Fetches every item asked for again, keeping what is shown until the new answers land: for a
-   * switch of source that should not blank the page. A refetch that fails leaves the old entry.
-   */
-  refetch(): void {
-    for (const [id, ref] of this.known) {
-      if (this.pending.has(id)) {
-        this.refetchAfter.add(id);
-        continue;
-      }
-      this.missing.delete(id);
-      this.failed.delete(id);
-      this.pending.add(id);
-      this.queue.push(ref);
-    }
-    if (this.queue.length && this.flushTimer === null) {
-      this.flushTimer = window.setTimeout(() => void this.flush(), this.flushDelayMs);
-    }
-  }
-
   /** Forgets every entry, for example after the citation style changes. */
   clear(): void {
     this.generation++;
-    this.known.clear();
-    this.refetchAfter.clear();
     this.items.clear();
     this.missing.clear();
     this.failed.clear();
@@ -165,16 +135,7 @@ export class ItemCache<T = ZoteroItem> {
       this.failed.delete(id);
       refs.push(ref);
     }
-    // A failed refetch still shows its old entry, which request() would skip: queue those directly.
-    const shown = refs.filter((r) => this.items.has(itemId(r)) && !this.pending.has(itemId(r)));
-    for (const ref of shown) {
-      this.pending.add(itemId(ref));
-      this.queue.push(ref);
-    }
     this.request(refs);
-    if (this.queue.length && this.flushTimer === null) {
-      this.flushTimer = window.setTimeout(() => void this.flush(), this.flushDelayMs);
-    }
     return refs;
   }
 
@@ -209,29 +170,9 @@ export class ItemCache<T = ZoteroItem> {
       this.retriedRefused.delete(id);
       const item = got.get(id);
       if (item) this.items.set(id, item);
-      // A refetch answered by the web lacks items the app has but hasn't synced: keep what is shown.
-      // (An item deleted in Zotero stays shown until Reload, as it always has: items are fetched once.)
-      else if (!this.items.has(id)) this.missing.add(id);
+      else this.missing.add(id);
     }
     this.notify(ids);
-    this.requeueRefetches(refs);
-  }
-
-  /** Asks again for items refetch() found out at the time, now that their earlier answer is in. */
-  private requeueRefetches(refs: ItemRef[]): void {
-    let queued = false;
-    for (const ref of refs) {
-      const id = itemId(ref);
-      if (!this.refetchAfter.delete(id)) continue;
-      this.missing.delete(id);
-      this.failed.delete(id);
-      this.pending.add(id);
-      this.queue.push(ref);
-      queued = true;
-    }
-    if (queued && this.flushTimer === null) {
-      this.flushTimer = window.setTimeout(() => void this.flush(), this.flushDelayMs);
-    }
   }
 
   private async flush(): Promise<void> {
@@ -282,6 +223,5 @@ export class ItemCache<T = ZoteroItem> {
       this.failed.set(id, { ref, error, unavailable });
     }
     this.notify(ids);
-    this.requeueRefetches(batch);
   }
 }
