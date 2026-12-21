@@ -44,8 +44,9 @@ Draft in Obsidian, cite as you write, and hand the draft to Google Docs or Word 
 
 ## Requirements
 
-- Obsidian 1.15 or later, on desktop.
-- Zotero 7 or later should work (only Zotero 10 has been tested), running on the same computer, with its local API turned on (see below).
+- Obsidian 1.15 or later, on desktop or mobile.
+- On desktop: Zotero 7 or later should work (only Zotero 10 has been tested), running on the same computer, with its local API turned on (see below).
+- On a phone or tablet: a library synced to zotero.org, and **Sign in with Zotero** (or an API key) in Zite's settings.
 - For Copy with citations: the Zotero Connector in your browser for Google Docs, or Zotero's Word add-in for Word.
 
 ## Install
@@ -92,7 +93,7 @@ Links separated only by spaces form one citation, such as `[1, 2]`. Right-click 
 | Show image highlights | On | Show an image annotation's picture on hover. Off means Zite reads no files outside your vault. |
 | Zotero data directory | `~/Zotero` | Where image annotations are read from. Match Zotero's Settings → Advanced → Files and Folders. |
 | Read Zotero from | Zotero app, else the web | The Zotero app on this computer, your synced library on zotero.org, or the app with the web as a fallback when it's closed. The web needs an API key. |
-| Sign in with Zotero | | Opens zotero.org to create a read-only key and saves it as the Zotero API key. |
+| Sign in with Zotero | | Opens zotero.org to create a read-only key for this device. A key you pick in **Zotero API key** takes its place. |
 | Zotero API key | None | A read-only key from **Sign in with Zotero** or [zotero.org/settings/keys](https://www.zotero.org/settings/keys), kept in Obsidian's secret storage. |
 
 ## Network use and files outside your vault
@@ -105,7 +106,7 @@ Links separated only by spaces form one citation, such as `[1, 2]`. Right-click 
 ## Limitations
 
 - Zotero needs to be open, unless you add a Zotero API key so Zite can read your synced library from zotero.org. Without either, citations still show their numbers, but hover cards and the bibliography show plain link text until Zotero is back.
-- Desktop only.
+- On a phone or tablet, Zite reads only from zotero.org. Image highlights show only on desktop. Tried on iPhone; not yet on Android, and Copy with citations hasn't been tried on mobile.
 - So far tested only on macOS. See Known limitations for what should work elsewhere.
 
 See [Known limitations](https://github.com/jowch/Zite/blob/main/docs/known-limitations.md) for more, mostly about highlights and pasting into Google Docs.

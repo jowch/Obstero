@@ -226,9 +226,27 @@ export default class ZitePlugin extends Plugin {
     return Platform.isDesktopApp ? this.settings.source : "web";
   }
 
+  /**
+   * The Zotero API key: the one the user picked in the settings, if this device has it, else this
+   * device's Sign in key. Secrets stay on each device while data.json can sync, so signing in or
+   * out never touches the settings: on another device it would change which key that one uses.
+   */
   apiKey(): string | null {
+    return this.pastedKey() ?? this.signInKey();
+  }
+
+  /** The key named in the settings (one the user pasted), if this device has it, or null */
+  pastedKey(): string | null {
     const name = this.settings.apiKeySecret;
-    return name ? this.app.secretStorage.getSecret(name)?.trim() || null : null;
+    // The 0.2.0 betas pointed this setting at the Sign in key, which signInKey() now reads itself.
+    // The pointer is left in data.json for a device still on a beta, which reads the key through it.
+    if (!name || name === SIGN_IN_SECRET) return null;
+    return this.app.secretStorage.getSecret(name)?.trim() || null;
+  }
+
+  /** The key Sign in with Zotero saved on this device, or null */
+  signInKey(): string | null {
+    return this.app.secretStorage.getSecret(SIGN_IN_SECRET)?.trim() || null;
   }
 
   /** Sign in with Zotero, step 1: get a request token and open zotero.org's approval page. */
@@ -275,8 +293,6 @@ export default class ZitePlugin extends Plugin {
       // A key from an earlier sign-in would otherwise stay valid on zotero.org, unseen. Keys the user
       // pasted live under other names and are left alone.
       if (previous && previous !== key) revokeKey(previous).catch(() => {});
-      this.settings.apiKeySecret = SIGN_IN_SECRET;
-      await this.saveData(this.settings);
       this.reconnect("key");
       this.settingTab.update();
       new Notice(form.username ? `Signed in to Zotero as ${form.username}.` : "Signed in to Zotero.");
@@ -287,14 +303,10 @@ export default class ZitePlugin extends Plugin {
 
   /** Sign out: revoke the key Zite created on zotero.org and forget it. */
   async signOut(): Promise<void> {
-    const key = this.app.secretStorage.getSecret(SIGN_IN_SECRET)?.trim();
+    const key = this.signInKey();
     // Sign out on this device first, so the settings react at once even if zotero.org is slow.
     this.app.secretStorage.setSecret(SIGN_IN_SECRET, "");
-    if (this.settings.apiKeySecret === SIGN_IN_SECRET) {
-      this.settings.apiKeySecret = "";
-      await this.saveData(this.settings);
-      this.reconnect("key");
-    }
+    this.reconnect("key");
     this.settingTab.update();
     const revoked = key ? await revokeKey(key).catch(() => false) : true;
     new Notice(
@@ -812,15 +824,12 @@ class ZiteSettingTab extends PluginSettingTab {
           },
           {
             name: "Sign in with Zotero",
-            desc: "Opens zotero.org to create a read-only key for Zite and saves it below. Or paste a key of your own.",
+            desc: "Opens zotero.org to create a read-only key for Zite, kept on this device only. Or pick a key of your own below, which Zite then uses instead.",
             aliases: ["web", "API", "key", "login", "OAuth"],
-            // A key of the user's own needs no sign-in: clearing it brings the button back.
-            visible: () =>
-              this.plugin.source() !== "local" && (this.plugin.apiKey() === null || this.plugin.settings.apiKeySecret === SIGN_IN_SECRET),
+            // A key of the user's own takes the place of signing in: clearing it brings the button back.
+            visible: () => this.plugin.source() !== "local" && this.plugin.pastedKey() === null,
             render: (setting) => {
-              const hasKey = this.plugin.apiKey() !== null;
-              const signedIn = hasKey && this.plugin.settings.apiKeySecret === SIGN_IN_SECRET;
-              if (signedIn) {
+              if (this.plugin.signInKey() !== null) {
                 setting.setName("Signed in with Zotero").setDesc("Sign out to revoke Zite's key on zotero.org and remove it from this device.");
                 setting.addButton((b) => b.setButtonText("Sign out").onClick(() => void this.plugin.signOut()));
               } else {
