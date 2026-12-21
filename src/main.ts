@@ -288,7 +288,7 @@ export default class ZitePlugin extends Plugin {
   /** Sign out: revoke the key Zite created on zotero.org and forget it. */
   async signOut(): Promise<void> {
     const key = this.app.secretStorage.getSecret(SIGN_IN_SECRET)?.trim();
-    const revoked = key ? await revokeKey(key).catch(() => false) : true;
+    // Sign out on this device first, so the settings react at once even if zotero.org is slow.
     this.app.secretStorage.setSecret(SIGN_IN_SECRET, "");
     if (this.settings.apiKeySecret === SIGN_IN_SECRET) {
       this.settings.apiKeySecret = "";
@@ -296,6 +296,7 @@ export default class ZitePlugin extends Plugin {
       this.reconnect("key");
     }
     this.settingTab.update();
+    const revoked = key ? await revokeKey(key).catch(() => false) : true;
     new Notice(
       revoked
         ? "Signed out of Zotero."
@@ -718,7 +719,6 @@ const COMMON_STYLES: Record<string, string> = {
 };
 const CUSTOM_STYLE = "custom";
 
-/** The API key setting's description, with a link to Zotero's new-key page. */
 /** Revoke a Zotero API key on zotero.org. True once it no longer works there (a key already gone counts). */
 async function revokeKey(key: string): Promise<boolean> {
   const res = await requestUrl({
@@ -730,6 +730,7 @@ async function revokeKey(key: string): Promise<boolean> {
   return res.status === 204 || res.status === 403 || res.status === 404;
 }
 
+/** The API key setting's description, with a link to Zotero's new-key page. */
 function apiKeyDesc(): DocumentFragment {
   const frag = createFragment();
   frag.appendText("A read-only key, used only to read your library from zotero.org. ");
