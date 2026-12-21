@@ -29,11 +29,16 @@ export async function setMode(mode: Mode): Promise<void> {
   await $(VIEW[mode]).waitForDisplayed();
 }
 
-/** Waits until the note shows a bibliography with no entry still loading. */
+/**
+ * Waits until the note shows a bibliography with no entry still loading, and no highlight either:
+ * each answer that arrives redraws the note, which takes the bibliography away for a moment.
+ */
 export async function waitForBibliography(mode: Mode): Promise<void> {
   await browser.waitUntil(
     async () =>
-      browser.execute((sel) => {
+      browser.executeObsidian(({ app }, sel) => {
+        const { cache, annotations } = (app as any).plugins.plugins.zite;
+        if (cache.pending.size || annotations.pending.size) return false;
         const root = document.querySelector(sel);
         // Live preview only draws what is on screen, and the bibliography sits at the end.
         const scroller = root?.querySelector(".cm-scroller");
