@@ -61,7 +61,8 @@ describe("Copy with citations", function () {
     await resetAll();
     await browser.execute(() => document.querySelectorAll(".notice").forEach((el) => el.remove()));
     // Something else on the clipboard, so a copy that does nothing can't pass on the last test's.
-    await browser.executeObsidian(() => navigator.clipboard.writeText("not copied yet"));
+    // Through Electron, because the web clipboard needs focus, which the last test's browser may still have.
+    await browser.execute(() => (window as any).require("electron").clipboard.writeText("not copied yet"));
     await obsidianPage.openFile("Copying.md");
   });
 
@@ -100,15 +101,20 @@ describe("Copy with citations", function () {
   });
 
   it("still copies when Zotero answers too late for the browser to allow it, after a click on Copy", async function () {
-    await browser.executeObsidian(({ app }) => (app as any).plugins.plugins.zite.cache.clear());
     // The copy waits for two answers in a row, longer than the five seconds Chromium allows after a click.
+    // Slowed before the cache is cleared, since clearing makes the open note ask for its citations again.
     fakeZotero().delayMs = 3000;
+    await browser.executeObsidian(({ app }) => (app as any).plugins.plugins.zite.cache.clear());
     await $(".workspace-leaf.mod-active .cm-content").click();
     await browser.executeObsidianCommand("zite:copy-google-docs");
-    await browser.waitUntil(async () => /Copied\.|ready to paste/.test(await notices()), { timeout: 20000 });
-    // The oldest Electron allows the late copy, so only newer ones offer the button.
-    const button = $(".notice button.mod-cta");
-    if (await button.isExisting()) await button.click();
+    // Chromium 120, in the oldest installer, allows the late copy; newer ones refuse it.
+    const chromium = await browser.execute(() => Number(/Chrome\/(\d+)/.exec(navigator.userAgent)![1]));
+    if (chromium > 120) {
+      const button = $(".notice button.mod-cta");
+      await button.waitForDisplayed({ timeout: 20000 });
+      expect(await notices()).not.toContain("Copied.");
+      await button.click();
+    }
     await waitForCopied();
     await expectPaste("chromium", { slice: true });
   });
