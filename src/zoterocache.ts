@@ -450,7 +450,10 @@ export class ZoteroCache {
       if (personal?.app && personal.appAccount !== undefined) {
         // Which account the app is signed in to is kept, so zotero.org can't fill another's My Library.
         const record = { ...emptyRecord("", null), app: personal.app, appAccount: personal.appAccount };
-        this.libraries.set("", { record, entries: new Map(), folded: new Map(), unsaved: new Set() });
+        const lib: Library = { record, entries: new Map(), folded: new Map(), unsaved: new Set() };
+        this.libraries.set("", lib);
+        await this.save(lib, KINDS);
+        if (generation !== this.generation) return;
       }
     }
     if (groups) {
@@ -837,6 +840,7 @@ export class ZoteroCache {
     if (data.deleted) {
       if (kind === "files") record.files.records.delete(item.key);
       else this.remove(lib, kind, item.key);
+      if (side === "web") this.dropAppVersion(record, kind, item.key);
       return;
     }
     if (kind === "files") {

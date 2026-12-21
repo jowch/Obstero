@@ -747,6 +747,10 @@ describe("ZoteroCache", () => {
       web.edit("VASWANI7", (i) => (i.data = { ...i.data, deleted: 1 }));
       await cache.refresh();
       assert.deepEqual(cache.search("attention"), []);
+      // The app, which still shows it (restored there, say), brings it back.
+      use("app");
+      await cache.refresh();
+      assert.equal(cache.search("attention").length, 1);
     });
 
     it("the app keeps My Library current while its account can't be told", async () => {
@@ -913,11 +917,15 @@ describe("ZoteroCache", () => {
       const { app, web, use, current } = pair();
       app.account = () => Promise.resolve(null);
       web.add(paper("PHONE001", "Notes from the phone", "Okafor", web.libraryVersion + 1));
-      const { cache } = make(current);
+      const { cache, store } = make(current);
       await cache.refresh();
       use("web");
       await cache.reload();
       assert.deepEqual(cache.search("phone"), []);
+      // And after a restart.
+      const restarted = make(current, store).cache;
+      await restarted.refresh();
+      assert.deepEqual(restarted.search("phone"), []);
       use("app");
       await cache.refresh();
       assert.equal(cache.search("alphafold").length, 1);
