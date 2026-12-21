@@ -1,6 +1,7 @@
 /**
  * Reads image-annotation crops from Zotero's cache folder. Desktop only: it uses Node's file APIs,
- * which don't exist on mobile, so it loads them only when called, where a failure means no crop.
+ * which don't exist on mobile, so main.ts loads them behind a Platform.isDesktop check and passes
+ * them in.
  */
 import { type AnnotationInfo, cacheImagePath } from "./annotations.ts";
 
@@ -18,14 +19,15 @@ export function zoteroDataDir(setting: string, home: string, join: (...parts: st
  * The annotation's rendered crop as a data URL, or null when Zotero has not rendered it on this
  * computer yet (it does when the file's annotations are shown in Zotero).
  */
-export async function readCrop(dataDirSetting: string, a: AnnotationInfo): Promise<string | null> {
+export async function readCrop(
+  dataDir: string,
+  a: AnnotationInfo,
+  readFile: (path: string) => Promise<Uint8Array>,
+  join: (...parts: string[]) => string,
+): Promise<string | null> {
   try {
-    const fs = await import("fs");
-    const os = await import("os");
-    const path = await import("path");
-    const dataDir = zoteroDataDir(dataDirSetting, os.homedir(), (...parts) => path.join(...parts));
-    const bytes = await fs.promises.readFile(path.join(dataDir, ...cacheImagePath(a.ref.groupId, a.ref.key)));
-    return `data:image/png;base64,${bytes.toString("base64")}`;
+    const bytes = await readFile(join(dataDir, ...cacheImagePath(a.ref.groupId, a.ref.key)));
+    return `data:image/png;base64,${Buffer.from(bytes).toString("base64")}`;
   } catch {
     return null;
   }

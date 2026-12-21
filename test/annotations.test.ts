@@ -20,6 +20,7 @@ import {
   parseItemUri,
 } from "../src/citations.ts";
 import { readCrop, zoteroDataDir } from "../src/images.ts";
+import { readFile } from "node:fs/promises";
 
 const PLAIN = "[Lee, Nat Immunol, 2019](zotero://select/library/items/PAPER001)";
 const HL1 = "[Lee, Nat Immunol, 2019](zotero://select/library/items/PAPER001?annotation=ANNOT001)";
@@ -124,7 +125,7 @@ test("image crops are read from Zotero's cache folder, per library", async () =>
   mkdirSync(join(dir, "cache", "groups", "7"), { recursive: true });
   writeFileSync(join(dir, "cache", "groups", "7", "ANNOT001.png"), Buffer.from([1, 2, 3]));
   const image = annotation({ type: "image", ref: { groupId: "7", key: "ANNOT001" } });
-  assert.equal(await readCrop(dir, image), "data:image/png;base64,AQID");
+  assert.equal(await readCrop(dir, image, (f) => readFile(f), join), "data:image/png;base64,AQID");
   // Not rendered on this computer yet.
-  assert.equal(await readCrop(dir, annotation({ type: "image" })), null);
+  assert.equal(await readCrop(dir, annotation({ type: "image" }), (f) => readFile(f), join), null);
 });
