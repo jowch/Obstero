@@ -506,6 +506,8 @@ export class ZoteroClient {
         const chunk = keys.slice(i, i + 50);
         const api = await this.get(`${this.libraryPath(groupId)}/items`, {
           itemKey: chunk.join(","),
+          // By type, so no child of a key Zotero also returns can crowd an annotation out of the limit.
+          itemType: "annotation",
           include: "data",
           limit: String(chunk.length),
         });
@@ -570,7 +572,9 @@ export class ZoteroClient {
         const chunk = keys.slice(i, i + 50);
         const style = this.getStyle();
         const res = await this.request(
-          `${this.libraryPath(groupId)}/items`,
+          // items/top: the app's items endpoint also returns each key's attachments and notes, in no
+          // set order, so they could crowd an item out of the limit. Cited items are never children.
+          `${this.libraryPath(groupId)}/items/top`,
           {
             itemKey: chunk.join(","),
             // The in-text citation comes along so switching citation display needs no refetch.

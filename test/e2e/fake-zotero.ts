@@ -120,8 +120,10 @@ export class FakeZotero {
 
     if (params.itemKey) {
       const keys = new Set(params.itemKey.split(","));
-      // Like Zotero, asking for an attachment by key also brings back its children.
-      list = list.filter((i) => keys.has(i.key) || (i.parentItem !== undefined && keys.has(i.parentItem)));
+      // Like the app, asking by key on items (not items/top) also brings back each key's children, and
+      // in no set order: here they come first, so a limit of one per key cuts off an item asked for.
+      const children = list.filter((i) => i.parentItem !== undefined && keys.has(i.parentItem));
+      list = [...children, ...list.filter((i) => keys.has(i.key))];
     }
     if (params.q) {
       const words = params.q.toLowerCase().split(/\s+/).filter(Boolean);
