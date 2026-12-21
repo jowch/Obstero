@@ -48,10 +48,11 @@ function wordCitations(html: string): string[][] {
 const notices = () => browser.execute(() => [...document.querySelectorAll(".notice")].map((el) => el.textContent ?? "").join("\n"));
 
 async function waitForCopied(): Promise<void> {
-  await browser.waitUntil(async () => (await notices()).includes("Copied."), {
-    timeout: 25000,
-    timeoutMsg: "Zite never said it copied",
-  });
+  await browser
+    .waitUntil(async () => (await notices()).includes("Copied."), { timeout: 25000 })
+    .catch(async () => {
+      throw new Error(`Zite never said it copied. Notices showing: ${JSON.stringify(await notices())}`);
+    });
   // Shown when the extra clipboard entry for Safari couldn't be added on macOS.
   expect(await notices()).not.toContain("Safari");
 }
@@ -115,6 +116,8 @@ describe("Copy with citations", function () {
       const button = $(".notice button.mod-cta");
       await button.waitForDisplayed({ timeout: 20000 });
       expect(await notices()).not.toContain("Copied.");
+      // The notice slides in from outside the window; a click aimed while it moves can miss.
+      await button.waitForStable();
       await button.click();
     }
     await waitForCopied();
