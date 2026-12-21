@@ -2,6 +2,11 @@ name: Release
 
 # Pushing a tag such as 0.1.0 builds the plugin, attests the build's provenance and creates a draft
 # GitHub release with the files Obsidian installs. Publish the draft by hand once it looks right.
+#
+# A tag with a hyphen, such as 0.2.0-beta.1, is a beta for BRAT. It needs no commit: main's
+# manifest.json keeps the stable version, the released manifest.json gets the tag's version and
+# allows mobile, and the release is published at once as a GitHub prerelease, which Obsidian's
+# directory never offers.
 on:
   push:
     tags:
@@ -27,6 +32,7 @@ jobs:
       - run: npm run build
       - run: npm test
       - name: Check the tag matches manifest.json and versions.json
+        if: ${{ !contains(github.ref_name, '-') }}
         run: |
           version=$(node -p 'require("./manifest.json").version')
           if [ "$version" != "$GITHUB_REF_NAME" ]; then
@@ -34,6 +40,11 @@ jobs:
             exit 1
           fi
           node -e 'const v=require("./versions.json"); if (!(process.argv[1] in v)) { console.error("versions.json has no entry for " + process.argv[1]); process.exit(1); }' "$version"
+      # BRAT installs the highest version, betas included, so a beta must sort above the stable
+      # release; never add a beta to versions.json, where Obsidian could fall back to it.
+      - name: Stamp the beta's version into the released manifest.json
+        if: ${{ contains(github.ref_name, '-') }}
+        run: node .github/scripts/stamp-beta.mjs "$GITHUB_REF_NAME" manifest.json dist/manifest.json
       # Signed SLSA build provenance for the released files, as in Obsidian's sample plugin.
       # Check a download with: gh attestation verify main.js --repo jowch/Zite
       - name: Attest build provenance
@@ -43,9 +54,13 @@ jobs:
             dist/main.js
             dist/manifest.json
             dist/styles.css
-      - name: Create a draft release
+      - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" --draft --title "$GITHUB_REF_NAME" --notes "See CHANGELOG.md." \
+          case "$GITHUB_REF_NAME" in
+            *-*) kind=(--prerelease --notes "Beta for BRAT. See CHANGELOG.md, Unreleased.") ;;
+            *) kind=(--draft --notes "See CHANGELOG.md.") ;;
+          esac
+          gh release create "$GITHUB_REF_NAME" "${kind[@]}" --title "$GITHUB_REF_NAME" \
             dist/main.js dist/manifest.json dist/styles.css
