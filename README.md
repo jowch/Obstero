@@ -93,7 +93,7 @@ Links separated only by spaces form one citation, such as `[1, 2]`. Right-click 
 | Show image highlights | On | Show an image annotation's picture on hover. Off means Zite reads no files outside your vault. |
 | Zotero data directory | `~/Zotero` | Where image annotations are read from. Match Zotero's Settings → Advanced → Files and Folders. |
 | Read Zotero from | Zotero app, else the web | The Zotero app on this computer, your synced library on zotero.org, or the app with the web as a fallback when it's closed. The web needs an API key. |
-| Sign in with Zotero | | Opens zotero.org to create a read-only key for this device. While signed in, Zite uses it instead of the Zotero API key below. |
+| Sign in with Zotero | | Opens zotero.org to create a read-only key for this device. A key you pick in **Zotero API key** takes its place. |
 | Zotero API key | None | A read-only key from **Sign in with Zotero** or [zotero.org/settings/keys](https://www.zotero.org/settings/keys), kept in Obsidian's secret storage. |
 
 ## Network use and files outside your vault

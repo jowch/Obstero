@@ -227,13 +227,16 @@ export default class ZitePlugin extends Plugin {
   }
 
   /**
-   * The Zotero API key: this device's Sign in key if it has one, else the key named in the settings.
-   * Secrets stay on each device while data.json can sync, so signing in or out never touches the
-   * settings: on another device it would change which key, or no key, that device uses.
+   * The Zotero API key: the one the user picked in the settings, if this device has it, else this
+   * device's Sign in key. Secrets stay on each device while data.json can sync, so signing in or
+   * out never touches the settings: on another device it would change which key that one uses.
    */
   apiKey(): string | null {
-    const signedIn = this.signInKey();
-    if (signedIn) return signedIn;
+    return this.pastedKey() ?? this.signInKey();
+  }
+
+  /** The key named in the settings (one the user pasted), if this device has it, or null */
+  pastedKey(): string | null {
     const name = this.settings.apiKeySecret;
     return name ? this.app.secretStorage.getSecret(name)?.trim() || null : null;
   }
@@ -824,11 +827,10 @@ class ZiteSettingTab extends PluginSettingTab {
           },
           {
             name: "Sign in with Zotero",
-            desc: "Opens zotero.org to create a read-only key for Zite, kept on this device only. Or paste a key of your own below.",
+            desc: "Opens zotero.org to create a read-only key for Zite, kept on this device only. Or pick a key of your own below, which Zite then uses instead.",
             aliases: ["web", "API", "key", "login", "OAuth"],
-            // A key of the user's own needs no sign-in: clearing it brings the button back.
-            visible: () =>
-              this.plugin.source() !== "local" && (this.plugin.apiKey() === null || this.plugin.signInKey() !== null),
+            // A key of the user's own takes the place of signing in: clearing it brings the button back.
+            visible: () => this.plugin.source() !== "local" && this.plugin.pastedKey() === null,
             render: (setting) => {
               if (this.plugin.signInKey() !== null) {
                 setting.setName("Signed in with Zotero").setDesc("Sign out to revoke Zite's key on zotero.org and remove it from this device.");
