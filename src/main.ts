@@ -52,8 +52,6 @@ interface ZiteSettings {
   zoteroDataDir: string;
   /** Where Zite reads Zotero from: the app's local API, the web API, or the app with the web as fallback */
   source: ZoteroSource;
-  /** The name of the Zotero API key in Obsidian's secret storage, not the key itself; empty for none */
-  apiKeySecret: string;
 }
 
 /** Where a sign-in under way is kept, and for how long it counts */
@@ -69,8 +67,14 @@ const DEFAULT_SETTINGS: ZiteSettings = {
   imagePreviews: true,
   zoteroDataDir: "",
   source: "auto",
-  apiKeySecret: "",
 };
+
+/**
+ * Where this device keeps the name of its Zotero API key in Obsidian's secret storage (not the key
+ * itself). It's kept per device, not in data.json: a synced data.json would let signing in or out
+ * on one device change which key, or no key, the others use, while each keeps its own key.
+ */
+const KEY_NAME_KEY = "zite-api-key-name";
 
 /** Where Sign in with Zotero keeps the key in Obsidian's secret storage */
 const SIGN_IN_SECRET = "zite-zotero-key";
@@ -226,8 +230,19 @@ export default class ZitePlugin extends Plugin {
     return Platform.isDesktopApp ? this.settings.source : "web";
   }
 
+  /** The name of this device's Zotero API key in Obsidian's secret storage; empty for none */
+  get apiKeySecret(): string {
+    const name: unknown = this.app.loadLocalStorage(KEY_NAME_KEY);
+    return typeof name === "string" ? name : "";
+  }
+
+  setApiKeySecret(name: string): void {
+    this.app.saveLocalStorage(KEY_NAME_KEY, name);
+    this.reconnect("key");
+  }
+
   apiKey(): string | null {
-    const name = this.settings.apiKeySecret;
+    const name = this.apiKeySecret;
     return name ? this.app.secretStorage.getSecret(name)?.trim() || null : null;
   }
 
@@ -275,9 +290,7 @@ export default class ZitePlugin extends Plugin {
       // A key from an earlier sign-in would otherwise stay valid on zotero.org, unseen. Keys the user
       // pasted live under other names and are left alone.
       if (previous && previous !== key) revokeKey(previous).catch(() => {});
-      this.settings.apiKeySecret = SIGN_IN_SECRET;
-      await this.saveData(this.settings);
-      this.reconnect("key");
+      this.setApiKeySecret(SIGN_IN_SECRET);
       this.settingTab.update();
       new Notice(form.username ? `Signed in to Zotero as ${form.username}.` : "Signed in to Zotero.");
     } catch (e) {
@@ -290,11 +303,7 @@ export default class ZitePlugin extends Plugin {
     const key = this.app.secretStorage.getSecret(SIGN_IN_SECRET)?.trim();
     // Sign out on this device first, so the settings react at once even if zotero.org is slow.
     this.app.secretStorage.setSecret(SIGN_IN_SECRET, "");
-    if (this.settings.apiKeySecret === SIGN_IN_SECRET) {
-      this.settings.apiKeySecret = "";
-      await this.saveData(this.settings);
-      this.reconnect("key");
-    }
+    if (this.apiKeySecret === SIGN_IN_SECRET) this.setApiKeySecret("");
     this.settingTab.update();
     const revoked = key ? await revokeKey(key).catch(() => false) : true;
     new Notice(
@@ -649,15 +658,22 @@ export default class ZitePlugin extends Plugin {
   }
 
   async loadSettings(): Promise<void> {
-    const saved = (await this.loadData()) as Partial<ZiteSettings> | null;
-    this.settings = Object.assign({}, DEFAULT_SETTINGS, saved);
+    const saved = (await this.loadData()) as (Partial<ZiteSettings> & { apiKeySecret?: unknown }) | null;
+    // Versions before 0.2.0 kept the key's name in data.json. Move it to this device, or, if
+    // another device's sync already dropped it, use this device's own Sign in key if it has one.
+    const { apiKeySecret: savedName, ...rest } = saved ?? {};
+    if (this.app.loadLocalStorage(KEY_NAME_KEY) === null) {
+      const signedIn = !!this.app.secretStorage.getSecret(SIGN_IN_SECRET)?.trim();
+      const name = typeof savedName === "string" && savedName ? savedName : signedIn ? SIGN_IN_SECRET : "";
+      this.app.saveLocalStorage(KEY_NAME_KEY, name);
+    }
+    this.settings = Object.assign({}, DEFAULT_SETTINGS, rest);
     if (!isCitationFormat(this.settings.citationFormat)) this.settings.citationFormat = DEFAULT_SETTINGS.citationFormat;
     if (typeof this.settings.exportBibliography !== "boolean") this.settings.exportBibliography = DEFAULT_SETTINGS.exportBibliography;
     if (typeof this.settings.annotationPages !== "boolean") this.settings.annotationPages = DEFAULT_SETTINGS.annotationPages;
     if (typeof this.settings.imagePreviews !== "boolean") this.settings.imagePreviews = DEFAULT_SETTINGS.imagePreviews;
     if (typeof this.settings.zoteroDataDir !== "string") this.settings.zoteroDataDir = DEFAULT_SETTINGS.zoteroDataDir;
     if (!isZoteroSource(this.settings.source)) this.settings.source = DEFAULT_SETTINGS.source;
-    if (typeof this.settings.apiKeySecret !== "string") this.settings.apiKeySecret = DEFAULT_SETTINGS.apiKeySecret;
   }
 
   async setCitationFormat(format: CitationFormat): Promise<void> {
@@ -816,10 +832,10 @@ class ZiteSettingTab extends PluginSettingTab {
             aliases: ["web", "API", "key", "login", "OAuth"],
             // A key of the user's own needs no sign-in: clearing it brings the button back.
             visible: () =>
-              this.plugin.source() !== "local" && (this.plugin.apiKey() === null || this.plugin.settings.apiKeySecret === SIGN_IN_SECRET),
+              this.plugin.source() !== "local" && (this.plugin.apiKey() === null || this.plugin.apiKeySecret === SIGN_IN_SECRET),
             render: (setting) => {
               const hasKey = this.plugin.apiKey() !== null;
-              const signedIn = hasKey && this.plugin.settings.apiKeySecret === SIGN_IN_SECRET;
+              const signedIn = hasKey && this.plugin.apiKeySecret === SIGN_IN_SECRET;
               if (signedIn) {
                 setting.setName("Signed in with Zotero").setDesc("Sign out to revoke Zite's key on zotero.org and remove it from this device.");
                 setting.addButton((b) => b.setButtonText("Sign out").onClick(() => void this.plugin.signOut()));
@@ -867,6 +883,7 @@ class ZiteSettingTab extends PluginSettingTab {
 
   getControlValue(key: string): unknown {
     if (key === "style") return this.showCustomStyle() ? CUSTOM_STYLE : this.plugin.settings.style;
+    if (key === "apiKeySecret") return this.plugin.apiKeySecret;
     return this.plugin.settings[key as keyof ZiteSettings];
   }
 
@@ -910,10 +927,8 @@ class ZiteSettingTab extends PluginSettingTab {
         // Clearing the field gives null.
         const name = typeof value === "string" ? value : "";
         if (value !== null && typeof value !== "string") return;
-        if (name === settings.apiKeySecret) return;
-        settings.apiKeySecret = name;
-        await this.plugin.saveData(settings);
-        this.plugin.reconnect("key");
+        if (name === this.plugin.apiKeySecret) return;
+        this.plugin.setApiKeySecret(name);
         // The Sign in button's style and text depend on whether a key is set.
         this.update();
         return;
