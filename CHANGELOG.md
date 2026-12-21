@@ -6,8 +6,11 @@ Each pull request that changes what users see or do adds a line under **Unreleas
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-21
+
 ### Added
 
+- Zite runs on phones and tablets. There it reads your library from zotero.org, so sign in with Zotero (or add an API key) in its settings. Image highlights come from the Zotero app's files, so they show only on desktop. ([#43])
 - Zite can read your synced library from zotero.org when the Zotero app isn't running. Add a read-only Zotero API key in the new **Zotero connection** settings; Obsidian keeps it in its secret storage. "Zotero web" shows in the status bar while Zite reads from the web, and it goes back to the app once it's open. **Read Zotero from** can also be set to the app only or the web only. ([#34])
 - **Sign in with Zotero** in Zite's settings creates that read-only key for you: approve Zite on zotero.org and the browser hands the key back to Obsidian, with nothing to copy or paste. ([#36])
 - Both pickers search a copy of your libraries kept on this device, so results show as you type even with a big library or while Zotero is closed, and a restart doesn't load everything again. Zite fills it from the Zotero app in seconds (from zotero.org if the app has never run), then fetches only what changed. Highlight search now also matches the highlight's tags and the paper's title, authors and journal. **Reload citations from Zotero** clears and refills it. ([#39])
@@ -71,7 +74,8 @@ These matter only if you installed a development build.
 - A hover card left open when the plugin is disabled or updated now closes. ([#21])
 - Titles with Zotero's rich-text formatting, such as *Balanus amphitrite* or α₂, show in the picker in italics, subscript, superscript, bold or small caps instead of as raw `<i>` and `<sub>` tags with gaps around them. Typing matches the visible words only, so `sub` no longer finds every title with a subscript, and inserted link text never contains tags. ([#19])
 
-[Unreleased]: https://github.com/jowch/Zite/compare/0.1.1...HEAD
+[Unreleased]: https://github.com/jowch/Zite/compare/0.2.0...HEAD
+[0.2.0]: https://github.com/jowch/Zite/compare/0.1.1...0.2.0
 [0.1.1]: https://github.com/jowch/Zite/compare/0.1.0...0.1.1
 [0.1.0]: https://github.com/jowch/Zite/releases/tag/0.1.0
 [#1]: https://github.com/jowch/Zite/pull/1
@@ -106,3 +110,4 @@ These matter only if you installed a development build.
 [#36]: https://github.com/jowch/Zite/pull/36
 [#34]: https://github.com/jowch/Zite/pull/34
 [#37]: https://github.com/jowch/Zite/pull/37
+[#43]: https://github.com/jowch/Zite/pull/43
