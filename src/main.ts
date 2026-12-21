@@ -238,7 +238,10 @@ export default class ZitePlugin extends Plugin {
   /** The key named in the settings (one the user pasted), if this device has it, or null */
   pastedKey(): string | null {
     const name = this.settings.apiKeySecret;
-    return name ? this.app.secretStorage.getSecret(name)?.trim() || null : null;
+    // The 0.2.0 betas pointed this setting at the Sign in key, which signInKey() now reads itself.
+    // The pointer is left in data.json for a device still on a beta, which reads the key through it.
+    if (!name || name === SIGN_IN_SECRET) return null;
+    return this.app.secretStorage.getSecret(name)?.trim() || null;
   }
 
   /** The key Sign in with Zotero saved on this device, or null */
@@ -667,12 +670,6 @@ export default class ZitePlugin extends Plugin {
     if (typeof this.settings.zoteroDataDir !== "string") this.settings.zoteroDataDir = DEFAULT_SETTINGS.zoteroDataDir;
     if (!isZoteroSource(this.settings.source)) this.settings.source = DEFAULT_SETTINGS.source;
     if (typeof this.settings.apiKeySecret !== "string") this.settings.apiKeySecret = DEFAULT_SETTINGS.apiKeySecret;
-    // The 0.2.0 betas pointed this setting at the Sign in key. That key is now read on its own, so
-    // drop the pointer, or the API key field would keep naming Zite's sign-in secret as a pasted key.
-    if (this.settings.apiKeySecret === SIGN_IN_SECRET) {
-      this.settings.apiKeySecret = "";
-      await this.saveData(this.settings);
-    }
   }
 
   async setCitationFormat(format: CitationFormat): Promise<void> {
