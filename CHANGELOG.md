@@ -12,6 +12,7 @@ Each pull request that changes what users see or do adds a line under **Unreleas
 - **Sign in with Zotero** in Zite's settings creates that read-only key for you: approve Zite on zotero.org and the browser hands the key back to Obsidian, with nothing to copy or paste. ([#36])
 - Both pickers search a copy of your libraries kept on this device, so results show as you type even with a big library or while Zotero is closed, and a restart doesn't load everything again. Zite fills it from the Zotero app in seconds (from zotero.org if the app has never run), then fetches only what changed. Highlight search now also matches the highlight's tags and the paper's title, authors and journal. **Reload citations from Zotero** clears and refills it. ([#39])
 - When the Zotero app closes, the search copy keeps up from zotero.org, fetching only what changed. Edits the app hasn't uploaded yet are kept. ([#40])
+- **Sign out** replaces **Sign in again** once you're signed in with Zotero. It revokes Zite's key on zotero.org and removes it from this device, and **Sign in** comes back. With a key you pasted yourself, the sign-in button is hidden. ([#42])
 
 ### Fixed
 
@@ -101,6 +102,7 @@ These matter only if you installed a development build.
 [#33]: https://github.com/jowch/Zite/pull/33
 [#39]: https://github.com/jowch/Zite/pull/39
 [#40]: https://github.com/jowch/Zite/pull/40
+[#42]: https://github.com/jowch/Zite/pull/42
 [#36]: https://github.com/jowch/Zite/pull/36
 [#34]: https://github.com/jowch/Zite/pull/34
 [#37]: https://github.com/jowch/Zite/pull/37

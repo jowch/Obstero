@@ -274,14 +274,7 @@ export default class ZitePlugin extends Plugin {
       this.app.secretStorage.setSecret(SIGN_IN_SECRET, key);
       // A key from an earlier sign-in would otherwise stay valid on zotero.org, unseen. Keys the user
       // pasted live under other names and are left alone.
-      if (previous && previous !== key) {
-        requestUrl({
-          url: `${WEB_BASE}/keys/current`,
-          method: "DELETE",
-          headers: { "Zotero-API-Key": previous, "Zotero-API-Version": "3" },
-          throw: false,
-        }).catch(() => {});
-      }
+      if (previous && previous !== key) revokeKey(previous).catch(() => {});
       this.settings.apiKeySecret = SIGN_IN_SECRET;
       await this.saveData(this.settings);
       this.reconnect("key");
@@ -290,6 +283,26 @@ export default class ZitePlugin extends Plugin {
     } catch (e) {
       new Notice(`Couldn't finish signing in to Zotero: ${e instanceof Error ? e.message : String(e)}`, 10000);
     }
+  }
+
+  /** Sign out: revoke the key Zite created on zotero.org and forget it. */
+  async signOut(): Promise<void> {
+    const key = this.app.secretStorage.getSecret(SIGN_IN_SECRET)?.trim();
+    // Sign out on this device first, so the settings react at once even if zotero.org is slow.
+    this.app.secretStorage.setSecret(SIGN_IN_SECRET, "");
+    if (this.settings.apiKeySecret === SIGN_IN_SECRET) {
+      this.settings.apiKeySecret = "";
+      await this.saveData(this.settings);
+      this.reconnect("key");
+    }
+    this.settingTab.update();
+    const revoked = key ? await revokeKey(key).catch(() => false) : true;
+    new Notice(
+      revoked
+        ? "Signed out of Zotero."
+        : "Signed out of Zotero, but zotero.org couldn't be reached to revoke Zite's key. Delete it at zotero.org/settings/keys.",
+      revoked ? 4000 : 10000,
+    );
   }
 
   /** Set while reconnect() resets the client, whose switch back to the app needs no refresh of its own */
@@ -706,6 +719,17 @@ const COMMON_STYLES: Record<string, string> = {
 };
 const CUSTOM_STYLE = "custom";
 
+/** Revoke a Zotero API key on zotero.org. True once it no longer works there (a key already gone counts). */
+async function revokeKey(key: string): Promise<boolean> {
+  const res = await requestUrl({
+    url: `${WEB_BASE}/keys/current`,
+    method: "DELETE",
+    headers: { "Zotero-API-Key": key, "Zotero-API-Version": "3" },
+    throw: false,
+  });
+  return res.status === 204 || res.status === 403 || res.status === 404;
+}
+
 /** The API key setting's description, with a link to Zotero's new-key page. */
 function apiKeyDesc(): DocumentFragment {
   const frag = createFragment();
@@ -790,16 +814,18 @@ class ZiteSettingTab extends PluginSettingTab {
             name: "Sign in with Zotero",
             desc: "Opens zotero.org to create a read-only key for Zite and saves it below. Or paste a key of your own.",
             aliases: ["web", "API", "key", "login", "OAuth"],
-            visible: () => this.plugin.source() !== "local",
+            // A key of the user's own needs no sign-in: clearing it brings the button back.
+            visible: () =>
+              this.plugin.source() !== "local" && (this.plugin.apiKey() === null || this.plugin.settings.apiKeySecret === SIGN_IN_SECRET),
             render: (setting) => {
-              setting.addButton((b) =>
-                b
-                  .setButtonText(
-                    this.plugin.settings.apiKeySecret === SIGN_IN_SECRET && this.app.secretStorage.getSecret(SIGN_IN_SECRET) ? "Sign in again" : "Sign in",
-                  )
-                  .setCta()
-                  .onClick(() => void this.plugin.signIn()),
-              );
+              const hasKey = this.plugin.apiKey() !== null;
+              const signedIn = hasKey && this.plugin.settings.apiKeySecret === SIGN_IN_SECRET;
+              if (signedIn) {
+                setting.setName("Signed in with Zotero").setDesc("Sign out to revoke Zite's key on zotero.org and remove it from this device.");
+                setting.addButton((b) => b.setButtonText("Sign out").onClick(() => void this.plugin.signOut()));
+              } else {
+                setting.addButton((b) => b.setButtonText("Sign in").setCta().onClick(() => void this.plugin.signIn()));
+              }
             },
           },
           {
@@ -888,6 +914,8 @@ class ZiteSettingTab extends PluginSettingTab {
         settings.apiKeySecret = name;
         await this.plugin.saveData(settings);
         this.plugin.reconnect("key");
+        // The Sign in button's style and text depend on whether a key is set.
+        this.update();
         return;
       }
       case "zoteroDataDir":
