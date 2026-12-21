@@ -24,10 +24,18 @@ jobs:
       - run: npm run build
       - run: npm test
 
-  # Zite in a real Obsidian against a fake Zotero, plus performance checks. See CONTRIBUTING.md.
+  # Zite in a real Obsidian against a fake Zotero, plus performance checks. On each
+  # platform, since copying goes through the system's own clipboard. See CONTRIBUTING.md.
   e2e:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -36,17 +44,18 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+      - run: npx playwright install ${{ runner.os == 'Linux' && '--with-deps' || '' }} chromium firefox ${{ runner.os == 'macOS' && 'webkit' || '' }}
       - id: week
         run: echo "week=$(date +%G-%V)" >> "$GITHUB_OUTPUT"
       # Obsidian downloads, renewed weekly so new releases are picked up without saving a cache per run.
       - uses: actions/cache@v4
         with:
           path: .obsidian-cache
-          key: obsidian-${{ steps.week.outputs.week }}
-          restore-keys: obsidian-
+          key: obsidian-${{ runner.os }}-${{ steps.week.outputs.week }}
+          restore-keys: obsidian-${{ runner.os }}-
       - name: Performance summary header
-        run: printf '### Performance\n\n| Measurement | Value | Budget |\n| --- | --- | --- |\n' >> "$GITHUB_STEP_SUMMARY"
-      - run: xvfb-run -a npm run test:e2e
+        run: printf '### Performance (${{ runner.os }})\n\n| Measurement | Value | Budget |\n| --- | --- | --- |\n' >> "$GITHUB_STEP_SUMMARY"
+      - run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} npm run test:e2e
 
   # The same tests on the current Obsidian beta, to spot problems before a release reaches users.
   # Beta downloads need an Obsidian Insiders account, with two-factor sign-in off, in the
@@ -76,7 +85,7 @@ jobs:
           node-version: 24
           cache: npm
       - if: steps.creds.outputs.ok
-        run: npm ci && npm run build
+        run: npm ci && npm run build && npx playwright install --with-deps chromium firefox
       - if: steps.creds.outputs.ok
         name: Performance summary header
         run: printf '### Performance (beta)\n\n| Measurement | Value | Budget |\n| --- | --- | --- |\n' >> "$GITHUB_STEP_SUMMARY"

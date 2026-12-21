@@ -1,0 +1,115 @@
+import { browser } from "@wdio/globals";
+import { obsidianPage } from "wdio-obsidian-service";
+import { SLICE_MIME } from "../../../src/docsclip.ts";
+import { fakeZotero } from "../fake-zotero.ts";
+import { resetAll } from "../helpers.ts";
+import { type BROWSERS, pasteInto } from "../paste.ts";
+
+/** The items each citation in Copying.md cites, as Zotero's field codes name them. */
+const CITED = [
+  ["http://zotero.org/users/0/items/WATSON53"],
+  ["http://zotero.org/users/0/items/SHANNON4", "http://zotero.org/users/0/items/JUMPER21"],
+  ["http://zotero.org/groups/4711/items/VASWANI7"],
+];
+
+const PLAIN = `Résumé ● 日本語
+DNA is a double helix (Watson, Nature, 1953).
+Information — a measure (Shannon, 1948; Jumper, Nature, 2021)
+Attention (Vaswani, NeurIPS, 2017)
+`;
+
+/** The items a Zotero field code cites. */
+function citedBy(code: string): string[] {
+  const json = JSON.parse(code.replace(/^ITEM CSL_CITATION /, "")) as { citationItems: { uris: string[] }[] };
+  return json.citationItems.map((item) => item.uris[0]);
+}
+
+/** Citations in Google Docs' slice, read as the Zotero Connector does: from the named ranges on each link. */
+function sliceCitations(slice: string): string[][] {
+  const { resolved } = JSON.parse((JSON.parse(slice) as { data: string }).data);
+  const ranges = resolved.dsl_styleslices.find((s: any) => s.stsl_type === "named_range").stsl_styles;
+  const codes = ranges
+    .map((r: any) => (r?.nrs_ei.cv.opValue ?? []).map((id: string) => resolved.dsl_entitymap[id].nre_n as string))
+    .filter((names: string[]) => names.length)
+    // Each name is Z_F, a six-character key, a three-digit part number, then a piece of the code.
+    .map((names: string[]) => names.sort().map((n) => n.slice(12)).join(""));
+  return codes.map(citedBy);
+}
+
+/** Citations in the HTML that Word reads: fields inside conditional comments. */
+function wordCitations(html: string): string[][] {
+  const fields = html.matchAll(/<!--\[if supportFields\]>.*?field-begin'><\/span> ADDIN ZOTERO_(.*?) <span/gs);
+  return [...fields].map(([, code]) => {
+    const text = new Map([["&quot;", '"'], ["&lt;", "<"], ["&gt;", ">"], ["&#45;", "-"], ["&amp;", "&"]]);
+    return citedBy(code.replace(/&(quot|lt|gt|#45|amp);/g, (entity) => text.get(entity)!));
+  });
+}
+
+const notices = () => browser.execute(() => [...document.querySelectorAll(".notice")].map((el) => el.textContent ?? "").join("\n"));
+
+async function waitForCopied(): Promise<void> {
+  await browser.waitUntil(async () => (await notices()).includes("Copied."), {
+    timeout: 25000,
+    timeoutMsg: "Zite never said it copied",
+  });
+  // Shown when the extra clipboard entry for Safari couldn't be added on macOS.
+  expect(await notices()).not.toContain("Safari");
+}
+
+describe("Copy with citations", function () {
+  beforeEach(async function () {
+    await resetAll();
+    await browser.execute(() => document.querySelectorAll(".notice").forEach((el) => el.remove()));
+    // Something else on the clipboard, so a copy that does nothing can't pass on the last test's.
+    await browser.executeObsidian(() => navigator.clipboard.writeText("not copied yet"));
+    await obsidianPage.openFile("Copying.md");
+  });
+
+  async function copy(): Promise<void> {
+    // The browser allows a copy only soon after a click or keypress, as when a user runs the command.
+    await $(".workspace-leaf.mod-active .cm-content").click();
+    await browser.executeObsidianCommand("zite:copy-google-docs");
+    await waitForCopied();
+  }
+
+  /** What a page in each browser should get: the text, Word's fields and, where given, Docs' slice. */
+  async function expectPaste(name: keyof typeof BROWSERS, { slice }: { slice: boolean }): Promise<void> {
+    const pasted = await pasteInto(name);
+    expect(pasted["text/plain"].replace(/\r\n/g, "\n")).toBe(PLAIN);
+    expect(pasted["text/html"]).toContain("Résumé ● 日本語");
+    expect(wordCitations(pasted["text/html"])).toEqual(CITED);
+    if (slice) expect(sliceCitations(pasted[SLICE_MIME])).toEqual(CITED);
+  }
+
+  it("reaches Chromium with live citations for Google Docs and Word", async function () {
+    await copy();
+    await expectPaste("chromium", { slice: true });
+  });
+
+  it("reaches Firefox with Word's citations", async function () {
+    await copy();
+    // Firefox doesn't read custom types that Chromium (Obsidian) wrote, so Docs' slice stays behind.
+    await expectPaste("firefox", { slice: false });
+  });
+
+  it("reaches Safari's engine with live citations for Google Docs", async function () {
+    // Safari is only on macOS, and so is the clipboard entry Zite adds for it.
+    if (process.platform !== "darwin") this.skip();
+    await copy();
+    await expectPaste("webkit", { slice: true });
+  });
+
+  it("still copies when Zotero answers too late for the browser to allow it, after a click on Copy", async function () {
+    await browser.executeObsidian(({ app }) => (app as any).plugins.plugins.zite.cache.clear());
+    // The copy waits for two answers in a row, longer than the five seconds Chromium allows after a click.
+    fakeZotero().delayMs = 3000;
+    await $(".workspace-leaf.mod-active .cm-content").click();
+    await browser.executeObsidianCommand("zite:copy-google-docs");
+    await browser.waitUntil(async () => /Copied\.|ready to paste/.test(await notices()), { timeout: 20000 });
+    // The oldest Electron allows the late copy, so only newer ones offer the button.
+    const button = $(".notice button.mod-cta");
+    if (await button.isExisting()) await button.click();
+    await waitForCopied();
+    await expectPaste("chromium", { slice: true });
+  });
+});
