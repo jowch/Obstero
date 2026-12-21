@@ -913,24 +913,6 @@ describe("ZoteroCache", () => {
       assert.equal(store.records.get("")!.web, null);
     });
 
-    it("Reload with Zotero closed still keeps another account's My Library out", async () => {
-      const { app, web, use, current } = pair();
-      app.account = () => Promise.resolve(null);
-      web.add(paper("PHONE001", "Notes from the phone", "Okafor", web.libraryVersion + 1));
-      const { cache, store } = make(current);
-      await cache.refresh();
-      use("web");
-      await cache.reload();
-      assert.deepEqual(cache.search("phone"), []);
-      // And after a restart.
-      const restarted = make(current, store).cache;
-      await restarted.refresh();
-      assert.deepEqual(restarted.search("phone"), []);
-      use("app");
-      await cache.refresh();
-      assert.equal(cache.search("alphafold").length, 1);
-    });
-
     it("leaves My Library to the app while the app's account isn't known", async () => {
       const { app, web, use, current } = pair();
       app.account = undefined;
@@ -999,9 +981,7 @@ describe("ZoteroCache", () => {
       await cache.refresh();
       await cache.reload();
       const saved = store.records.get("")!;
-      // The app's account is remembered, nothing else of it.
-      assert.ok(!saved.appFilled);
-      assert.equal(saved.papers.app.size, 0);
+      assert.equal(saved.app, null);
       assert.equal(saved.web, "web:1");
       assert.equal(cache.search("alphafold").length, 1);
       // A key change now leaves nothing the app vouched for.

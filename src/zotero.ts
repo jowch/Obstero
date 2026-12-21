@@ -72,6 +72,8 @@ export class ZoteroClient {
   private pacer = new WebPacer();
   /** What the current API key can read, looked up once per key */
   private keyAccess: { key: string; access: Promise<KeyAccess> } | null = null;
+  /** The app's account as last asked (see CacheServer.account), by app profile and key user */
+  private appAccount: { asked: string; answer: string | null } | null = null;
   private keyListeners = new Set<() => void>();
   /** The key the last web request used, to notice a new value */
   private lastKey: string | null = null;
@@ -117,6 +119,7 @@ export class ZoteroClient {
 
   /** Forgets the key lookup and which API answered last, after a settings change. */
   reset(): void {
+    this.appAccount = null;
     this.keyAccess = null;
     this.lastKey = null;
     this.noteStyles.clear();
@@ -436,14 +439,21 @@ export class ZoteroClient {
                 // zotero.org out of reach, or a bad key: can't tell.
                 return undefined;
               }
+              // Asked once per app profile and key user: the answer doesn't change while both stay.
+              const asked = `${this.serverId ?? ""} ${user}`;
+              if (this.appAccount?.asked === asked) return this.appAccount.answer;
+              let answer: string | null;
               try {
                 // The app answers for /users/<id> only when <id> is the account it's signed in to.
-                await this.sendLocal(`/users/${user}/items/top`, { format: "versions", limit: "1" }, {}, false);
-                return `web:${user}`;
+                await this.sendLocal(`/users/${user}/items/top`, { limit: "1" }, {}, false);
+                answer = `web:${user}`;
               } catch (e) {
                 // 400 is how the app refuses another account's library; anything else can't tell.
-                return e instanceof ZoteroError && e.status === 400 ? null : undefined;
+                if (!(e instanceof ZoteroError && e.status === 400)) return undefined;
+                answer = null;
               }
+              this.appAccount = { asked, answer };
+              return answer;
             },
           }
         : {}),
