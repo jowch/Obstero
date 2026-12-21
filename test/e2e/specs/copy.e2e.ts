@@ -53,7 +53,7 @@ async function waitForCopied(): Promise<void> {
     .catch(async () => {
       throw new Error(`Zite never said it copied. Notices showing: ${JSON.stringify(await notices())}`);
     });
-  // Shown when the extra clipboard entry for Safari couldn't be added on macOS.
+  // Shown when the extra clipboard entries for Safari and Firefox couldn't be added on macOS.
   expect(await notices()).not.toContain("Safari");
 }
 
@@ -89,11 +89,11 @@ describe("Copy with citations", function () {
     await expectPaste("chromium", { slice: true });
   });
 
-  it("reaches Firefox with Word's citations", async function () {
+  it("reaches Firefox with Word's citations, and on macOS with Google Docs' too", async function () {
     await copy();
-    // Firefox doesn't read custom types that Chromium (Obsidian) wrote, so Docs' slice stays behind.
-    // If this starts failing, Firefox has changed: update docs/known-limitations.md.
-    await expectPaste("firefox", { slice: false });
+    // Firefox doesn't read custom types that Chromium (Obsidian) wrote. Zite adds Firefox's own entry,
+    // on macOS only, so elsewhere Docs' slice stays behind: see docs/known-limitations.md.
+    await expectPaste("firefox", { slice: process.platform === "darwin" });
   });
 
   it("reaches Safari's engine with live citations for Google Docs", async function () {

@@ -1,9 +1,11 @@
 /**
+ * On macOS, Safari and Firefox each keep a page's custom clipboard types in a pasteboard entry of
+ * their own, and ignore the one Chromium (Obsidian) writes. Zite adds both entries after its copy.
+ *
  * Safari keeps a page's custom clipboard types (such as Google Docs' slice) in one macOS
  * pasteboard entry, com.apple.WebKit.custom-pasteboard-data, and hands them only to pages of
- * the origin that wrote them. Obsidian runs on Chromium, which writes its own entry that Safari
- * ignores, so for Safari we add WebKit's entry ourselves, as written by Docs in Safari
- * (captured December 2026):
+ * the origin that wrote them. This is the entry as written by Docs in Safari (captured December
+ * 2026):
  *
  *   u32 version (1), string origin,
  *   u64 count, then count × (string type, string value or null),
@@ -15,6 +17,8 @@
 
 export const WEBKIT_CUSTOM_TYPE = "com.apple.WebKit.custom-pasteboard-data";
 export const DOCS_ORIGIN = "https://docs.google.com";
+
+export const FIREFOX_CUSTOM_TYPE = "org.mozilla.custom-clipdata";
 
 /** Every character fits in one byte (U+0000 to U+00FF). */
 function isLatin1(s: string): boolean {
@@ -52,43 +56,70 @@ export function encodeWebKitCustomData(origin: string, data: [string, string | n
   return Uint8Array.from(parts);
 }
 
+/**
+ * Firefox's entry, from DataTransfer.cpp in its source: for each type, u32 1, u32 byte length and
+ * the type, u32 byte length and the value; then u32 0. Integers are big-endian, strings UTF-16LE.
+ * Unlike Safari's, it holds only types Firefox doesn't know (so not text or HTML), and no origin.
+ */
+export function encodeFirefoxCustomData(data: [string, string][]): Uint8Array {
+  const size = data.reduce((n, [type, value]) => n + 12 + 2 * (type.length + value.length), 4);
+  const view = new DataView(new ArrayBuffer(size));
+  let at = 0;
+  const u32 = (n: number) => {
+    view.setUint32(at, n);
+    at += 4;
+  };
+  const str = (s: string) => {
+    u32(s.length * 2);
+    for (let i = 0; i < s.length; i++, at += 2) view.setUint16(at, s.charCodeAt(i), true);
+  };
+  for (const [type, value] of data) {
+    u32(1);
+    str(type);
+    str(value);
+  }
+  u32(0);
+  return new Uint8Array(view.buffer);
+}
+
 // A process can only add to a pasteboard it owns, and Chromium (Obsidian) wrote this one. So
-// take ownership: save every type's data, clear, declare them plus the new type, and set them
-// all again, byte for byte. The input comes on stdin as JSON: {type, data (base64), text}.
-const ADD_TYPE_SCRIPT = `
+// take ownership: save every type's data, clear, declare them plus the new types, and set
+// them all again, byte for byte. The input comes on stdin as JSON: {entries: [type, base64][], text}.
+const ADD_TYPES_SCRIPT = `
 ObjC.import("AppKit");
 function run() {
   const input = $.NSFileHandle.fileHandleWithStandardInput.readDataToEndOfFile;
-  const { type, data, text } = JSON.parse($.NSString.alloc.initWithDataEncoding(input, $.NSUTF8StringEncoding).js);
-  const bytes = $.NSData.alloc.initWithBase64EncodedStringOptions(data, 0);
+  const { entries, text } = JSON.parse($.NSString.alloc.initWithDataEncoding(input, $.NSUTF8StringEncoding).js);
+  const added = entries.map(([t, data]) => [t, $.NSData.alloc.initWithBase64EncodedStringOptions(data, 0)]);
+  const names = added.map(([t]) => t);
   const board = $.NSPasteboard.generalPasteboard;
-  const types = ObjC.deepUnwrap(board.types).filter((t) => t !== type);
+  const types = ObjC.deepUnwrap(board.types).filter((t) => !names.includes(t));
   // Something else was copied since our copy: leave it alone.
   const current = board.stringForType("public.utf8-plain-text");
   if (!types.includes("org.chromium.web-custom-data") || current.isNil() || current.js !== text) return "changed";
   const saved = types.map((t) => [t, board.dataForType(t)]);
   board.clearContents;
-  board.declareTypesOwner(types.concat([type]), $());
+  board.declareTypesOwner(types.concat(names), $());
   for (const [t, d] of saved) if (!d.isNil()) board.setDataForType(d, t);
-  return board.setDataForType(bytes, type) ? "ok" : "failed";
+  return added.map(([t, d]) => board.setDataForType(d, t)).every(Boolean) ? "ok" : "failed";
 }`;
 
 /**
- * Adds a type to the macOS clipboard, keeping what is there, through the system's JavaScript
+ * Adds types to the macOS clipboard, keeping what is there, through the system's JavaScript
  * for Automation, if the clipboard still holds our copy (its plain text is `text`). Resolves
  * false if it couldn't. `execFile` is Node's, which main.ts loads only on desktop.
  */
-export function addMacPasteboardType(
+export function addMacPasteboardTypes(
   execFile: typeof import("child_process").execFile,
-  type: string,
-  bytes: Uint8Array,
+  entries: [type: string, bytes: Uint8Array][],
   text: string,
 ): Promise<boolean> {
   return new Promise((resolve) => {
-    const child = execFile("osascript", ["-l", "JavaScript", "-e", ADD_TYPE_SCRIPT], { timeout: 20000 }, (err, stdout) =>
+    const child = execFile("osascript", ["-l", "JavaScript", "-e", ADD_TYPES_SCRIPT], { timeout: 20000 }, (err, stdout) =>
       resolve(!err && String(stdout).trim() === "ok"),
     );
     child.stdin?.on("error", () => {});
-    child.stdin?.end(JSON.stringify({ type, data: Buffer.from(bytes).toString("base64"), text }));
+    const encoded = entries.map(([type, bytes]) => [type, Buffer.from(bytes).toString("base64")]);
+    child.stdin?.end(JSON.stringify({ entries: encoded, text }));
   });
 }
