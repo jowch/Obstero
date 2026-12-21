@@ -664,6 +664,12 @@ export default class ZitePlugin extends Plugin {
     if (typeof this.settings.zoteroDataDir !== "string") this.settings.zoteroDataDir = DEFAULT_SETTINGS.zoteroDataDir;
     if (!isZoteroSource(this.settings.source)) this.settings.source = DEFAULT_SETTINGS.source;
     if (typeof this.settings.apiKeySecret !== "string") this.settings.apiKeySecret = DEFAULT_SETTINGS.apiKeySecret;
+    // The 0.2.0 betas pointed this setting at the Sign in key. That key is now read on its own, so
+    // drop the pointer, or the API key field would keep naming Zite's sign-in secret as a pasted key.
+    if (this.settings.apiKeySecret === SIGN_IN_SECRET) {
+      this.settings.apiKeySecret = "";
+      await this.saveData(this.settings);
+    }
   }
 
   async setCitationFormat(format: CitationFormat): Promise<void> {
