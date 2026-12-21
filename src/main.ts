@@ -131,8 +131,8 @@ export default class ZitePlugin extends Plugin {
       // Node's file APIs: desktop only, and loaded only when used so Zite runs on mobile.
       readCrop: async (a) => {
         if (!Platform.isDesktopApp) return null;
-        const { readCrop, zoteroDataDir } = await import("./images.ts");
-        return readCrop(zoteroDataDir(this.settings.zoteroDataDir), a);
+        const { readCrop } = await import("./images.ts");
+        return readCrop(this.settings.zoteroDataDir, a);
       },
     };
     // What the pickers search, kept per device and per vault. The app's own vault ID keeps vaults apart.

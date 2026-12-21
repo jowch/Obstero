@@ -41,6 +41,9 @@ const ctx = await esbuild.context({
   ],
   format: "cjs",
   target: "es2020",
+  // Turn import() into require(). Zite loads Node's modules with import() only where they're
+  // used, since they don't exist on mobile, and a native import("fs") fails in Obsidian's window.
+  supported: { "dynamic-import": false },
   logLevel: "info",
   sourcemap: prod ? false : "inline",
   treeShaking: true,
