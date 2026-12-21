@@ -792,12 +792,15 @@ class ZiteSettingTab extends PluginSettingTab {
             aliases: ["web", "API", "key", "login", "OAuth"],
             visible: () => this.plugin.source() !== "local",
             render: (setting) => {
-              const signedIn = this.plugin.settings.apiKeySecret === SIGN_IN_SECRET && !!this.app.secretStorage.getSecret(SIGN_IN_SECRET);
-              // Signed in, the button is a plain one and the text says so, so it doesn't look like a step still to do.
+              const secret = this.plugin.settings.apiKeySecret;
+              const hasKey = !!secret && !!this.app.secretStorage.getSecret(secret);
+              const signedIn = hasKey && secret === SIGN_IN_SECRET;
+              // With a key saved, the button is a plain one and the text says so, so it doesn't look like a step still to do.
               if (signedIn) setting.setDesc("Signed in. Sign in again only to replace Zite's key: the old key is revoked.");
+              else if (hasKey) setting.setDesc("Zite reads your library with the key below. Sign in only to have Zite create its own key instead.");
               setting.addButton((b) => {
                 b.setButtonText(signedIn ? "Sign in again" : "Sign in").onClick(() => void this.plugin.signIn());
-                if (!signedIn) b.setCta();
+                if (!hasKey) b.setCta();
               });
             },
           },

@@ -17,7 +17,7 @@ Each pull request that changes what users see or do adds a line under **Unreleas
 
 - The **Copy key** button on bibliography entries no longer uses the CSS `all` property, which Obsidian's directory review disallows. It looks the same as before. ([#31])
 - Reading view no longer shows a second **References** list. One could be left behind after updating or reloading Zite, after a change to the citation display, or after editing near the end of a note, and switching from live preview back to reading view could still show "(loading…)". ([#33])
-- Once you're signed in, **Sign in again** in Zite's settings is a plain button and the setting says you're signed in, so it no longer looks like a step still to do. ([#42])
+- Once Zite has a Zotero API key, from signing in or pasted, the **Sign in** button in Zite's settings is a plain one and the setting says the key is in use, so it no longer looks like a step still to do. ([#42])
 - Live preview no longer keeps showing "(loading…)" in the bibliography after you switch to it from reading view. A reference that finished loading while reading view was showing didn't reach live preview. ([#37])
 
 ## [0.1.1] - 2026-12-19
