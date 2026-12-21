@@ -73,13 +73,14 @@ describe("Copy with citations", function () {
     await waitForCopied();
   }
 
-  /** What a page in each browser should get: the text, Word's fields and, where given, Docs' slice. */
+  /** What a page in each browser should get: the text, Word's fields and Docs' slice, or no slice. */
   async function expectPaste(name: keyof typeof BROWSERS, { slice }: { slice: boolean }): Promise<void> {
     const pasted = await pasteInto(name);
     expect(pasted["text/plain"].replace(/\r\n/g, "\n")).toBe(PLAIN);
     expect(pasted["text/html"]).toContain("Résumé ● 日本語");
     expect(wordCitations(pasted["text/html"])).toEqual(CITED);
     if (slice) expect(sliceCitations(pasted[SLICE_MIME])).toEqual(CITED);
+    else expect(pasted[SLICE_MIME]).toBeUndefined();
   }
 
   it("reaches Chromium with live citations for Google Docs and Word", async function () {
@@ -90,6 +91,7 @@ describe("Copy with citations", function () {
   it("reaches Firefox with Word's citations", async function () {
     await copy();
     // Firefox doesn't read custom types that Chromium (Obsidian) wrote, so Docs' slice stays behind.
+    // If this starts failing, Firefox has changed: update docs/known-limitations.md.
     await expectPaste("firefox", { slice: false });
   });
 
