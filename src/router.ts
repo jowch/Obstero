@@ -58,6 +58,7 @@ export class Router {
 
   /** Moves auto mode to the app or the web, telling listeners if that is a change. */
   moveTo(target: Target): void {
+    this.epoch++;
     if (target === this.active) return;
     this.active = target;
     this.switches++;
@@ -91,7 +92,40 @@ export class Router {
    * One tiny request: resolves if Zotero is usable, throws ZoteroError if not. In auto mode it asks
    * the app first, even while on the web, and moves to whichever answered.
    */
-  async ping(): Promise<void> {
+  ping(after = -Infinity): Promise<void> {
+    // Requests that fail together (say, every list of a sync when Zotero quits) share one ping, if
+    // it started after the failed request did: an older one may have heard from the app before.
+    if (!this.pinging || this.pinging.started < after) {
+      const started = Date.now();
+      const promise = this.pingOnce().finally(() => {
+        if (this.pinging?.promise === promise) this.pinging = null;
+      });
+      this.pinging = { promise, started };
+    }
+    return this.pinging.promise;
+  }
+
+  private pinging: { promise: Promise<void>; started: number } | null = null;
+
+  private resets = 0;
+  /** Bumped by every move and every ping started: a ping moves the router only if nothing has since */
+  private epoch = 0;
+
+  /** After a settings change: back to the app, and a ping already running answers for the old settings only. */
+  reset(): void {
+    this.resets++;
+    this.pinging = null;
+    this.moveTo("local");
+  }
+
+
+  private async pingOnce(): Promise<void> {
+    // A ping overtaken by reset(), a newer ping or any move answers for an older moment: it moves nothing.
+    const resets = this.resets;
+    const epoch = ++this.epoch;
+    const moveTo = (target: Target) => {
+      if (resets === this.resets && epoch === this.epoch) this.moveTo(target);
+    };
     if (this.options.getSource() === "web") {
       await this.options.pingWeb();
       return;
@@ -106,11 +140,11 @@ export class Router {
         } catch (web) {
           throw bothFailed(web);
         }
-        this.moveTo("web");
+        moveTo("web");
         return;
       }
     }
-    this.moveTo("local");
+    moveTo("local");
   }
 
   /** In auto mode: asks the app alone (never the web) and moves back to it if it answers. */

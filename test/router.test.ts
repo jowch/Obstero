@@ -160,3 +160,79 @@ test("WebPacer waits out a short pause and fails fast during a long one", async 
   await pacer.wait();
   assert.deepEqual(slept, [5000]);
 });
+
+test("Pings that start together share one ping of each API", async () => {
+  const f = new Fake();
+  f.app = "closed";
+  await Promise.all([f.router.ping(), f.router.ping(), f.router.ping()]);
+  assert.deepEqual(f.calls, ["local:ping", "web:ping"]);
+  await f.router.ping();
+  assert.equal(f.calls.length, 4, "a later ping asks again");
+});
+
+test("A ping started after a reset doesn't share one started before it", async () => {
+  const f = new Fake();
+  const first = f.router.ping();
+  f.router.reset();
+  const second = f.router.ping();
+  assert.notEqual(first, second);
+  await Promise.all([first, second]);
+  assert.deepEqual(f.calls, ["local:ping", "local:ping"]);
+});
+
+test("A ping overtaken by a reset doesn't move the router", async () => {
+  const f = new Fake();
+  f.app = "closed";
+  const moves: string[] = [];
+  f.router.onSwitch((t) => moves.push(t));
+  const ping = f.router.ping();
+  f.router.reset();
+  await ping;
+  assert.deepEqual(moves, []);
+  assert.equal(f.router.target(), "local");
+});
+
+test("A request that failed after a ping started gets a ping of its own", async () => {
+  const f = new Fake();
+  const first = f.router.ping();
+  await new Promise((r) => setTimeout(r, 2));
+  // A request sent after that ping began fails: the app has since quit.
+  f.app = "closed";
+  const second = f.router.ping(Date.now());
+  assert.notEqual(first, second);
+  await Promise.all([first, second]);
+  assert.equal(f.router.target(), "web");
+});
+
+test("A slow older ping doesn't undo a newer one's move", async () => {
+  const f = new Fake();
+  // The first ping reaches the app, which then answers slowly and quits.
+  let answer!: () => void;
+  const pingLocal = f.router["options"].pingLocal;
+  f.router["options"].pingLocal = () => new Promise<void>((r) => (answer = r));
+  const first = f.router.ping();
+  await new Promise((r) => setTimeout(r, 2));
+  f.router["options"].pingLocal = pingLocal;
+  f.app = "closed";
+  await f.router.ping(Date.now());
+  assert.equal(f.router.target(), "web");
+  answer();
+  await first;
+  assert.equal(f.router.target(), "web");
+});
+
+test("A slow ping doesn't move away from the app after a probe found it", async () => {
+  const f = new Fake();
+  f.app = "closed";
+  let answer!: () => void;
+  const pingWeb = f.router["options"].pingWeb;
+  f.router["options"].pingWeb = () => new Promise<void>((r) => (answer = r));
+  const ping = f.router.ping();
+  await new Promise((r) => setTimeout(r, 2));
+  f.router["options"].pingWeb = pingWeb;
+  f.app = "up";
+  assert.equal(await f.router.probeLocal(), true);
+  answer();
+  await ping;
+  assert.equal(f.router.target(), "local");
+});

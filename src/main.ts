@@ -17,10 +17,8 @@ import type { EditorView } from "@codemirror/view";
 import { type CitationIndex, citationLinkAt, indexCitations, itemId, lastContentLine } from "./citations.ts";
 import { ItemCache } from "./cache.ts";
 import type { AnnotationInfo } from "./annotations.ts";
-import { readCrop, zoteroDataDir } from "./images.ts";
 import { copyItemKey } from "./copy.ts";
 import { CITATION_FORMATS, type CitationFormat, isCitationFormat } from "./display.ts";
-import { DOCS_ORIGIN, WEBKIT_CUSTOM_TYPE, addMacPasteboardType, encodeWebKitCustomData } from "./webkitclip.ts";
 import { CopyRefusedError, copyTypes, writeHtml } from "./clipboard.ts";
 import { SLICE_MIME } from "./docsclip.ts";
 import { type DocsClipResult, EXPORT_CLASS, type ExportOptions, buildDocsClip, buildTransferDocument, exportToGoogleDocs } from "./export.ts";
@@ -57,6 +55,10 @@ interface ZiteSettings {
   /** The name of the Zotero API key in Obsidian's secret storage, not the key itself; empty for none */
   apiKeySecret: string;
 }
+
+/** Where a sign-in under way is kept, and for how long it counts */
+const SIGN_IN_KEY = "zite-sign-in";
+const SIGN_IN_MS = 15 * 60_000;
 
 const DEFAULT_SETTINGS: ZiteSettings = {
   style: "nature",
@@ -95,14 +97,28 @@ export default class ZitePlugin extends Plugin {
   /** Reading view calls the post-processor once per section with the same note text */
   private lastIndex: { text: string; index: CitationIndex } | null = null;
   /** The request token of a Sign in with Zotero waiting on the browser */
-  private pendingSignIn: { token: string; secret: string } | null = null;
+  /**
+   * The sign-in under way, kept in this device's local storage for a few minutes: on a phone the
+   * system may close Obsidian while the browser is open, and the reply must still find it.
+   */
+  private get pendingSignIn(): { token: string; secret: string } | null {
+    const saved = this.app.loadLocalStorage(SIGN_IN_KEY) as { token: string; secret: string; at: number } | null;
+    if (!saved) return null;
+    if (Date.now() - saved.at < SIGN_IN_MS) return { token: saved.token, secret: saved.secret };
+    this.app.saveLocalStorage(SIGN_IN_KEY, null);
+    return null;
+  }
+
+  private set pendingSignIn(pending: { token: string; secret: string } | null) {
+    this.app.saveLocalStorage(SIGN_IN_KEY, pending && { ...pending, at: Date.now() });
+  }
   private settingTab!: ZiteSettingTab;
 
   async onload(): Promise<void> {
     await this.loadSettings();
     this.client = new ZoteroClient({
       getStyle: () => this.settings.style,
-      getSource: () => this.settings.source,
+      getSource: () => this.source(),
       getApiKey: () => this.apiKey(),
     });
     this.status = new ZoteroStatus(() => this.client.ping());
@@ -112,7 +128,12 @@ export default class ZitePlugin extends Plugin {
       cache: this.annotations,
       showPages: () => this.settings.annotationPages,
       showImages: () => this.settings.imagePreviews,
-      readCrop: (a) => readCrop(zoteroDataDir(this.settings.zoteroDataDir), a),
+      // Node's file APIs: desktop only, and loaded only when used so Zite runs on mobile.
+      readCrop: async (a) => {
+        if (!Platform.isDesktopApp) return null;
+        const { readCrop, zoteroDataDir } = await import("./images.ts");
+        return readCrop(zoteroDataDir(this.settings.zoteroDataDir), a);
+      },
     };
     // What the pickers search, kept per device and per vault. The app's own vault ID keeps vaults apart.
     const vaultId = (this.app as unknown as { appId?: string }).appId ?? this.app.vault.getName();
@@ -189,15 +210,22 @@ export default class ZitePlugin extends Plugin {
       id: "refresh-citations",
       name: "Reload citations from Zotero",
       // Also looks the API key up again, in case its access changed on zotero.org.
-      callback: () => this.reconnect(),
+      callback: () => this.reconnect("reload"),
     });
 
     this.settingTab = new ZiteSettingTab(this.app, this);
     this.addSettingTab(this.settingTab);
     this.registerObsidianProtocolHandler(CALLBACK_ACTION, (params) => void this.finishSignIn(params));
+    // A sign-in left unfinished last time, once expired, leaves nothing behind.
+    if (this.pendingSignIn === null) this.app.saveLocalStorage(SIGN_IN_KEY, null);
   }
 
   /** The Zotero API key from Obsidian's secret storage, or null if none is set. */
+  /** Where to read Zotero from: the setting, but always the web on a phone or tablet, which has no Zotero app. */
+  source(): ZoteroSource {
+    return Platform.isDesktopApp ? this.settings.source : "web";
+  }
+
   apiKey(): string | null {
     const name = this.settings.apiKeySecret;
     return name ? this.app.secretStorage.getSecret(name)?.trim() || null : null;
@@ -256,7 +284,7 @@ export default class ZitePlugin extends Plugin {
       }
       this.settings.apiKeySecret = SIGN_IN_SECRET;
       await this.saveData(this.settings);
-      this.reconnect(true);
+      this.reconnect("key");
       this.settingTab.update();
       new Notice(form.username ? `Signed in to Zotero as ${form.username}.` : "Signed in to Zotero.");
     } catch (e) {
@@ -268,10 +296,11 @@ export default class ZitePlugin extends Plugin {
   private reconnecting = false;
 
   /**
-   * After the source or the API key changes: forget what came from the old one and load again.
-   * newKey: the key changed, so what was read with the old one (another user's, maybe) is dropped.
+   * After the source or the API key changes, or on Reload: forget what came from the old one and
+   * load again. "key": what the old key read is dropped unless the new one is the same user's.
+   * "reload": the search cache fetches everything again too.
    */
-  reconnect(newKey = false): void {
+  reconnect(why: "reload" | "source" | "key"): void {
 
     this.reconnecting = true;
     try {
@@ -281,9 +310,19 @@ export default class ZitePlugin extends Plugin {
     }
     this.cache.clear();
     this.annotations.clear();
-    // After a new key, drop what the old one read before anything syncs.
-    void (newKey ? this.library.forgetWeb() : Promise.resolve())
-      .then(() => this.library.reload())
+    // After a new key, drop what the old one read before anything syncs. Set to one Zotero alone,
+    // drop what only the other showed, as nothing will keep it current. The search cache otherwise
+    // catches up on its own.
+    const forget =
+      why === "key"
+        ? this.library.forgetWeb(this.client.webAuthority())
+        : why === "source" && this.source() === "local"
+          ? this.library.forgetWeb(null)
+          : why === "source" && this.source() === "web"
+            ? this.library.forgetApp()
+            : Promise.resolve();
+    void forget
+      .then(() => (why === "reload" ? this.library.reload() : this.library.sourceChanged()))
       .catch(() => {});
     void this.checkZotero();
   }
@@ -319,7 +358,7 @@ export default class ZitePlugin extends Plugin {
     this.register(this.status.onChange(() => this.updateStatusBar()));
     // The key's value changed under the same secret name (another account, other rights): start over
     // as for a settings change.
-    this.register(this.client.onKeyChange(() => this.reconnect(true)));
+    this.register(this.client.onKeyChange(() => this.reconnect("key")));
     this.register(
       this.client.onSwitch(() => {
         this.updateStatusBar();
@@ -362,7 +401,7 @@ export default class ZitePlugin extends Plugin {
   private updateStatusBar(): void {
     const offline = this.status.state === "offline";
     // In auto mode, say so while reading from the web: changes made in Zotero show only once it syncs.
-    const fallback = !offline && this.settings.source === "auto" && this.client.target() === "web";
+    const fallback = !offline && this.source() === "auto" && this.client.target() === "web";
     this.statusEl.toggle(offline || fallback);
     if (offline) {
       this.statusEl.setText("Zotero offline");
@@ -542,7 +581,9 @@ export default class ZitePlugin extends Plugin {
     // Chromium's copy is invisible to Safari, so on macOS add the entry Safari reads. The
     // clipboard is rewritten while that runs, so say "Copied" only once it's done.
     const addForSafari = async (): Promise<boolean> => {
-      if (!Platform.isMacOS) return true;
+      if (!Platform.isDesktopApp || !Platform.isMacOS) return true;
+      // Runs osascript through Node: loaded only here, so Zite runs on mobile.
+      const { DOCS_ORIGIN, WEBKIT_CUSTOM_TYPE, addMacPasteboardType, encodeWebKitCustomData } = await import("./webkitclip.ts");
       const bytes = encodeWebKitCustomData(DOCS_ORIGIN, [
         ["text/plain", null],
         [SLICE_MIME, result.slice],
@@ -741,13 +782,15 @@ class ZiteSettingTab extends PluginSettingTab {
             name: "Read Zotero from",
             desc: "The Zotero app on this computer, or your synced library on zotero.org. With the app first, Zite uses the web only while the app isn't running, and needs an API key for it.",
             aliases: ["web", "API", "sync", "offline"],
+            // On a phone or tablet there's no Zotero app to read: always the web.
+            visible: () => Platform.isDesktopApp,
             control: { type: "dropdown", key: "source", options: ZOTERO_SOURCES },
           },
           {
             name: "Sign in with Zotero",
             desc: "Opens zotero.org to create a read-only key for Zite and saves it below. Or paste a key of your own.",
             aliases: ["web", "API", "key", "login", "OAuth"],
-            visible: () => this.plugin.settings.source !== "local",
+            visible: () => this.plugin.source() !== "local",
             render: (setting) => {
               setting.addButton((b) =>
                 b
@@ -763,7 +806,7 @@ class ZiteSettingTab extends PluginSettingTab {
             name: "Zotero API key",
             desc: apiKeyDesc(),
             aliases: ["web", "API", "key", "token"],
-            visible: () => this.plugin.settings.source !== "local",
+            visible: () => this.plugin.source() !== "local",
             control: { type: "secret", key: "apiKeySecret" },
           },
         ],
@@ -782,12 +825,13 @@ class ZiteSettingTab extends PluginSettingTab {
             name: "Show image highlights",
             desc: "Hovering a citation of an image highlight shows the picture, read from Zotero's cache folder, the one place outside your vault the plugin reads. Turn off to read nothing there.",
             aliases: ["images", "annotations", "cache"],
+            visible: () => Platform.isDesktopApp,
             control: { type: "toggle", key: "imagePreviews" },
           },
           {
             name: "Zotero data directory",
             desc: "Where Zotero keeps its data (Zotero → Settings → Advanced → Files and Folders). Image highlights are read from its cache folder. Leave empty for ~/Zotero.",
-            visible: () => this.plugin.settings.imagePreviews,
+            visible: () => Platform.isDesktopApp && this.plugin.settings.imagePreviews,
             control: { type: "text", key: "zoteroDataDir", placeholder: "~/Zotero" },
           },
         ],
@@ -834,7 +878,7 @@ class ZiteSettingTab extends PluginSettingTab {
         settings.source = value;
         this.refreshDomState();
         await this.plugin.saveData(settings);
-        this.plugin.reconnect();
+        this.plugin.reconnect("source");
         return;
       case "apiKeySecret": {
         // Clearing the field gives null.
@@ -843,7 +887,7 @@ class ZiteSettingTab extends PluginSettingTab {
         if (name === settings.apiKeySecret) return;
         settings.apiKeySecret = name;
         await this.plugin.saveData(settings);
-        this.plugin.reconnect(true);
+        this.plugin.reconnect("key");
         return;
       }
       case "zoteroDataDir":

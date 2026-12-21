@@ -72,6 +72,8 @@ export class ZoteroClient {
   private pacer = new WebPacer();
   /** What the current API key can read, looked up once per key */
   private keyAccess: { key: string; access: Promise<KeyAccess> } | null = null;
+  /** The app's account as last asked (see CacheServer.account), by app profile and key user */
+  private appAccount: { asked: string; answer: string | null } | null = null;
   private keyListeners = new Set<() => void>();
   /** The key the last web request used, to notice a new value */
   private lastKey: string | null = null;
@@ -117,12 +119,13 @@ export class ZoteroClient {
 
   /** Forgets the key lookup and which API answered last, after a settings change. */
   reset(): void {
+    this.appAccount = null;
     this.keyAccess = null;
     this.lastKey = null;
     this.noteStyles.clear();
     this.webUserId = null;
     this.pacer.reset();
-    this.router.moveTo("local");
+    this.router.reset();
   }
 
   private async get(path: string, params: Record<string, string>, slow = false): Promise<ApiItem[]> {
@@ -191,6 +194,8 @@ export class ZoteroClient {
     if (res.status !== 200 && res.status !== 304) {
       throw new ZoteroError(
         `Zotero returned ${res.status}: ${res.text.slice(0, 200)}. Run “Reload citations from Zotero” to try again.`,
+        "http",
+        res.status,
       );
     }
     this.zoteroVersion = header(res, "X-Zotero-Version") ?? this.zoteroVersion;
@@ -255,6 +260,18 @@ export class ZoteroClient {
         throw new ZoteroError(`Zotero's web API did not answer within ${timeoutMs / 1000} s.`, "unreachable");
       }
       throw new ZoteroError("Could not reach Zotero's web API. Check your internet connection.", "unreachable");
+    }
+  }
+
+  /** The search cache's name for the key's user (web:<user ID>), or null without a key whose user zotero.org confirms. */
+  async webAuthority(): Promise<string | null> {
+    const key = this.options.getApiKey();
+    if (!key || this.options.getSource() === "local") return null;
+    try {
+      return `web:${(await this.access(key)).userId}`;
+    } catch {
+      // Unconfirmed (out of reach, or a bad key): treat as another user.
+      return null;
     }
   }
 
@@ -334,16 +351,17 @@ export class ZoteroClient {
    */
   cacheServer(): CacheServer {
     const web = this.target() === "web";
-    const send = (path: string, params: Record<string, string>, headers: Record<string, string> = {}, slow = false) =>
-      web
-        ? this.sendWeb(path, params, headers, slow)
-        : this.sendLocal(path, params, headers, slow).catch((e: unknown) => {
+    const send = (path: string, params: Record<string, string>, headers: Record<string, string> = {}, slow = false) => {
+      if (web) return this.sendWeb(path, params, headers, slow);
+      const sent = Date.now();
+      return this.sendLocal(path, params, headers, slow).catch((e: unknown) => {
             // The app went away: let auto mode move to the web, whose switch syncs the cache again.
             if (e instanceof LocalTimeout || (e instanceof ZoteroError && e.kind === "unreachable")) {
-              this.router.ping().catch(() => {});
+              this.router.ping(sent).catch(() => {});
             }
             throw e;
           });
+    };
     const query = (groupId: string | null, kind: Kind): [string, Record<string, string>] => {
       const lib = this.libraryPath(groupId);
       if (kind === "papers") return [`${lib}/items/top`, {}];
@@ -353,7 +371,6 @@ export class ZoteroClient {
     const include = (kind: Kind) => (kind === "papers" ? "data,csljson" : "data");
     return {
       web,
-      appFirst: this.options.getSource() === "auto",
       // The web API takes at most 50 keys a request.
       batch: web ? 50 : 200,
       pageSize: web ? 100 : 1000,
@@ -388,6 +405,58 @@ export class ZoteroClient {
         );
         return (res.json as ApiItem[]).map(rawItem);
       },
+      ...(web
+        ? {
+            changedSince: async (groupId: string | null, kind: Kind, since: number) => {
+              const [path, params] = query(groupId, kind);
+              const res = await send(
+                path,
+                // Trashed too: an item moved to the trash changes, and isn't fetched, so it's dropped.
+                { ...params, format: "versions", since: String(since), includeTrashed: "1" },
+                { "If-Modified-Since-Version": String(since) },
+              );
+              if (res.status === 304) return null;
+              const version = Number(header(res, "Last-Modified-Version"));
+              return { version: Number.isFinite(version) ? version : null, versions: res.json as Record<string, number> };
+            },
+            deletedSince: async (groupId: string | null, since: number) => {
+              const res = await send(`${this.libraryPath(groupId)}/deleted`, { since: String(since) });
+              return (res.json as { items?: string[] }).items ?? [];
+            },
+          }
+        : {}),
+      // With an API key: whether the app is signed in as the key's user, so My Library takes
+      // zotero.org's items only if it's the same account's.
+      ...(!web && this.options.getSource() !== "local" && this.options.getApiKey()
+        ? {
+            account: async (): Promise<string | null | undefined> => {
+              const key = this.options.getApiKey();
+              if (!key) return undefined;
+              let user: number;
+              try {
+                user = (await this.access(key)).userId;
+              } catch {
+                // zotero.org out of reach, or a bad key: can't tell.
+                return undefined;
+              }
+              // Asked once per app profile and key user: the answer doesn't change while both stay.
+              const asked = `${this.serverId ?? ""} ${user}`;
+              if (this.appAccount?.asked === asked) return this.appAccount.answer;
+              let answer: string | null;
+              try {
+                // The app answers for /users/<id> only when <id> is the account it's signed in to.
+                await this.sendLocal(`/users/${user}/items/top`, { limit: "1" }, {}, false);
+                answer = `web:${user}`;
+              } catch (e) {
+                // 400 is how the app refuses another account's library; anything else can't tell.
+                if (!(e instanceof ZoteroError && e.status === 400)) return undefined;
+                answer = null;
+              }
+              this.appAccount = { asked, answer };
+              return answer;
+            },
+          }
+        : {}),
       recent: async (groupId, kind, limit) => {
         const [path, params] = query(groupId, kind);
         const res = await send(path, { ...params, include: include(kind), sort: "dateModified", direction: "desc", limit: String(limit) });
