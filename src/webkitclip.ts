@@ -14,7 +14,7 @@
  */
 
 export const WEBKIT_CUSTOM_TYPE = "com.apple.WebKit.custom-pasteboard-data";
-export const DOCS_ORIGIN = "https://docs.google.com";
+export const DOCS_ORIGIN = "https://example.com";
 
 /** Every character fits in one byte (U+0000 to U+00FF). */
 function isLatin1(s: string): boolean {
