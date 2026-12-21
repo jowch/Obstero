@@ -128,11 +128,18 @@ export default class ZitePlugin extends Plugin {
       cache: this.annotations,
       showPages: () => this.settings.annotationPages,
       showImages: () => this.settings.imagePreviews,
-      // Node's file APIs: desktop only, and loaded only when used so Zite runs on mobile.
+      // Node's file APIs: desktop only, and loaded only when used so Zite runs on mobile. The guard
+      // must be this function's first statement, in this form, for the directory's lint to see it.
       readCrop: async (a) => {
-        if (!Platform.isDesktopApp) return null;
-        const { readCrop } = await import("./images.ts");
-        return readCrop(this.settings.zoteroDataDir, a);
+        if (!Platform.isDesktop) return null;
+        try {
+          const [images, fs, os, path] = await Promise.all([import("./images.ts"), import("fs"), import("os"), import("path")]);
+          const join = (...parts: string[]) => path.join(...parts);
+          const dataDir = images.zoteroDataDir(this.settings.zoteroDataDir, os.homedir(), join);
+          return await images.readCrop(dataDir, a, (file) => fs.promises.readFile(file), join);
+        } catch {
+          return null;
+        }
       },
     };
     // What the pickers search, kept per device and per vault. The app's own vault ID keeps vaults apart.
@@ -606,16 +613,21 @@ export default class ZitePlugin extends Plugin {
     // Chromium's copy is invisible to Safari, so on macOS add the entry Safari reads. The
     // clipboard is rewritten while that runs, so say "Copied" only once it's done.
     const addForSafari = async (): Promise<boolean> => {
-      if (!Platform.isDesktopApp || !Platform.isMacOS) return true;
-      // Runs osascript through Node: loaded only here, so Zite runs on mobile.
-      const { DOCS_ORIGIN, WEBKIT_CUSTOM_TYPE, addMacPasteboardType, encodeWebKitCustomData } = await import("./webkitclip.ts");
-      const bytes = encodeWebKitCustomData(DOCS_ORIGIN, [
-        ["text/plain", null],
-        [SLICE_MIME, result.slice],
-        ["text/html", result.html],
-      ]);
+      // Runs osascript through Node: loaded only here, so Zite runs on mobile. The guard must be
+      // this function's first statement, in this form, for the directory's lint to see it.
+      if (!Platform.isDesktop) return true;
+      if (!Platform.isMacOS) return true;
       try {
-        return await addMacPasteboardType(WEBKIT_CUSTOM_TYPE, bytes, plain);
+        const [{ DOCS_ORIGIN, WEBKIT_CUSTOM_TYPE, addMacPasteboardType, encodeWebKitCustomData }, childProcess] = await Promise.all([
+          import("./webkitclip.ts"),
+          import("child_process"),
+        ]);
+        const bytes = encodeWebKitCustomData(DOCS_ORIGIN, [
+          ["text/plain", null],
+          [SLICE_MIME, result.slice],
+          ["text/html", result.html],
+        ]);
+        return await addMacPasteboardType(childProcess.execFile, WEBKIT_CUSTOM_TYPE, bytes, plain);
       } catch (err) {
         console.warn("Zite: couldn't add Safari's clipboard data", err);
         return false;

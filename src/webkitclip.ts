@@ -76,18 +76,16 @@ function run() {
 /**
  * Adds a type to the macOS clipboard, keeping what is there, through the system's JavaScript
  * for Automation, if the clipboard still holds our copy (its plain text is `text`). Resolves
- * false if it couldn't.
+ * false if it couldn't. `execFile` is Node's, which main.ts loads only on desktop.
  */
-export async function addMacPasteboardType(type: string, bytes: Uint8Array, text: string): Promise<boolean> {
-  // Node's child_process doesn't exist on mobile, so it's loaded only here.
-  let childProcess: typeof import("child_process");
-  try {
-    childProcess = await import("child_process");
-  } catch {
-    return false;
-  }
+export function addMacPasteboardType(
+  execFile: typeof import("child_process").execFile,
+  type: string,
+  bytes: Uint8Array,
+  text: string,
+): Promise<boolean> {
   return new Promise((resolve) => {
-    const child = childProcess.execFile("osascript", ["-l", "JavaScript", "-e", ADD_TYPE_SCRIPT], { timeout: 20000 }, (err, stdout) =>
+    const child = execFile("osascript", ["-l", "JavaScript", "-e", ADD_TYPE_SCRIPT], { timeout: 20000 }, (err, stdout) =>
       resolve(!err && String(stdout).trim() === "ok"),
     );
     child.stdin?.on("error", () => {});

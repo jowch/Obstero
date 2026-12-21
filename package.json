@@ -12,6 +12,7 @@
     "build": "tsc -noEmit -skipLibCheck && node esbuild.config.mjs production",
     "test": "node --experimental-strip-types --disable-warning=ExperimentalWarning --import ./test/setup.ts --test test/*.test.ts",
     "lint": "eslint .",
+    "lint:scan": "eslint --no-config-lookup -c eslint.scan.config.mjs src",
     "lint:css": "stylelint --max-warnings 0 styles.css",
     "test:e2e": "tsc -noEmit -skipLibCheck -p test/e2e && wdio run ./wdio.conf.mts"
   },
@@ -28,6 +29,7 @@
     "esbuild": "^0.28.2",
     "eslint": "^9.39.5",
     "eslint-plugin-obsidianmd": "^0.6.0",
+    "eslint-plugin-obsidianmd-scan": "npm:eslint-plugin-obsidianmd@^0.4.2",
     "obsidian": "^1.16.0",
     "stylelint": "^17.16.0",
     "stylelint-config-obsidianmd": "^0.1.0",
