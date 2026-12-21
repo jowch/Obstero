@@ -59,7 +59,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           case "$GITHUB_REF_NAME" in
-            *-*) kind=(--prerelease --latest=false --notes "Beta for BRAT. See CHANGELOG.md, Unreleased.") ;;
+            *-*) kind=(--prerelease --notes "Beta for BRAT. See CHANGELOG.md, Unreleased.") ;;
             *) kind=(--draft --notes "See CHANGELOG.md.") ;;
           esac
           gh release create "$GITHUB_REF_NAME" "${kind[@]}" --title "$GITHUB_REF_NAME" \

@@ -21,6 +21,8 @@ const diff = [1, 2, 3].map((i) => Number(beta[i]) - Number(stable[i])).find((d) 
 if (diff <= 0) fail(`Beta ${tag} must be above the stable version ${manifest.version}`);
 
 manifest.version = tag;
+// Every beta allows mobile while betas exist to test it; once main's manifest.json allows mobile
+// this line does nothing. Drop it if a beta should stay off phones.
 manifest.isDesktopOnly = false;
 writeFileSync(to, JSON.stringify(manifest, null, 2) + "\n");
 console.log(`${to}: version ${tag}, isDesktopOnly false`);
