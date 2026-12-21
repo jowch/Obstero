@@ -792,9 +792,8 @@ class ZiteSettingTab extends PluginSettingTab {
             aliases: ["web", "API", "key", "login", "OAuth"],
             visible: () => this.plugin.source() !== "local",
             render: (setting) => {
-              const secret = this.plugin.settings.apiKeySecret;
-              const hasKey = !!secret && !!this.app.secretStorage.getSecret(secret);
-              const signedIn = hasKey && secret === SIGN_IN_SECRET;
+              const hasKey = this.plugin.apiKey() !== null;
+              const signedIn = hasKey && this.plugin.settings.apiKeySecret === SIGN_IN_SECRET;
               // With a key saved, the button is a plain one and the text says so, so it doesn't look like a step still to do.
               if (signedIn) setting.setDesc("Signed in. Sign in again only to replace Zite's key: the old key is revoked.");
               else if (hasKey) setting.setDesc("Zite reads your library with the key below. Sign in only to have Zite create its own key instead.");
@@ -890,6 +889,8 @@ class ZiteSettingTab extends PluginSettingTab {
         settings.apiKeySecret = name;
         await this.plugin.saveData(settings);
         this.plugin.reconnect("key");
+        // The Sign in button's style and text depend on whether a key is set.
+        this.update();
         return;
       }
       case "zoteroDataDir":
