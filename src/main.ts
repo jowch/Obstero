@@ -632,7 +632,8 @@ export default class ZitePlugin extends Plugin {
           [mac.WEBKIT_CUSTOM_TYPE, safari],
           [mac.FIREFOX_CUSTOM_TYPE, firefox],
         ];
-        return await mac.addMacPasteboardTypes(childProcess.execFile, entries, plain);
+        await mac.addMacPasteboardTypes(childProcess.execFile, entries, plain);
+        return true;
       } catch (err) {
         console.warn("Zite: couldn't add Safari's and Firefox's clipboard data", err);
         return false;
