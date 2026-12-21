@@ -6,6 +6,10 @@ Each pull request that changes what users see or do adds a line under **Unreleas
 
 ## [Unreleased]
 
+### Changed
+
+- When Zotero can't be reached (offline on your phone, say), **References** shows a short reference for each paper from the copy of your library kept on this device, such as "Watson, Crick. Molecular Structure of Nucleic Acids. Nature (1953).", instead of "could not load from Zotero". A line under the heading says so, and the entries switch to your citation style once Zotero answers. Papers the copy doesn't hold still show their link text.
+
 ## [0.2.0] - 2026-12-21
 
 ### Added

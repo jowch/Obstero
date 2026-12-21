@@ -1,7 +1,7 @@
 import { browser } from "@wdio/globals";
 import { obsidianPage } from "wdio-obsidian-service";
 import { fakeZotero } from "../fake-zotero.ts";
-import { bibliographies, citations, openNote, resetAll, waitForBibliography } from "../helpers.ts";
+import { type Mode, VIEW, bibliographies, citations, openNote, resetAll, waitForBibliography } from "../helpers.ts";
 
 async function statusBar(): Promise<string | null> {
   return browser.execute(() => {
@@ -10,26 +10,71 @@ async function statusBar(): Promise<string | null> {
   });
 }
 
+async function savedNote(mode: Mode): Promise<string | null> {
+  return browser.execute((sel) => document.querySelector(`${sel} .zite-bibliography-saved`)?.textContent ?? null, VIEW[mode]);
+}
+
 describe("Zotero closed", function () {
   beforeEach(resetAll);
 
-  it("keeps numbers, falls back to link text, and recovers when Zotero is back", async function () {
+  it("keeps numbers, shows short references from the saved copy, and recovers when Zotero is back", async function () {
     fakeZotero().online = false;
     await openNote("Citations.md", "live", { waitForEntries: false });
     await browser.waitUntil(async () => (await statusBar()) === "Zotero offline", {
       timeoutMsg: "the status bar never said Zotero is offline",
     });
     expect(await citations("live")).toEqual(["[1]", "[2, 3]", "[1]", "[4]", "[3]"]);
-    // Each entry shows the link text it was cited with.
-    await browser.waitUntil(async () => ((await bibliographies("live"))[0]?.entries[0]?.text ?? "").includes("Watson, Nature, 1953"));
+    // Each entry is a short reference built from the search cache, with a note saying so.
+    const watson = "Watson, Crick. Molecular Structure of Nucleic Acids: A Structure for Deoxyribose Nucleic Acid. Nature (1953).";
+    await browser.waitUntil(async () => (await bibliographies("live"))[0]?.entries[0]?.text === watson, {
+      timeoutMsg: "the first entry never showed the saved short reference",
+    });
+    expect(await savedNote("live")).toBe("Showing short references saved on this device.");
+    // Nothing formatted means no Article link yet.
+    expect((await bibliographies("live"))[0].entries[0].links).toEqual(["Zotero"]);
 
     fakeZotero().online = true;
     // Clicking the status bar item pings Zotero and retries what failed, without a reload.
     // Clicked from inside the page: Zite's own ping may have found Zotero first and hidden the item.
     await browser.execute(() => document.querySelector<HTMLElement>(".zite-status")!.click());
     await waitForBibliography("live");
-    expect((await bibliographies("live"))[0].entries[0].text).toContain("Molecular Structure of Nucleic Acids");
+    const [first] = (await bibliographies("live"))[0].entries;
+    expect(first.text).toContain("Molecular Structure of Nucleic Acids");
+    expect(first.text).not.toBe(watson);
+    expect(first.links).toContain("Article");
+    expect(await savedNote("live")).toBeNull();
     await browser.waitUntil(async () => (await statusBar()) === null, { timeoutMsg: "the offline notice stayed" });
+  });
+
+  it("falls back to link text without a saved copy, and redraws once the saved copy loads", async function () {
+    await browser.executeObsidian(({ app }) => {
+      const plugin = (app as any).plugins.plugins.zite;
+      plugin.savedTextForTest = plugin.cache.savedText;
+      plugin.cache.savedText = () => undefined;
+    });
+    try {
+      fakeZotero().online = false;
+      await openNote("Citations.md", "live", { waitForEntries: false });
+      await browser.waitUntil(async () => ((await bibliographies("live"))[0]?.entries[0]?.text ?? "") === "Watson, Nature, 1953 (could not load from Zotero)", {
+        timeoutMsg: "the first entry never fell back to its link text",
+      });
+      expect(await savedNote("live")).toBeNull();
+      // The saved copy finishes loading after the note drew: the note redraws with it.
+      await browser.executeObsidian(({ app }) => {
+        const plugin = (app as any).plugins.plugins.zite;
+        plugin.cache.savedText = plugin.savedTextForTest;
+        plugin.library.changed();
+      });
+      await browser.waitUntil(async () => ((await bibliographies("live"))[0]?.entries[0]?.text ?? "").startsWith("Watson, Crick."), {
+        timeoutMsg: "the note never redrew with the saved copy",
+      });
+      expect(await savedNote("live")).toBe("Showing short references saved on this device.");
+    } finally {
+      await browser.executeObsidian(({ app }) => {
+        const plugin = (app as any).plugins.plugins.zite;
+        plugin.cache.savedText = plugin.savedTextForTest;
+      });
+    }
   });
 
   it("recovers on window focus as well", async function () {

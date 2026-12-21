@@ -87,6 +87,24 @@ export function linkText(csl: CslItem): string {
 }
 
 /**
+ * A short reference from the few fields the search cache keeps, for when Zotero can't format one:
+ * "Lee, Fulan, Wong et al. Mapping membrane activity. PNAS (2016)." Empty parts are left out.
+ */
+export function shortReference(csl: CslItem): string {
+  const people = csl.author?.length ? csl.author : (csl.editor ?? []);
+  const names = people
+    .slice(0, 3)
+    .map((n) => plainRichText(n.family ?? n.literal ?? n.given ?? ""))
+    .filter(Boolean);
+  const authors = names.join(", ") + (people.length > 3 ? " et al." : "");
+  const title = plainRichText(csl.title ?? "").trim();
+  const when = year(csl);
+  const source = [journal(csl), when && `(${when})`].filter(Boolean).join(" ");
+  const sentence = (text: string) => (/[.?!]$/.test(text) ? text : `${text}.`);
+  return [authors, title, source].filter(Boolean).map(sentence).join(" ") || "Untitled.";
+}
+
+/**
  * Where the bibliography's "Article" link goes: the DOI resolver when the item has a DOI, else its
  * URL if that is http(s), else nowhere. The title is the full DOI or URL, shown on hover.
  */

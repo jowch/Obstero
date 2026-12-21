@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { articleLink, linkText, year } from "../src/csl.ts";
+import { articleLink, linkText, shortReference, year } from "../src/csl.ts";
 
 test("link text is first author, journal abbreviation, year", () => {
   assert.equal(
@@ -54,4 +54,26 @@ test("article link falls back to an http(s) URL, and is absent otherwise", () =>
   assert.equal(articleLink({ id: "x", URL: "javascript:alert(1)" }), null);
   assert.equal(articleLink({ id: "x", URL: "file:///etc/passwd" }), null);
   assert.equal(articleLink({ id: "x" }), null);
+});
+
+test("short reference lists up to three authors, title, journal and year", () => {
+  assert.equal(
+    shortReference({
+      id: "x",
+      author: [{ family: "Lee" }, { family: "Fulan" }, { family: "Wong" }, { family: "Ferguson" }],
+      title: "Mapping membrane activity using <i>machine learning</i>",
+      "container-title": "Proceedings of the National Academy of Sciences",
+      journalAbbreviation: "PNAS",
+      issued: { "date-parts": [[2016, 11]] },
+    }),
+    "Lee, Fulan, Wong et al. Mapping membrane activity using machine learning. PNAS (2016).",
+  );
+});
+
+test("short reference keeps a title's own end mark and leaves out empty parts", () => {
+  assert.equal(
+    shortReference({ id: "x", editor: [{ literal: "WHO" }], title: "Is it safe?", issued: { literal: "c. 1999" } }),
+    "WHO. Is it safe? (1999).",
+  );
+  assert.equal(shortReference({ id: "x" }), "Untitled.");
 });

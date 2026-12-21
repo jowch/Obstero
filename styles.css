@@ -47,6 +47,12 @@ ol.zite-bibliography-list {
   color: var(--text-muted);
 }
 
+.zite-bibliography-saved {
+  color: var(--text-muted);
+  font-size: var(--font-smaller);
+  margin-bottom: 0.5em;
+}
+
 .zite-bibliography-status {
   color: var(--text-muted);
   font-style: italic;

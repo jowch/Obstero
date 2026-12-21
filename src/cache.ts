@@ -28,6 +28,12 @@ export class ItemCache<T = ZoteroItem> {
   private generation = 0;
   version = 0;
 
+  /**
+   * A short reference this device keeps for an item, shown while Zotero hasn't formatted it (offline,
+   * say). Set by the plugin from the search cache; none by default.
+   */
+  savedText: (ref: ItemRef) => string | undefined = () => undefined;
+
   private client: ItemSource<T>;
   private flushDelayMs: number;
 
@@ -54,6 +60,11 @@ export class ItemCache<T = ZoteroItem> {
   /** True while the item has been requested and its answer has not arrived. */
   isPending(ref: ItemRef): boolean {
     return this.pending.has(itemId(ref));
+  }
+
+  /** True while some item's fetch has failed, for whatever reason. */
+  hasFailures(): boolean {
+    return this.failed.size > 0;
   }
 
   /** True while some item is held because Zotero could not be reached. */
