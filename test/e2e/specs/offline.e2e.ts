@@ -25,7 +25,8 @@ describe("Zotero closed", function () {
 
     fakeZotero().online = true;
     // Clicking the status bar item pings Zotero and retries what failed, without a reload.
-    await $(".zite-status").click();
+    // Clicked from inside the page: Zite's own ping may have found Zotero first and hidden the item.
+    await browser.execute(() => document.querySelector<HTMLElement>(".zite-status")!.click());
     await waitForBibliography("live");
     expect((await bibliographies("live"))[0].entries[0].text).toContain("Molecular Structure of Nucleic Acids");
     await browser.waitUntil(async () => (await statusBar()) === null, { timeoutMsg: "the offline notice stayed" });

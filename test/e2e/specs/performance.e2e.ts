@@ -133,7 +133,10 @@ describe("Performance", function () {
     await browser.keys("protein");
     await browser.waitUntil(async () => (await $$(".suggestion-item")).length > 0);
     await browser.keys("Escape");
-    const unchanged = fakeZotero().requests.filter((r) => r.params.format === "versions");
+    const versionsChecks = () => fakeZotero().requests.filter((r) => r.params.format === "versions");
+    // The saved copy fills the picker while the checks run, so they can still be on their way.
+    await browser.waitUntil(() => versionsChecks().filter((r) => r.status).length >= 2, { timeoutMsg: "the picker never checked both libraries" });
+    const unchanged = versionsChecks();
     expect(unchanged.map((r) => r.status)).toEqual([304, 304]);
     // No library pages and no items: the index is already current.
     expect(fakeZotero().count((r) => (r.params.include ?? "").includes("csljson"))).toBe(0);
