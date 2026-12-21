@@ -13,8 +13,6 @@
  * 0: UTF-16LE), then the characters; a null string is length 0xFFFFFFFF alone.
  */
 
-import { execFile } from "child_process";
-
 export const WEBKIT_CUSTOM_TYPE = "com.apple.WebKit.custom-pasteboard-data";
 export const DOCS_ORIGIN = "https://docs.google.com";
 
@@ -80,9 +78,16 @@ function run() {
  * for Automation, if the clipboard still holds our copy (its plain text is `text`). Resolves
  * false if it couldn't.
  */
-export function addMacPasteboardType(type: string, bytes: Uint8Array, text: string): Promise<boolean> {
+export async function addMacPasteboardType(type: string, bytes: Uint8Array, text: string): Promise<boolean> {
+  // Node's child_process doesn't exist on mobile, so it's loaded only here.
+  let childProcess: typeof import("child_process");
+  try {
+    childProcess = await import("child_process");
+  } catch {
+    return false;
+  }
   return new Promise((resolve) => {
-    const child = execFile("osascript", ["-l", "JavaScript", "-e", ADD_TYPE_SCRIPT], { timeout: 20000 }, (err, stdout) =>
+    const child = childProcess.execFile("osascript", ["-l", "JavaScript", "-e", ADD_TYPE_SCRIPT], { timeout: 20000 }, (err, stdout) =>
       resolve(!err && String(stdout).trim() === "ok"),
     );
     child.stdin?.on("error", () => {});

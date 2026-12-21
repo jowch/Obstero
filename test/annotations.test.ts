@@ -116,9 +116,9 @@ test("summaries prefer the quote, then the comment", () => {
 test("image crops are read from Zotero's cache folder, per library", async () => {
   assert.deepEqual(cacheImagePath(null, "ANNOT001"), ["cache", "library", "ANNOT001.png"]);
   assert.deepEqual(cacheImagePath("7", "ANNOT001"), ["cache", "groups", "7", "ANNOT001.png"]);
-  assert.equal(zoteroDataDir(""), join(homedir(), "Zotero"));
-  assert.equal(zoteroDataDir("~/Data/Zotero "), join(homedir(), "Data/Zotero"));
-  assert.equal(zoteroDataDir("/Volumes/x/Zotero"), "/Volumes/x/Zotero");
+  assert.equal(zoteroDataDir("", homedir(), join), join(homedir(), "Zotero"));
+  assert.equal(zoteroDataDir("~/Data/Zotero ", homedir(), join), join(homedir(), "Data/Zotero"));
+  assert.equal(zoteroDataDir("/Volumes/x/Zotero", homedir(), join), "/Volumes/x/Zotero");
 
   const dir = mkdtempSync(join(tmpdir(), "zite-"));
   mkdirSync(join(dir, "cache", "groups", "7"), { recursive: true });
