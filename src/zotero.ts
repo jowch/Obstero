@@ -365,7 +365,7 @@ export class ZoteroClient {
     const query = (groupId: string | null, kind: Kind): [string, Record<string, string>] => {
       const lib = this.libraryPath(groupId);
       if (kind === "papers") return [`${lib}/items/top`, {}];
-      // By type, as an attachment's key also brings back its annotations (the search includes children).
+      // By type, so only the kind asked for comes back (items also returns each key's attachments and notes).
       return [`${lib}/items`, { itemType: kind === "highlights" ? "annotation" : "attachment" }];
     };
     const include = (kind: Kind) => (kind === "papers" ? "data,csljson" : "data");
@@ -506,6 +506,8 @@ export class ZoteroClient {
         const chunk = keys.slice(i, i + 50);
         const api = await this.get(`${this.libraryPath(groupId)}/items`, {
           itemKey: chunk.join(","),
+          // By type, so only annotations come back and nothing else can crowd one out of the limit.
+          itemType: "annotation",
           include: "data",
           limit: String(chunk.length),
         });
@@ -529,8 +531,8 @@ export class ZoteroClient {
       const chunk = files.slice(i, i + 50);
       const res = await this.get(`${this.libraryPath(groupId)}/items`, {
         itemKey: chunk.join(","),
-        // An attachment's key also brings back its annotations (the search includes children), which
-        // would crowd the attachment out of the limit.
+        // By type, so only attachments come back (items also returns each key's attachments and notes),
+        // and nothing else can crowd one out of the limit.
         itemType: "attachment",
         include: "data",
         limit: String(chunk.length),
@@ -570,7 +572,9 @@ export class ZoteroClient {
         const chunk = keys.slice(i, i + 50);
         const style = this.getStyle();
         const res = await this.request(
-          `${this.libraryPath(groupId)}/items`,
+          // items/top: the app's items endpoint also returns each key's attachments and notes, in no
+          // set order, so they could crowd an item out of the limit. Cited items are never children.
+          `${this.libraryPath(groupId)}/items/top`,
           {
             itemKey: chunk.join(","),
             // The in-text citation comes along so switching citation display needs no refetch.
