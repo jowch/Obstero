@@ -99,7 +99,9 @@ export function shortReference(csl: CslItem): string {
   const authors = names.join(", ") + (people.length > 3 ? " et al." : "");
   const title = plainRichText(csl.title ?? "").trim();
   const when = year(csl);
-  const source = [journal(csl), when && `(${when})`].filter(Boolean).join(" ");
+  const venue = journal(csl);
+  // "Nature (1953)", or the bare year when there's no journal.
+  const source = venue && when ? `${venue} (${when})` : venue || when;
   const sentence = (text: string) => (/[.?!]$/.test(text) ? text : `${text}.`);
   return [authors, title, source].filter(Boolean).map(sentence).join(" ") || "Untitled.";
 }

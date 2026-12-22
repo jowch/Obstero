@@ -73,7 +73,7 @@ test("short reference lists up to three authors, title, journal and year", () =>
 test("short reference keeps a title's own end mark and leaves out empty parts", () => {
   assert.equal(
     shortReference({ id: "x", editor: [{ literal: "WHO" }], title: "Is it safe?", issued: { literal: "c. 1999" } }),
-    "WHO. Is it safe? (1999).",
+    "WHO. Is it safe? 1999.",
   );
   assert.equal(shortReference({ id: "x" }), "Untitled.");
 });
