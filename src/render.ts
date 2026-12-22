@@ -40,15 +40,19 @@ const STATUS: Record<ItemState, string> = {
   failed: " (could not load from Zotero)",
 };
 
+/** Said of a saved short reference where nothing else says it isn't the chosen style. */
+const SAVED_STATUS = " (saved on this device)";
+const SAVED_NOTICE = "Short references saved on this device, until Zotero can format them in your citation style.";
+
 /**
  * What stands in for an entry Zotero hasn't formatted: the short reference this device keeps, else
- * the citing link's text, with a note of why. A saved reference needs no "could not load": the
- * bibliography says once that it's showing saved references.
+ * the citing link's text, with a note of why. A failed entry with a saved reference says it's saved
+ * (`failedSaved`) rather than "could not load"; the bibliography says that once, above the list.
  */
-function unformatted(ref: ItemRef, cache: ItemCache, fallback: string): { text: string; status: string } {
+function unformatted(ref: ItemRef, cache: ItemCache, fallback: string, failedSaved: string): { text: string; status: string } {
   const state = cache.state(ref);
   const saved = cache.savedText(ref);
-  if (saved) return { text: saved, status: state === "failed" ? "" : STATUS[state] };
+  if (saved) return { text: saved, status: state === "failed" ? failedSaved : STATUS[state] };
   return { text: fallback, status: STATUS[state] };
 }
 
@@ -56,7 +60,7 @@ function tooltipText(ref: ItemRef, marker: string, cache: ItemCache, fallback: s
   const prefix = marker ? `${marker} ` : "";
   const item = cache.get(ref);
   if (item?.bibHtml) return prefix + plainText(item.bibHtml);
-  const { text, status } = unformatted(ref, cache, fallback);
+  const { text, status } = unformatted(ref, cache, fallback, SAVED_STATUS);
   return `${prefix}${text}${status}`;
 }
 
@@ -309,7 +313,7 @@ export function renderBibliography(
   const fallback = fallbackTexts(index);
   const linkText = (ref: ItemRef) => fallback.get(itemId(ref)) ?? ref.key;
   if (index.items.some((r) => cache.state(r) === "failed" && cache.savedText(r))) {
-    root.createDiv({ cls: "zite-bibliography-saved", text: "Showing short references saved on this device." });
+    root.createDiv({ cls: "zite-bibliography-saved", text: SAVED_NOTICE });
   }
   const marker = bibliographyMarker(format, styleCitations(index, cache));
   const list = root.createEl("ol", { cls: "zite-bibliography-list" });
@@ -318,7 +322,7 @@ export function renderBibliography(
   if (!marker) {
     const sortText = (ref: ItemRef) => {
       const html = cache.get(ref)?.bibHtml;
-      return html ? plainText(html) : unformatted(ref, cache, linkText(ref)).text;
+      return html ? plainText(html) : unformatted(ref, cache, linkText(ref), "").text;
     };
     const keyed = entries.map((e) => ({ ...e, text: sortText(e.ref) }));
     keyed.sort((a, b) => a.text.localeCompare(b.text));
@@ -343,7 +347,7 @@ export function renderBibliography(
     if (item?.bibHtml) {
       body.appendChild(sanitizeHTMLToDom(item.bibHtml));
     } else {
-      const { text, status } = unformatted(ref, cache, linkText(ref));
+      const { text, status } = unformatted(ref, cache, linkText(ref), "");
       body.setText(text);
       if (status) body.createSpan({ cls: "zite-bibliography-status", text: status });
     }

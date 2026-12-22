@@ -1,13 +1,19 @@
 import { browser } from "@wdio/globals";
 import { obsidianPage } from "wdio-obsidian-service";
 import { fakeZotero } from "../fake-zotero.ts";
-import { type Mode, VIEW, bibliographies, citations, openNote, resetAll, waitForBibliography } from "../helpers.ts";
+import { type Mode, VIEW, bibliographies, citations, openNote, resetAll, setMode, waitForBibliography } from "../helpers.ts";
 
 async function statusBar(): Promise<string | null> {
   return browser.execute(() => {
     const el = document.querySelector<HTMLElement>(".zite-status");
     return el && el.style.display !== "none" && el.isConnected && el.offsetParent !== null ? el.textContent : null;
   });
+}
+
+const NOTICE = "Short references saved on this device, until Zotero can format them in your citation style.";
+
+async function citationLabels(mode: Mode): Promise<(string | null)[]> {
+  return browser.execute((sel) => [...document.querySelectorAll(`${sel} .zite-cite`)].map((el) => el.getAttribute("aria-label")), VIEW[mode]);
 }
 
 async function savedNote(mode: Mode): Promise<string | null> {
@@ -29,9 +35,19 @@ describe("Zotero closed", function () {
     await browser.waitUntil(async () => (await bibliographies("live"))[0]?.entries[0]?.text === watson, {
       timeoutMsg: "the first entry never showed the saved short reference",
     });
-    expect(await savedNote("live")).toBe("Showing short references saved on this device.");
+    expect(await savedNote("live")).toBe(NOTICE);
     // Nothing formatted means no Article link yet.
     expect((await bibliographies("live"))[0].entries[0].links).toEqual(["Zotero"]);
+    // The citation's tooltip, away from the notice, says the reference is a saved one.
+    expect((await citationLabels("live"))[0]).toBe(`[1] ${watson} (saved on this device)`);
+    // Reading view shows the same.
+    await setMode("reading");
+    await browser.waitUntil(async () => (await bibliographies("reading"))[0]?.entries[0]?.text === watson, {
+      timeoutMsg: "reading view never showed the saved short reference",
+    });
+    expect(await savedNote("reading")).toBe(NOTICE);
+    expect((await citationLabels("reading"))[0]).toBe(`[1] ${watson} (saved on this device)`);
+    await setMode("live");
 
     fakeZotero().online = true;
     // Clicking the status bar item pings Zotero and retries what failed, without a reload.
@@ -68,7 +84,7 @@ describe("Zotero closed", function () {
       await browser.waitUntil(async () => ((await bibliographies("live"))[0]?.entries[0]?.text ?? "").startsWith("Watson, Crick."), {
         timeoutMsg: "the note never redrew with the saved copy",
       });
-      expect(await savedNote("live")).toBe("Showing short references saved on this device.");
+      expect(await savedNote("live")).toBe(NOTICE);
     } finally {
       await browser.executeObsidian(({ app }) => {
         const plugin = (app as any).plugins.plugins.zite;
