@@ -1,5 +1,5 @@
 import { type ItemRef, itemId } from "./citations.ts";
-import { ZoteroError, type ZoteroItem, isUnavailable } from "./csl.ts";
+import { ZoteroError, type ZoteroItem, isUnavailable, onlyUnreachable } from "./csl.ts";
 
 export interface ItemSource<T = ZoteroItem> {
   fetch(refs: ItemRef[]): Promise<Map<string, T>>;
@@ -238,7 +238,7 @@ export class ItemCache<T = ZoteroItem> {
   private markFailed(batch: ItemRef[], e: unknown): void {
     const error = e instanceof ZoteroError ? e.message : String(e);
     const unavailable = isUnavailable(e);
-    const unreachable = e instanceof ZoteroError && e.kind === "unreachable";
+    const unreachable = onlyUnreachable(e);
     const ids = new Set<string>();
     for (const ref of batch) {
       const id = itemId(ref);

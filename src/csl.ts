@@ -47,6 +47,8 @@ export class ZoteroError extends Error {
   kind: ZoteroErrorKind;
   /** The HTTP status Zotero answered with, for "http" errors where known */
   status?: number;
+  /** What zotero.org said, when this error stands for the app and the web both failing */
+  web?: ZoteroError;
   constructor(message: string, kind: ZoteroErrorKind = "http", status?: number) {
     super(message);
     this.kind = kind;
@@ -57,6 +59,16 @@ export class ZoteroError extends Error {
 /** True when the error means Zotero cannot be used right now, rather than one bad request. */
 export function isUnavailable(e: unknown): e is ZoteroError {
   return e instanceof ZoteroError && e.kind !== "http";
+}
+
+/**
+ * True when Zotero simply didn't answer (closed, offline, timed out): nothing for the person to fix,
+ * only to wait out. A refusal (a key, a style, a group the key can't read) is false, also when it
+ * came from zotero.org standing in for a closed app.
+ */
+export function onlyUnreachable(e: unknown): boolean {
+  if (!(e instanceof ZoteroError) || e.kind !== "unreachable") return false;
+  return e.web === undefined || onlyUnreachable(e.web);
 }
 
 function firstAuthor(csl: CslItem): string {

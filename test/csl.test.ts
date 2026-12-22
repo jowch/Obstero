@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { articleLink, linkText, shortReference, year } from "../src/csl.ts";
+import { ZoteroError, articleLink, linkText, onlyUnreachable, shortReference, year } from "../src/csl.ts";
+import { bothFailed } from "../src/router.ts";
 
 test("link text is first author, journal abbreviation, year", () => {
   assert.equal(
@@ -76,4 +77,21 @@ test("short reference keeps a title's own end mark and leaves out empty parts", 
     "WHO. Is it safe? 1999.",
   );
   assert.equal(shortReference({ id: "x" }), "Untitled.");
+});
+
+test("only Zotero not answering is something to wait out; a refusal, also from zotero.org, is to fix", () => {
+  assert.equal(onlyUnreachable(new ZoteroError("Could not reach Zotero.", "unreachable")), true);
+  assert.equal(onlyUnreachable(new ZoteroError("Zotero returned 400: unknown style", "http")), false);
+  assert.equal(onlyUnreachable(new ZoteroError("Turn on the local API.", "api-off")), false);
+  assert.equal(onlyUnreachable(bothFailed(new ZoteroError("Could not reach Zotero's web API.", "unreachable"))), true);
+  for (const web of [
+    new ZoteroError("Zotero's web API refused the API key.", "api-off"),
+    new ZoteroError("Your Zotero API key can't read this group library.", "http", 403),
+    new ZoteroError("Zotero's web API returned 400: Invalid style", "http", 400),
+  ]) {
+    const both = bothFailed(web) as ZoteroError;
+    assert.equal(both.kind, "unreachable", "still retried when the app is back");
+    assert.equal(onlyUnreachable(both), false, web.message);
+  }
+  assert.equal(onlyUnreachable(new Error("boom")), false);
 });

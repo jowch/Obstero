@@ -182,7 +182,9 @@ export class Router {
 /** Both the app and the web failed: Zotero counts as unavailable, and is tried again when the app is back. */
 export function bothFailed(web: unknown): unknown {
   if (!(web instanceof ZoteroError)) return web;
-  return new ZoteroError(`The Zotero app isn't reachable, and reading from zotero.org failed too: ${web.message}`, "unreachable");
+  const both = new ZoteroError(`The Zotero app isn't reachable, and reading from zotero.org failed too: ${web.message}`, "unreachable");
+  both.web = web;
+  return both;
 }
 
 /** The longest pause the web API may ask for that Zite waits out rather than failing at once. */
