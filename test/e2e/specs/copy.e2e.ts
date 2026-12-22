@@ -65,17 +65,6 @@ describe("Copy with citations", function () {
     // Through Electron, because the web clipboard needs focus, which the last test's browser may still have.
     await browser.execute(() => (window as any).require("electron").clipboard.writeText("not copied yet"));
     await obsidianPage.openFile("Copying.md");
-    await browser.execute(() => {
-      const w = window as any;
-      if (w.warned) return;
-      w.warned = [];
-      const warn = console.warn;
-      console.warn = (...args: any[]) => { w.warned.push(args.map((x) => (x instanceof Error ? `${x.message} ${JSON.stringify(x)}` : String(x))).join(" ")); warn(...args); };
-    });
-  });
-  afterEach(async function () {
-    const t = await browser.execute(() => (window as any).warned);
-    console.log("PROBE", this.currentTest?.title, JSON.stringify(t));
   });
 
   async function copy(): Promise<void> {
