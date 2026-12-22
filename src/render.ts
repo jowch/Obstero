@@ -44,7 +44,7 @@ const STATUS: Record<ItemState, string> = {
 const SAVED_STATUS = " (saved on this device)";
 const SAVED_NOTICE = "Short references saved on this device, until Zotero can format them in your citation style.";
 /** Stands in for both the error and SAVED_NOTICE when Zotero is merely out of reach. */
-const OFFLINE_NOTICE = "Zotero isn't answering, so these are short references saved on this device.";
+const OFFLINE_NOTICE = "Zotero isn't answering, so these are short references saved on this device, not in your citation style.";
 
 /**
  * What stands in for an entry Zotero hasn't formatted: the short reference this device keeps, else

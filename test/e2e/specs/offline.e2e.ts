@@ -10,7 +10,7 @@ async function statusBar(): Promise<string | null> {
   });
 }
 
-const NOTICE = "Zotero isn't answering, so these are short references saved on this device.";
+const NOTICE = "Zotero isn't answering, so these are short references saved on this device, not in your citation style.";
 const REFUSED_NOTICE = "Short references saved on this device, until Zotero can format them in your citation style.";
 
 async function citationLabels(mode: Mode): Promise<(string | null)[]> {
