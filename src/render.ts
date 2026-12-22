@@ -40,11 +40,28 @@ const STATUS: Record<ItemState, string> = {
   failed: " (could not load from Zotero)",
 };
 
+/** Said of a saved short reference where nothing else says it isn't the chosen style. */
+const SAVED_STATUS = " (saved on this device)";
+const SAVED_NOTICE = "Short references saved on this device, until Zotero can format them in your citation style.";
+
+/**
+ * What stands in for an entry Zotero hasn't formatted: the short reference this device keeps, else
+ * the citing link's text, with a note of why. A failed entry with a saved reference says it's saved
+ * (`failedSaved`) rather than "could not load"; the bibliography says that once, above the list.
+ */
+function unformatted(ref: ItemRef, cache: ItemCache, fallback: string, failedSaved: string): { text: string; status: string } {
+  const state = cache.state(ref);
+  const saved = cache.savedText(ref);
+  if (saved) return { text: saved, status: state === "failed" ? failedSaved : STATUS[state] };
+  return { text: fallback, status: STATUS[state] };
+}
+
 function tooltipText(ref: ItemRef, marker: string, cache: ItemCache, fallback: string): string {
   const prefix = marker ? `${marker} ` : "";
   const item = cache.get(ref);
   if (item?.bibHtml) return prefix + plainText(item.bibHtml);
-  return `${prefix}${fallback}${STATUS[cache.state(ref)]}`;
+  const { text, status } = unformatted(ref, cache, fallback, SAVED_STATUS);
+  return `${prefix}${text}${status}`;
 }
 
 /** Citations Zotero has returned so far for the note's items. */
@@ -294,6 +311,10 @@ export function renderBibliography(
   const errors = new Set(index.items.map((r) => cache.error(r)).filter((e): e is string => e !== undefined));
   errors.forEach((text) => root.createDiv({ cls: "zite-bibliography-error", text }));
   const fallback = fallbackTexts(index);
+  const linkText = (ref: ItemRef) => fallback.get(itemId(ref)) ?? ref.key;
+  if (index.items.some((r) => cache.state(r) === "failed" && cache.savedText(r))) {
+    root.createDiv({ cls: "zite-bibliography-saved", text: SAVED_NOTICE });
+  }
   const marker = bibliographyMarker(format, styleCitations(index, cache));
   const list = root.createEl("ol", { cls: "zite-bibliography-list" });
   // A style that cites by author or note lists entries without numbers, alphabetically.
@@ -301,7 +322,7 @@ export function renderBibliography(
   if (!marker) {
     const sortText = (ref: ItemRef) => {
       const html = cache.get(ref)?.bibHtml;
-      return html ? plainText(html) : (fallback.get(itemId(ref)) ?? ref.key);
+      return html ? plainText(html) : unformatted(ref, cache, linkText(ref), "").text;
     };
     const keyed = entries.map((e) => ({ ...e, text: sortText(e.ref) }));
     keyed.sort((a, b) => a.text.localeCompare(b.text));
@@ -326,8 +347,9 @@ export function renderBibliography(
     if (item?.bibHtml) {
       body.appendChild(sanitizeHTMLToDom(item.bibHtml));
     } else {
-      body.setText(fallback.get(itemId(ref)) ?? ref.key);
-      body.createSpan({ cls: "zite-bibliography-status", text: STATUS[cache.state(ref)] });
+      const { text, status } = unformatted(ref, cache, linkText(ref), "");
+      body.setText(text);
+      if (status) body.createSpan({ cls: "zite-bibliography-status", text: status });
     }
     const links = li.createSpan({ cls: "zite-bibliography-links" });
     const article = item ? articleLink(item.csl) : null;
