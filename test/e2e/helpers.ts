@@ -45,7 +45,9 @@ export async function waitForBibliography(mode: Mode): Promise<void> {
         const scroller = root?.querySelector(".cm-scroller");
         if (scroller) scroller.scrollTop = scroller.scrollHeight;
         const bib = root?.querySelector(".zite-bibliography");
-        return !!bib && !bib.querySelector(".zite-bibliography-status") && bib.querySelectorAll("li").length > 0;
+        // A saved short reference stands in for a failed entry without a status: not formatted either.
+        const unformatted = bib?.querySelector(".zite-bibliography-status, .zite-bibliography-saved");
+        return !!bib && !unformatted && bib.querySelectorAll("li").length > 0;
       }, VIEW[mode]),
     { timeout: 10000, timeoutMsg: "bibliography never finished loading" },
   ).catch(async (err: Error) => {

@@ -7,6 +7,7 @@ import {
   Plugin,
   PluginSettingTab,
   Setting,
+  debounce,
   type SettingDefinitionItem,
   TFile,
   type TextComponent,
@@ -23,6 +24,7 @@ import { CopyRefusedError, copyTypes, writeHtml } from "./clipboard.ts";
 import { SLICE_MIME } from "./docsclip.ts";
 import { type DocsClipResult, EXPORT_CLASS, type ExportOptions, buildDocsClip, buildTransferDocument, exportToGoogleDocs } from "./export.ts";
 import { ZoteroCache } from "./zoterocache.ts";
+import { shortReference } from "./csl.ts";
 import { idbStore } from "./idbstore.ts";
 import { CitationModal } from "./modal.ts";
 import {
@@ -146,6 +148,14 @@ export default class ZitePlugin extends Plugin {
     const vaultId = (this.app as unknown as { appId?: string }).appId ?? this.app.vault.getName();
     this.libraryStore = idbStore(`zite-cache-${vaultId}`);
     this.library = new ZoteroCache(() => this.client.cacheServer(), this.libraryStore);
+    // With Zotero out of reach (offline on a phone, say), references come from the search cache.
+    this.cache.savedText = (ref) => {
+      const csl = this.library.paper(ref);
+      return csl ? shortReference(csl) : undefined;
+    };
+    // The saved copy loads after notes first draw: redraw the notes whose entries failed meanwhile,
+    // and only those. A fill changes the cache many times, so wait for a pause.
+    this.register(this.library.onChange(debounce(() => this.cache.refreshFailed(), 500, true)));
     // Read the saved copy and bring it up to date once Obsidian has started, off its startup path.
     this.app.workspace.onLayoutReady(() => void this.library.refresh().catch(() => {}));
 

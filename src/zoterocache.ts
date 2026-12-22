@@ -257,6 +257,11 @@ export class ZoteroCache {
     return this.libraries.get(ref.groupId ?? "")?.entries.get(ref.key);
   }
 
+  /** A paper's saved CSL fields (the compact set), if the cache holds it. */
+  paper(ref: { groupId: string | null; key: string }): CslItem | undefined {
+    return this.libraries.get(ref.groupId ?? "")?.record.papers.records.get(ref.key)?.csl;
+  }
+
   get size(): number {
     let n = 0;
     for (const lib of this.libraries.values()) n += lib.entries.size;

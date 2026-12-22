@@ -306,6 +306,8 @@ describe("ZoteroCache", () => {
     const [hit] = cache.search("group paper");
     assert.equal(hit.libraryName, "Lab group");
     assert.equal(hit.ref.groupId, "4711");
+    assert.equal(cache.paper({ groupId: "4711", key: "GROUP001" })?.title, "Group paper");
+    assert.equal(cache.paper({ groupId: null, key: "GROUP001" }), undefined);
     server.groupNames.clear();
     await cache.refresh();
     assert.deepEqual(cache.search("group paper"), []);
