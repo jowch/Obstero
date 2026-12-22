@@ -12,7 +12,7 @@ Each pull request that changes what users see or do adds a line under **Unreleas
 
 ### Changed
 
-- When Zotero can't be reached (offline on your phone, say), **References** shows a short reference for each paper from the copy of your library kept on this device, such as "Watson, Crick. Molecular Structure of Nucleic Acids. Nature (1953).", instead of "could not load from Zotero". A line under the heading says so, as does a citation's tooltip, and the entries switch to your citation style once Zotero answers. The same short references stand in for a moment while entries load. Papers the copy doesn't hold still show their link text. ([#49])
+- When Zotero can't be reached (offline on your phone, say), **References** shows a short reference for each paper from the copy of your library kept on this device, such as "Watson, Crick. Molecular Structure of Nucleic Acids. Nature (1953).", instead of "could not load from Zotero". One quiet line under the heading says Zotero isn't answering and these are saved references, in place of a red error (an error you need to fix, such as a refused API key, stays red, even when the Zotero app is closed; [#51]), a citation's tooltip says so too, and the entries switch to your citation style once Zotero answers. The same short references stand in for a moment while entries load. Papers the copy doesn't hold still show their link text. ([#49])
 
 ### Fixed
 
@@ -128,3 +128,4 @@ These matter only if you installed a development build.
 [#49]: https://github.com/jowch/Zite/pull/49
 [#50]: https://github.com/jowch/Zite/pull/50
 [#48]: https://github.com/jowch/Zite/pull/48
+[#51]: https://github.com/jowch/Zite/pull/51

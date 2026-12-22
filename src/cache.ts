@@ -1,5 +1,5 @@
 import { type ItemRef, itemId } from "./citations.ts";
-import { ZoteroError, type ZoteroItem, isUnavailable } from "./csl.ts";
+import { ZoteroError, type ZoteroItem, isUnavailable, onlyUnreachable } from "./csl.ts";
 
 export interface ItemSource<T = ZoteroItem> {
   fetch(refs: ItemRef[]): Promise<Map<string, T>>;
@@ -16,7 +16,7 @@ export class ItemCache<T = ZoteroItem> {
   /** Items Zotero answered for but did not return */
   private missing = new Set<string>();
   /** Items whose fetch failed, with the error, held until retryFailed() or clear() */
-  private failed = new Map<string, { ref: ItemRef; error: string; unavailable: boolean }>();
+  private failed = new Map<string, { ref: ItemRef; error: string; unavailable: boolean; unreachable: boolean }>();
   /** Refused items (not Zotero being away) already retried once; they wait for clear() now */
   private retriedRefused = new Set<string>();
   private pending = new Set<string>();
@@ -76,6 +76,14 @@ export class ItemCache<T = ZoteroItem> {
   /** Why the item's fetch failed, if it did. */
   error(ref: ItemRef): string | undefined {
     return this.failed.get(itemId(ref))?.error;
+  }
+
+  /**
+   * True if the item's fetch failed only because Zotero didn't answer (closed, offline, timed out),
+   * not for something the person can fix, such as a refused key or style.
+   */
+  unreachable(ref: ItemRef): boolean {
+    return this.failed.get(itemId(ref))?.unreachable ?? false;
   }
 
   state(ref: ItemRef): ItemState {
@@ -230,12 +238,13 @@ export class ItemCache<T = ZoteroItem> {
   private markFailed(batch: ItemRef[], e: unknown): void {
     const error = e instanceof ZoteroError ? e.message : String(e);
     const unavailable = isUnavailable(e);
+    const unreachable = onlyUnreachable(e);
     const ids = new Set<string>();
     for (const ref of batch) {
       const id = itemId(ref);
       ids.add(id);
       this.pending.delete(id);
-      this.failed.set(id, { ref, error, unavailable });
+      this.failed.set(id, { ref, error, unavailable, unreachable });
     }
     this.notify(ids);
   }

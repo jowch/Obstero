@@ -31,6 +31,8 @@ export class FakeZotero {
   delayMs = 0;
   /** Extra wait for formatted entries only, as when Zotero has just started: pings answer at once. */
   bibDelayMs = 0;
+  /** If set, the HTTP status formatted requests are refused with, as for a style Zotero doesn't know */
+  bibStatus = 0;
 
   async start(port = PORT): Promise<void> {
     this.server = createServer((req, res) => void this.handle(req, res));
@@ -60,6 +62,7 @@ export class FakeZotero {
     this.online = true;
     this.delayMs = 0;
     this.bibDelayMs = 0;
+    this.bibStatus = 0;
   }
 
   /** Edits an item's title as a Zotero 10 save would: the item and library versions move on. */
@@ -87,6 +90,12 @@ export class FakeZotero {
     }
     if (this.delayMs) await new Promise((r) => setTimeout(r, this.delayMs));
     if (this.bibDelayMs && params.include?.includes("bib")) await new Promise((r) => setTimeout(r, this.bibDelayMs));
+    if (this.bibStatus && params.include?.includes("bib")) {
+      entry.status = this.bibStatus;
+      res.writeHead(this.bibStatus, { "Content-Type": "text/plain" });
+      res.end("Invalid style");
+      return;
+    }
     const answer = this.route(url.pathname, params, req.headers);
     entry.status = answer.status;
     res.writeHead(answer.status, {

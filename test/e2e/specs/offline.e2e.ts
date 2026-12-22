@@ -10,7 +10,8 @@ async function statusBar(): Promise<string | null> {
   });
 }
 
-const NOTICE = "Short references saved on this device, until Zotero can format them in your citation style.";
+const NOTICE = "Zotero isn't answering, so these are short references saved on this device, not in your citation style.";
+const REFUSED_NOTICE = "Short references saved on this device, until Zotero can format them in your citation style.";
 
 async function citationLabels(mode: Mode): Promise<(string | null)[]> {
   return browser.execute((sel) => [...document.querySelectorAll(`${sel} .zite-cite`)].map((el) => el.getAttribute("aria-label")), VIEW[mode]);
@@ -40,6 +41,8 @@ describe("Zotero closed", function () {
       timeoutMsg: "the first entry never showed the saved short reference",
     });
     expect(await savedNote("live")).toBe(NOTICE);
+    // That one quiet line stands in for the red error: there's nothing to fix, only to wait for.
+    expect(await bibliographyError()).toBeNull();
     // Nothing formatted means no Article link yet.
     expect((await bibliographies("live"))[0].entries[0].links).toEqual(["Zotero"]);
     // The citation's tooltip, away from the notice, says the reference is a saved one.
@@ -101,13 +104,13 @@ describe("Zotero closed", function () {
     fakeZotero().online = false;
     await openNote("Citations.md", "live", { waitForEntries: false });
     await browser.waitUntil(async () => (await statusBar()) === "Zotero offline");
-    await browser.waitUntil(async () => (await bibliographyError()) !== null, { timeoutMsg: "no error while offline" });
+    await browser.waitUntil(async () => (await savedNote("live")) === NOTICE, { timeoutMsg: "no offline notice" });
     // Zotero is back, but slow to format, as just after it starts.
     fakeZotero().bibDelayMs = 3000;
     fakeZotero().online = true;
     await browser.execute(() => document.querySelector<HTMLElement>(".zite-status")!.click());
     await browser.waitUntil(async () => (await statusBar()) === null, { timeout: 2000, timeoutMsg: "the status bar stayed offline" });
-    await browser.waitUntil(async () => (await bibliographyError()) === null, {
+    await browser.waitUntil(async () => (await savedNote("live")) === null && (await bibliographyError()) === null, {
       timeout: 1500,
       timeoutMsg: "the bibliography kept saying Zotero can't be reached after the status bar cleared",
     });
@@ -126,6 +129,16 @@ describe("Zotero closed", function () {
       timeoutMsg: "the saved short references didn't come back after the style change",
     });
     expect((await bibliographies("reading"))[0].entries[0].text).not.toContain("(loading…)");
+  });
+
+  it("keeps a refusal red beside the saved short references, since it needs fixing", async function () {
+    fakeZotero().bibStatus = 400;
+    await openNote("Citations.md", "live", { waitForEntries: false });
+    await browser.waitUntil(async () => (await savedNote("live")) === REFUSED_NOTICE, {
+      timeoutMsg: "the saved-references notice for a refusal never showed",
+    });
+    expect(await bibliographyError()).not.toBeNull();
+    expect((await bibliographies("live"))[0].entries[0].text).toMatch(/^Watson, Crick\./);
   });
 
   it("recovers on window focus as well", async function () {

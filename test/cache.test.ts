@@ -59,6 +59,7 @@ test("a failed fetch is labelled failed, not missing, and held until retryFailed
   await flushMicrotasks();
   assert.equal(cache.state(ref("AAAAAAAA")), "failed");
   assert.equal(cache.error(ref("AAAAAAAA")), "Could not reach Zotero.");
+  assert.equal(cache.unreachable(ref("AAAAAAAA")), true);
   assert.equal(updates, 1);
   let redrawn: string[] = [];
   const off = cache.onUpdate((ids) => (redrawn = [...ids]));
@@ -98,6 +99,7 @@ test("a refused request is retried once, not again; outcomes are reported after 
   src.calls[0].reject(err);
   await flushMicrotasks();
   assert.deepEqual(seen, [[err, "failed"]], "the listener sees the item already marked failed");
+  assert.equal(cache.unreachable(ref("AAAAAAAA")), false, "a refusal is something to fix, not to wait out");
   cache.retryFailed();
   mock.timers.tick(30);
   assert.equal(src.calls.length, 2, "one retry, in case the refusal was passing");
