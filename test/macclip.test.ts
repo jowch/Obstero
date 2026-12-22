@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DOCS_ORIGIN, encodeWebKitCustomData } from "../src/webkitclip.ts";
+import { DOCS_ORIGIN, encodeFirefoxCustomData, encodeWebKitCustomData } from "../src/macclip.ts";
 
 const SLICE = "application/x-vnd.google-docs-document-slice-clip+wrapped";
 
@@ -28,5 +28,15 @@ test("Latin-1 strings are one byte a character; others are UTF-16LE; the type or
       01000000 01 62  01000000 00 cf25
       0200000000000000
       01000000 01 61  01000000 01 62`),
+  );
+});
+
+test("Firefox: each type is a 1, then two strings with big-endian byte lengths in UTF-16LE; a 0 ends it", () => {
+  assert.deepEqual(
+    encodeFirefoxCustomData([["a", "é●"], ["bc", ""]]),
+    hex(`
+      00000001 00000002 6100 00000004 e900 cf25
+      00000001 00000004 62006300 00000000
+      00000000`),
   );
 });

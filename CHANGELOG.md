@@ -6,6 +6,10 @@ Each pull request that changes what users see or do adds a line under **Unreleas
 
 ## [Unreleased]
 
+### Added
+
+- On macOS, **Copy with citations** now pastes into Google Docs in Firefox with live Zotero citations, as it already did in Chrome and Safari. Firefox on Windows and Linux still gets only the text and formatting. ([#48])
+
 ### Changed
 
 - When Zotero can't be reached (offline on your phone, say), **References** shows a short reference for each paper from the copy of your library kept on this device, such as "Watson, Crick. Molecular Structure of Nucleic Acids. Nature (1953).", instead of "could not load from Zotero". A line under the heading says so, as does a citation's tooltip, and the entries switch to your citation style once Zotero answers. The same short references stand in for a moment while entries load. Papers the copy doesn't hold still show their link text. ([#49])
@@ -123,3 +127,4 @@ These matter only if you installed a development build.
 [#45]: https://github.com/jowch/Zite/pull/45
 [#49]: https://github.com/jowch/Zite/pull/49
 [#50]: https://github.com/jowch/Zite/pull/50
+[#48]: https://github.com/jowch/Zite/pull/48

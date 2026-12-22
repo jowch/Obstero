@@ -620,36 +620,42 @@ export default class ZitePlugin extends Plugin {
       `then choose Zotero → Refresh to format and number the citations.`;
     if (result.missing.length) msg += `\n\nNot found in Zotero, left out: ${result.missing.join("; ")}`;
     msg += withoutPageNote(result.withoutPage);
-    // Chromium's copy is invisible to Safari, so on macOS add the entry Safari reads. The
+    // Safari and Firefox can't read Docs' slice from Chromium's copy, so on macOS add the entries they read. The
     // clipboard is rewritten while that runs, so say "Copied" only once it's done.
-    const addForSafari = async (): Promise<boolean> => {
+    const addForOtherBrowsers = async (): Promise<boolean> => {
       // Runs osascript through Node: loaded only here, so Zite runs on mobile. The guard must be
       // this function's first statement, in this form, for the directory's lint to see it.
       if (!Platform.isDesktop) return true;
       if (!Platform.isMacOS) return true;
       try {
-        const [{ DOCS_ORIGIN, WEBKIT_CUSTOM_TYPE, addMacPasteboardType, encodeWebKitCustomData }, childProcess] = await Promise.all([
-          import("./webkitclip.ts"),
+        const [mac, childProcess] = await Promise.all([
+          import("./macclip.ts"),
           import("child_process"),
         ]);
-        const bytes = encodeWebKitCustomData(DOCS_ORIGIN, [
+        const safari = mac.encodeWebKitCustomData(mac.DOCS_ORIGIN, [
           ["text/plain", null],
           [SLICE_MIME, result.slice],
           ["text/html", result.html],
         ]);
-        return await addMacPasteboardType(childProcess.execFile, WEBKIT_CUSTOM_TYPE, bytes, plain);
+        const firefox = mac.encodeFirefoxCustomData([[SLICE_MIME, result.slice]]);
+        const entries: [string, Uint8Array][] = [
+          [mac.WEBKIT_CUSTOM_TYPE, safari],
+          [mac.FIREFOX_CUSTOM_TYPE, firefox],
+        ];
+        await mac.addMacPasteboardTypes(childProcess.execFile, entries, plain);
+        return true;
       } catch (err) {
-        console.warn("Zite: couldn't add Safari's clipboard data", err);
+        console.warn("Zite: couldn't add Safari's and Firefox's clipboard data", err);
         return false;
       }
     };
     const finish = async () => {
-      // The Safari step usually takes well under a second, but can take longer on a busy Mac.
+      // This step usually takes well under a second, but can take longer on a busy Mac.
       const working = Platform.isMacOS ? new Notice("Copying…", 0) : null;
-      const safari = await addForSafari();
+      const added = await addForOtherBrowsers();
       working?.hide();
       new Notice(
-        safari ? msg : `${msg}\n\nIn Safari the citations won't link: the copy for Safari couldn't be added.`,
+        added ? msg : `${msg}\n\nIn Safari and Firefox the citations won't link: the copy for them couldn't be added.`,
         15000,
       );
     };
