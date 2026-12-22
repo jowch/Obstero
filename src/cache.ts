@@ -62,9 +62,9 @@ export class ItemCache<T = ZoteroItem> {
     return this.pending.has(itemId(ref));
   }
 
-  /** True while some item's fetch has failed, for whatever reason. */
-  hasFailures(): boolean {
-    return this.failed.size > 0;
+  /** Re-renders views citing items whose fetch failed, without refetching; none if nothing failed. */
+  refreshFailed(): void {
+    if (this.failed.size) this.notify(new Set(this.failed.keys()));
   }
 
   /** True while some item is held because Zotero could not be reached. */

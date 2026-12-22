@@ -59,8 +59,13 @@ test("a failed fetch is labelled failed, not missing, and held until retryFailed
   await flushMicrotasks();
   assert.equal(cache.state(ref("AAAAAAAA")), "failed");
   assert.equal(cache.error(ref("AAAAAAAA")), "Could not reach Zotero.");
-  assert.equal(cache.hasFailures(), true);
   assert.equal(updates, 1);
+  let redrawn: string[] = [];
+  const off = cache.onUpdate((ids) => (redrawn = [...ids]));
+  cache.refreshFailed();
+  assert.deepEqual(redrawn, ["user/AAAAAAAA", "user/BBBBBBBB"], "only the failed items redraw");
+  off();
+  updates = 1;
   cache.request([ref("AAAAAAAA")]);
   mock.timers.tick(60000);
   assert.equal(src.calls.length, 1, "no request and no timer while failed");
@@ -74,8 +79,9 @@ test("a failed fetch is labelled failed, not missing, and held until retryFailed
   await flushMicrotasks();
   assert.equal(cache.state(ref("AAAAAAAA")), "loaded");
   assert.equal(cache.error(ref("AAAAAAAA")), undefined);
-  assert.equal(cache.hasFailures(), false);
   assert.equal(updates, 2);
+  cache.refreshFailed();
+  assert.equal(updates, 2, "nothing failed, nothing redraws");
   cache.retryFailed();
   mock.timers.tick(30);
   assert.equal(src.calls.length, 2, "nothing left to retry");

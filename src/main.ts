@@ -153,16 +153,9 @@ export default class ZitePlugin extends Plugin {
       const csl = this.library.paper(ref);
       return csl ? shortReference(csl) : undefined;
     };
-    // The saved copy loads after notes first draw: redraw those whose entries failed meanwhile.
-    // A fill changes the cache many times, so wait for a pause.
-    const redrawFailed = debounce(
-      () => {
-        if (this.cache.hasFailures()) this.cache.refresh();
-      },
-      500,
-      true,
-    );
-    this.register(this.library.onChange(redrawFailed));
+    // The saved copy loads after notes first draw: redraw the notes whose entries failed meanwhile,
+    // and only those. A fill changes the cache many times, so wait for a pause.
+    this.register(this.library.onChange(debounce(() => this.cache.refreshFailed(), 500, true)));
     // Read the saved copy and bring it up to date once Obsidian has started, off its startup path.
     this.app.workspace.onLayoutReady(() => void this.library.refresh().catch(() => {}));
 
