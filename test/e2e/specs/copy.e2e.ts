@@ -54,13 +54,27 @@ async function waitForCopied(): Promise<void> {
       throw new Error(`Zite never said it copied. Notices showing: ${JSON.stringify(await notices())}`);
     });
   // Shown when the extra clipboard entries for Safari and Firefox couldn't be added on macOS.
-  expect(await notices()).not.toContain("Safari");
+  if ((await notices()).includes("Safari")) {
+    throw new Error(`Zite couldn't add the macOS clipboard entries: ${await browser.execute(() => (window as any).warnings.join("\n"))}`);
+  }
 }
 
 describe("Copy with citations", function () {
   beforeEach(async function () {
     await resetAll();
     await browser.execute(() => document.querySelectorAll(".notice").forEach((el) => el.remove()));
+    // Zite logs why the macOS clipboard step failed; keep it to say so if a test fails on that.
+    await browser.execute(() => {
+      const w = window as any;
+      if (!w.warnings) {
+        const warn = console.warn;
+        console.warn = (...args: unknown[]) => {
+          w.warnings.push(args.map(String).join(" "));
+          warn(...args);
+        };
+      }
+      w.warnings = [];
+    });
     // Something else on the clipboard, so a copy that does nothing can't pass on the last test's.
     // Through Electron, because the web clipboard needs focus, which the last test's browser may still have.
     await browser.execute(() => (window as any).require("electron").clipboard.writeText("not copied yet"));

@@ -117,7 +117,7 @@ export function addMacPasteboardTypes(
   return new Promise((resolve, reject) => {
     const child = execFile("osascript", ["-l", "JavaScript", "-e", ADD_TYPES_SCRIPT], { timeout: 20000 }, (err, stdout) => {
       const result = String(stdout).trim();
-      if (err) reject(err);
+      if (err) reject(new Error(err.message));
       else if (result === "ok") resolve();
       else reject(new Error(`the clipboard step answered "${result}"`));
     });
