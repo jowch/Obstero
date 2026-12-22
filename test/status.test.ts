@@ -156,8 +156,13 @@ test("wiring: going offline and back online retries failed items", async () => {
   fetches[0].reject(unreachable());
   await flushMicrotasks();
   assert.equal(status.state, "offline");
+  let redrawn: string[] = [];
+  cache.onUpdate((ids) => (redrawn = [...ids]));
   ping.up = true;
   await status.check();
+  assert.deepEqual(redrawn, ["user/AAAAAAAA"], "notes citing the item redraw at once, without the old error");
+  assert.equal(cache.state({ groupId: null, key: "AAAAAAAA" }), "loading");
+  assert.equal(cache.error({ groupId: null, key: "AAAAAAAA" }), undefined);
   await advance(30);
   assert.equal(fetches.length, 2, "coming back online retried the failed item");
   disconnect();
@@ -174,10 +179,12 @@ test("wiring: a fetch that times out while the ping succeeds is retried on a bac
   await flushMicrotasks();
   assert.equal(ping.calls, 2, "the failure asked for a ping");
   assert.equal(status.state, "online", "the ping, not the fetch, decides");
+  const versionBefore = cache.version;
   await advance(4900);
   assert.equal(fetches.length, 1);
   await advance(200);
   assert.equal(fetches.length, 2, "retried after 5 s, as after Zotero restarts");
+  assert.equal(cache.version, versionBefore, "a backoff retry redraws nothing");
   fetches[1].reject(unreachable());
   await advance(9900);
   assert.equal(fetches.length, 2);

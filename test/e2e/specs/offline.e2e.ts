@@ -1,7 +1,7 @@
 import { browser } from "@wdio/globals";
 import { obsidianPage } from "wdio-obsidian-service";
 import { fakeZotero } from "../fake-zotero.ts";
-import { type Mode, VIEW, bibliographies, citations, openNote, resetAll, setMode, waitForBibliography } from "../helpers.ts";
+import { type Mode, VIEW, bibliographies, citations, openNote, resetAll, setMode, waitForBibliography, withPlugin } from "../helpers.ts";
 
 async function statusBar(): Promise<string | null> {
   return browser.execute(() => {
@@ -18,6 +18,10 @@ async function citationLabels(mode: Mode): Promise<(string | null)[]> {
 
 async function savedNote(mode: Mode): Promise<string | null> {
   return browser.execute((sel) => document.querySelector(`${sel} .zite-bibliography-saved`)?.textContent ?? null, VIEW[mode]);
+}
+
+async function bibliographyError(): Promise<string | null> {
+  return browser.execute(() => document.querySelector(".zite-bibliography-error")?.textContent ?? null);
 }
 
 describe("Zotero closed", function () {
@@ -91,6 +95,37 @@ describe("Zotero closed", function () {
         plugin.cache.savedText = plugin.savedTextForTest;
       });
     }
+  });
+
+  it("stops saying Zotero can't be reached as soon as it answers, while entries still load", async function () {
+    fakeZotero().online = false;
+    await openNote("Citations.md", "live", { waitForEntries: false });
+    await browser.waitUntil(async () => (await statusBar()) === "Zotero offline");
+    await browser.waitUntil(async () => (await bibliographyError()) !== null, { timeoutMsg: "no error while offline" });
+    // Zotero is back, but slow to format, as just after it starts.
+    fakeZotero().bibDelayMs = 3000;
+    fakeZotero().online = true;
+    await browser.execute(() => document.querySelector<HTMLElement>(".zite-status")!.click());
+    await browser.waitUntil(async () => (await statusBar()) === null, { timeout: 2000, timeoutMsg: "the status bar stayed offline" });
+    await browser.waitUntil(async () => (await bibliographyError()) === null, {
+      timeout: 1500,
+      timeoutMsg: "the bibliography kept saying Zotero can't be reached after the status bar cleared",
+    });
+    expect((await bibliographies("live"))[0].entries[0].text).toContain("(loading…)");
+    await waitForBibliography("live");
+  });
+
+  it("keeps the saved short references through a style change while offline", async function () {
+    fakeZotero().online = false;
+    await openNote("Citations.md", "reading", { waitForEntries: false });
+    const startsWithWatson = async () => ((await bibliographies("reading"))[0]?.entries[0]?.text ?? "").startsWith("Watson, Crick.");
+    await browser.waitUntil(startsWithWatson, { timeoutMsg: "no saved short reference before the style change" });
+    await withPlugin("setStyle", "apa");
+    // The style change forgets every entry and asks again; offline, the saved references come back.
+    await browser.waitUntil(async () => (await startsWithWatson()) && (await savedNote("reading")) === NOTICE, {
+      timeoutMsg: "the saved short references didn't come back after the style change",
+    });
+    expect((await bibliographies("reading"))[0].entries[0].text).not.toContain("(loading…)");
   });
 
   it("recovers on window focus as well", async function () {

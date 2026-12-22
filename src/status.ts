@@ -159,7 +159,10 @@ export function connectCacheToStatus<T>(cache: ItemCache<T>, status: ZoteroStatu
     }
   });
   const offChange = status.onChange((state) => {
-    if (state === "online") cache.retryFailed();
+    // Redraw what's retried, so a note stops saying Zotero can't be reached once the status says it
+    // can: it shows the items loading instead. Only here, not on each backoff step, whose
+    // "did not answer" error stays true until the answer comes.
+    if (state === "online") cache.refresh(cache.retryFailed());
   });
   return () => {
     disposed = true;
