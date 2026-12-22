@@ -12,7 +12,7 @@ Each pull request that changes what users see or do adds a line under **Unreleas
 
 ### Fixed
 
-- When Zotero comes back, **References** stops saying Zotero can't be reached as soon as the status bar clears, and shows its entries loading. Before, the old error stayed up until the entries arrived, which can take half a minute just after Zotero starts.
+- When Zotero comes back, **References** stops saying Zotero can't be reached as soon as the status bar clears, and shows its entries loading. Before, the old error stayed up until the entries arrived, which can take half a minute just after Zotero starts. ([#50])
 
 ## [0.2.0] - 2026-12-21
 
@@ -122,3 +122,4 @@ These matter only if you installed a development build.
 [#43]: https://github.com/jowch/Zite/pull/43
 [#45]: https://github.com/jowch/Zite/pull/45
 [#49]: https://github.com/jowch/Zite/pull/49
+[#50]: https://github.com/jowch/Zite/pull/50
