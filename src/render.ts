@@ -43,6 +43,8 @@ const STATUS: Record<ItemState, string> = {
 /** Said of a saved short reference where nothing else says it isn't the chosen style. */
 const SAVED_STATUS = " (saved on this device)";
 const SAVED_NOTICE = "Short references saved on this device, until Zotero can format them in your citation style.";
+/** Stands in for both the error and SAVED_NOTICE when Zotero is merely out of reach. */
+const OFFLINE_NOTICE = "Zotero isn't answering, so these are short references saved on this device.";
 
 /**
  * What stands in for an entry Zotero hasn't formatted: the short reference this device keeps, else
@@ -308,13 +310,18 @@ export function renderBibliography(
 ): HTMLElement {
   const root = createDiv({ cls: "zite-bibliography" });
   root.createDiv({ cls: "zite-bibliography-heading", text: heading });
-  const errors = new Set(index.items.map((r) => cache.error(r)).filter((e): e is string => e !== undefined));
-  errors.forEach((text) => root.createDiv({ cls: "zite-bibliography-error", text }));
+  const failed = index.items.filter((r) => cache.state(r) === "failed");
+  const saved = failed.some((r) => cache.savedText(r));
+  if (saved && failed.every((r) => cache.unreachable(r))) {
+    // Nothing to fix, only to wait for: one quiet line rather than a red error and a notice.
+    root.createDiv({ cls: "zite-bibliography-saved", text: OFFLINE_NOTICE });
+  } else {
+    const errors = new Set(failed.map((r) => cache.error(r)).filter((e): e is string => e !== undefined));
+    errors.forEach((text) => root.createDiv({ cls: "zite-bibliography-error", text }));
+    if (saved) root.createDiv({ cls: "zite-bibliography-saved", text: SAVED_NOTICE });
+  }
   const fallback = fallbackTexts(index);
   const linkText = (ref: ItemRef) => fallback.get(itemId(ref)) ?? ref.key;
-  if (index.items.some((r) => cache.state(r) === "failed" && cache.savedText(r))) {
-    root.createDiv({ cls: "zite-bibliography-saved", text: SAVED_NOTICE });
-  }
   const marker = bibliographyMarker(format, styleCitations(index, cache));
   const list = root.createEl("ol", { cls: "zite-bibliography-list" });
   // A style that cites by author or note lists entries without numbers, alphabetically.
