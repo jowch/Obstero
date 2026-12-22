@@ -150,9 +150,13 @@ export class ItemCache<T = ZoteroItem> {
     return refs;
   }
 
-  /** Re-renders without refetching, for display-only setting changes. */
-  refresh(): void {
-    this.notify(null);
+  /**
+   * Re-renders without refetching: every view (display-only setting changes), or only views citing
+   * these items.
+   */
+  refresh(refs?: ItemRef[]): void {
+    if (refs && !refs.length) return;
+    this.notify(refs ? new Set(refs.map(itemId)) : null);
   }
 
   destroy(): void {

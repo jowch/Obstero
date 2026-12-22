@@ -29,6 +29,8 @@ export class FakeZotero {
   online = true;
   /** Added to every answer, to hold states such as "loading" long enough to see. */
   delayMs = 0;
+  /** Extra wait for formatted entries only, as when Zotero has just started: pings answer at once. */
+  bibDelayMs = 0;
 
   async start(port = PORT): Promise<void> {
     this.server = createServer((req, res) => void this.handle(req, res));
@@ -57,6 +59,7 @@ export class FakeZotero {
     this.requests = [];
     this.online = true;
     this.delayMs = 0;
+    this.bibDelayMs = 0;
   }
 
   /** Edits an item's title as a Zotero 10 save would: the item and library versions move on. */
@@ -83,6 +86,7 @@ export class FakeZotero {
       return;
     }
     if (this.delayMs) await new Promise((r) => setTimeout(r, this.delayMs));
+    if (this.bibDelayMs && params.include?.includes("bib")) await new Promise((r) => setTimeout(r, this.bibDelayMs));
     const answer = this.route(url.pathname, params, req.headers);
     entry.status = answer.status;
     res.writeHead(answer.status, {

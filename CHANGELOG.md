@@ -10,6 +10,10 @@ Each pull request that changes what users see or do adds a line under **Unreleas
 
 - When Zotero can't be reached (offline on your phone, say), **References** shows a short reference for each paper from the copy of your library kept on this device, such as "Watson, Crick. Molecular Structure of Nucleic Acids. Nature (1953).", instead of "could not load from Zotero". A line under the heading says so, as does a citation's tooltip, and the entries switch to your citation style once Zotero answers. The same short references stand in for a moment while entries load. Papers the copy doesn't hold still show their link text. ([#49])
 
+### Fixed
+
+- When Zotero comes back, **References** stops saying Zotero can't be reached as soon as the status bar clears, and shows its entries loading. Before, the old error stayed up until the entries arrived, which can take half a minute just after Zotero starts.
+
 ## [0.2.0] - 2026-12-21
 
 ### Added
