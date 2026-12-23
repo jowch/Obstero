@@ -3,6 +3,14 @@ import { obsidianPage } from "wdio-obsidian-service";
 import { fakeZotero } from "../fake-zotero.ts";
 import { type Mode, VIEW, bibliographies, citations, openNote, resetAll, setMode, waitForBibliography, withPlugin } from "../helpers.ts";
 
+/** Lets the startup's own time limit on the saved copy pass first, so it can't end a test's wait early. */
+async function startupWaitOver(): Promise<void> {
+  await browser.waitUntil(async () => browser.executeObsidian(({ app }) => (app as any).plugins.plugins.zite.savedWaitOver === true), {
+    timeout: 20_000,
+    timeoutMsg: "the startup wait on the saved copy never ended",
+  });
+}
+
 async function statusBar(): Promise<string | null> {
   return browser.execute(() => {
     const el = document.querySelector<HTMLElement>(".zite-status");
@@ -96,6 +104,84 @@ describe("Zotero closed", function () {
       await browser.executeObsidian(({ app }) => {
         const plugin = (app as any).plugins.plugins.zite;
         plugin.cache.savedText = plugin.savedTextForTest;
+      });
+    }
+  });
+
+  it("shows no error while the saved copy is still being read at startup, then the quiet line", async function () {
+    fakeZotero().online = false;
+    await startupWaitOver();
+    // As just after Obsidian starts: the saved copy isn't read yet when the first fetch fails.
+    await browser.executeObsidian(({ app }) => {
+      const plugin = (app as any).plugins.plugins.zite;
+      plugin.savedTextForTest = plugin.cache.savedText;
+      plugin.cache.savedText = () => undefined;
+      plugin.library.opened = false;
+      plugin.savedWaitOver = false;
+      // Fetched again from here, while Zotero is away.
+      plugin.cache.clear();
+    });
+    try {
+      await openNote("Citations.md", "live", { waitForEntries: false });
+      await browser.waitUntil(async () => ((await bibliographies("live"))[0]?.entries[0]?.text ?? "") === "Watson, Nature, 1953 (loading…)", {
+        timeoutMsg: "the entry didn't wait as loading for the saved copy",
+      });
+      expect(await bibliographyError()).toBeNull();
+      expect(await savedNote("live")).toBeNull();
+      // One library of the saved copy is in, others not yet: what's saved already shows, as saved.
+      await browser.executeObsidian(({ app }) => {
+        const plugin = (app as any).plugins.plugins.zite;
+        plugin.cache.savedText = plugin.savedTextForTest;
+        plugin.cache.refreshFailed();
+      });
+      await browser.waitUntil(async () => (await savedNote("live")) === NOTICE, { timeoutMsg: "saved references showed without the quiet line" });
+      expect(await bibliographyError()).toBeNull();
+      // The saved copy has been read: the note redraws with it, still without red.
+      await browser.executeObsidian(({ app }) => {
+        const plugin = (app as any).plugins.plugins.zite;
+        plugin.library.opened = true;
+        plugin.library.changed();
+      });
+      await browser.waitUntil(async () => (await savedNote("live")) === NOTICE, { timeoutMsg: "the quiet line never came" });
+      expect(await bibliographyError()).toBeNull();
+    } finally {
+      await browser.executeObsidian(({ app }) => {
+        const plugin = (app as any).plugins.plugins.zite;
+        plugin.cache.savedText = plugin.savedTextForTest;
+        plugin.library.opened = true;
+        plugin.savedWaitOver = true;
+      });
+    }
+  });
+
+  it("stops waiting on a saved copy that never comes, and shows the error", async function () {
+    await startupWaitOver();
+    fakeZotero().online = false;
+    await browser.executeObsidian(({ app }) => {
+      const plugin = (app as any).plugins.plugins.zite;
+      plugin.savedTextForTest = plugin.cache.savedText;
+      plugin.cache.savedText = () => undefined;
+      plugin.library.opened = false;
+      plugin.savedWaitOver = false;
+      // Fetched again from here, while Zotero is away.
+      plugin.cache.clear();
+    });
+    try {
+      await openNote("Citations.md", "live", { waitForEntries: false });
+      await browser.waitUntil(async () => ((await bibliographies("live"))[0]?.entries[0]?.text ?? "").endsWith("(loading…)"));
+      // The read stalls past its time limit: the note says what's wrong after all.
+      await browser.executeObsidian(({ app }) => {
+        const plugin = (app as any).plugins.plugins.zite;
+        plugin.savedWaitOver = true;
+        plugin.cache.refreshFailed();
+      });
+      await browser.waitUntil(async () => (await bibliographyError()) !== null, { timeoutMsg: "the error never showed" });
+    } finally {
+      await browser.executeObsidian(({ app }) => {
+        const plugin = (app as any).plugins.plugins.zite;
+        plugin.cache.savedText = plugin.savedTextForTest;
+        plugin.library.opened = true;
+        plugin.savedWaitOver = true;
       });
     }
   });

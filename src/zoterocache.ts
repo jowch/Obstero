@@ -175,6 +175,8 @@ const OTHER = { app: "web", web: "app" } as const;
 export class ZoteroCache {
   /** True once there is something to search: a saved copy, or a library synced */
   ready = false;
+  /** Whether the saved copy has been read, whether or not it held anything */
+  opened = false;
   lastError: string | null = null;
   /** By group ID; "" is the personal library */
   private libraries = new Map<string, Library>();
@@ -382,6 +384,16 @@ export class ZoteroCache {
   }
 
   private async load(): Promise<void> {
+    try {
+      await this.read();
+    } finally {
+      // Even with nothing saved: views waiting on the saved copy stop waiting.
+      this.opened = true;
+      this.changed();
+    }
+  }
+
+  private async read(): Promise<void> {
     const generation = this.generation;
     let records: LibraryRecord[] = [];
     try {
@@ -399,10 +411,7 @@ export class ZoteroCache {
       if (generation !== this.generation) return;
       this.libraries.set(record.id, lib);
     }
-    if (this.libraries.size) {
-      this.ready = true;
-      this.changed();
-    }
+    if (this.libraries.size) this.ready = true;
   }
 
   /** Builds what searches need from a saved library, a slice at a time so Obsidian stays responsive. */

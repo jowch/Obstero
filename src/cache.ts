@@ -33,6 +33,12 @@ export class ItemCache<T = ZoteroItem> {
    * say). Set by the plugin from the search cache; none by default.
    */
   savedText: (ref: ItemRef) => string | undefined = () => undefined;
+  /**
+   * True while those saved references haven't been read yet (just after Obsidian starts). An item
+   * that failed only because Zotero didn't answer then shows as loading, not as an error, since its
+   * saved reference may be about to arrive.
+   */
+  savedPending: () => boolean = () => false;
 
   private client: ItemSource<T>;
   private flushDelayMs: number;
