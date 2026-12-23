@@ -53,6 +53,7 @@ async function waitForCopied(): Promise<void> {
     .catch(async () => {
       throw new Error(`Zite never said it copied. Notices showing: ${JSON.stringify(await notices())}`);
     });
+  console.log(await browser.execute(() => (window as any).warnings.join("\n")));
   // Shown when the extra clipboard entries for Safari and Firefox couldn't be added on macOS.
   if ((await notices()).includes("Safari")) {
     throw new Error(`Zite couldn't add the macOS clipboard entries: ${await browser.execute(() => (window as any).warnings.join("\n"))}`);

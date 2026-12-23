@@ -101,7 +101,7 @@ function run() {
   // to 2 s for it. If it never shows, something else was copied since: leave that alone.
   let waits = 0;
   while (!isOurCopy()) {
-    if (++waits > 20) return "changed";
+    if (++waits > 20) return "changed " + ObjC.deepUnwrap(board.types).join() + " / " + (board.stringForType("public.utf8-plain-text").js || "").slice(0, 60);
     delay(0.1);
   }
   const types = ObjC.deepUnwrap(board.types).filter((t) => !names.includes(t));
@@ -109,7 +109,7 @@ function run() {
   board.clearContents;
   board.declareTypesOwner(types.concat(names), $());
   for (const [t, d] of saved) if (!d.isNil()) board.setDataForType(d, t);
-  return added.map(([t, d]) => board.setDataForType(d, t)).every(Boolean) ? "ok" : "failed";
+  return added.map(([t, d]) => board.setDataForType(d, t)).every(Boolean) ? "ok " + waits : "failed";
 }`;
 
 /**
@@ -126,7 +126,7 @@ export function addMacPasteboardTypes(
     const child = execFile("osascript", ["-l", "JavaScript", "-e", ADD_TYPES_SCRIPT], { timeout: 20000 }, (err, stdout) => {
       const result = String(stdout).trim();
       if (err) reject(new Error(err.message));
-      else if (result === "ok") resolve();
+      else if (result.startsWith("ok")) { console.warn("CLIPWAIT " + result); resolve(); }
       else reject(new Error(`the clipboard step answered "${result}"`));
     });
     child.stdin?.on("error", () => {});
