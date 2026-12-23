@@ -6,7 +6,7 @@ import { type Mode, VIEW, bibliographies, citations, openNote, resetAll, setMode
 /** Lets the startup's own time limit on the saved copy pass first, so it can't end a test's wait early. */
 async function startupWaitOver(): Promise<void> {
   await browser.waitUntil(async () => browser.executeObsidian(({ app }) => (app as any).plugins.plugins.zite.savedWaitOver === true), {
-    timeout: 10_000,
+    timeout: 20_000,
     timeoutMsg: "the startup wait on the saved copy never ended",
   });
 }
