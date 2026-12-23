@@ -88,6 +88,7 @@ export function encodeFirefoxCustomData(data: [string, string][]): Uint8Array {
 const ADD_TYPES_SCRIPT = `
 ObjC.import("AppKit");
 function run() {
+  const started = Date.now();
   const input = $.NSFileHandle.fileHandleWithStandardInput.readDataToEndOfFile;
   const { entries, text } = JSON.parse($.NSString.alloc.initWithDataEncoding(input, $.NSUTF8StringEncoding).js);
   const added = entries.map(([t, data]) => [t, $.NSData.alloc.initWithBase64EncodedStringOptions(data, 0)]);
@@ -101,7 +102,7 @@ function run() {
   // to 2 s for it. If it never shows, something else was copied since: leave that alone.
   let waits = 0;
   while (!isOurCopy()) {
-    if (++waits > 20) return "changed " + ObjC.deepUnwrap(board.types).join() + " / " + (board.stringForType("public.utf8-plain-text").js || "").slice(0, 60);
+    if (++waits > 20) return "changed start " + started + " " + ObjC.deepUnwrap(board.types).join() + " / " + (board.stringForType("public.utf8-plain-text").js || "").slice(0, 60);
     delay(0.1);
   }
   const types = ObjC.deepUnwrap(board.types).filter((t) => !names.includes(t));
@@ -109,7 +110,7 @@ function run() {
   board.clearContents;
   board.declareTypesOwner(types.concat(names), $());
   for (const [t, d] of saved) if (!d.isNil()) board.setDataForType(d, t);
-  return added.map(([t, d]) => board.setDataForType(d, t)).every(Boolean) ? "ok " + waits : "failed";
+  return added.map(([t, d]) => board.setDataForType(d, t)).every(Boolean) ? "ok " + waits + " start " + started : "failed";
 }`;
 
 /**
@@ -122,9 +123,11 @@ export function addMacPasteboardTypes(
   entries: [type: string, bytes: Uint8Array][],
   text: string,
 ): Promise<void> {
+  const spawned = Date.now();
   return new Promise((resolve, reject) => {
     const child = execFile("osascript", ["-l", "JavaScript", "-e", ADD_TYPES_SCRIPT], { timeout: 20000 }, (err, stdout) => {
       const result = String(stdout).trim();
+      console.warn("CLIPTIME spawned " + spawned + " done " + Date.now() + " " + result);
       if (err) reject(new Error(err.message));
       else if (result.startsWith("ok")) { console.warn("CLIPWAIT " + result); resolve(); }
       else reject(new Error(`the clipboard step answered "${result}"`));
