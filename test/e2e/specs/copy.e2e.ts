@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import { browser } from "@wdio/globals";
 import { obsidianPage } from "wdio-obsidian-service";
 import { SLICE_MIME } from "../../../src/docsclip.ts";
@@ -60,6 +61,52 @@ async function waitForCopied(): Promise<void> {
   }
 }
 
+// Temporary: logs each state of the macOS clipboard, with times, from before a copy.
+const WATCH = `
+ObjC.import("AppKit");
+function run() {
+  const board = $.NSPasteboard.generalPasteboard;
+  const out = $.NSFileHandle.fileHandleWithStandardOutput;
+  const say = (s) => out.writeData($.NSString.alloc.initWithUTF8String(s + "\\n").dataUsingEncoding($.NSUTF8StringEncoding));
+  let last = "";
+  const end = Date.now() + 8000;
+  say("ready " + Date.now());
+  while (Date.now() < end) {
+    const before = Date.now();
+    const types = ObjC.deepUnwrap(board.types) || [];
+    const text = board.stringForType("public.utf8-plain-text");
+    const state = board.changeCount + " types " + types.length + " custom " + types.includes("org.chromium.web-custom-data") + " safari " + types.includes("com.apple.WebKit.custom-pasteboard-data") + " text " + (text.isNil() ? "nil" : text.js.length);
+    if (state !== last) say("state " + before + "-" + Date.now() + " " + state);
+    last = state;
+    delay(0.002);
+  }
+}`;
+
+async function watched(copy: () => Promise<void>): Promise<void> {
+  const child = spawn("osascript", ["-l", "JavaScript", "-e", WATCH]);
+  let log = "";
+  child.stderr.on("data", (d) => (log += d));
+  await new Promise<void>((resolve) => {
+    child.stdout.on("data", (d) => {
+      log += d;
+      if (log.includes("ready")) resolve();
+    });
+    child.on("exit", () => resolve());
+  });
+  await browser.execute(() => {
+    document.addEventListener("copy", () => ((window as any).copiedAt = Date.now()), { capture: true, once: true });
+  });
+  try {
+    await copy();
+  } finally {
+    const at = await browser.execute(() => (window as any).copiedAt as number);
+    const clip = await browser.execute(() => (window as any).warnings.join("\n") as string);
+    await browser.pause(300);
+    child.kill();
+    console.log("WATCH " + JSON.stringify({ at, log: log.trim().split("\n"), clip }));
+  }
+}
+
 describe("Copy with citations", function () {
   beforeEach(async function () {
     await resetAll();
@@ -106,7 +153,7 @@ describe("Copy with citations", function () {
   }
 
   it("reaches Chromium with live citations for Google Docs and Word", async function () {
-    await copy();
+    await watched(copy);
     await expectPaste("chromium", { slice: true });
   });
 
