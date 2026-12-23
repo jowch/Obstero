@@ -45,7 +45,7 @@ Draft in Obsidian, cite as you write, and hand the draft to Google Docs or Word 
 ## Requirements
 
 - Obsidian 1.15 or later, on desktop or mobile.
-- On desktop: Zotero 7 or later should work (Zotero 10 and 11 have been tested), running on the same computer, with its local API turned on (see below).
+- On desktop: Zotero 7 or later should work (Zotero 10 and 11 have been tested, Zotero 11 only on Linux so far), running on the same computer, with its local API turned on (see below).
 - On a phone or tablet: a library synced to zotero.org, and **Sign in with Zotero** (or an API key) in Zite's settings.
 - For Copy with citations: the Zotero Connector in your browser for Google Docs, or Zotero's Word add-in for Word.
 
