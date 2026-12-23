@@ -103,9 +103,10 @@ function run() {
     const data = types.filter((t) => !names.includes(t)).map((t) => [t, board.dataForType(t)]);
     return board.changeCount === count ? data : null;
   };
-  // Obsidian hands its copy to macOS on its own time, and in steps: the text before Chromium's
-  // custom data. Wait for all of it. If it doesn't come, something else was copied since: leave
-  // that alone.
+  // Obsidian hands its copy to macOS on its own time, and in steps: Chromium writes its custom data
+  // after the text and HTML (WritePortableAndPlatformRepresentations in clipboard_mac.mm), so once
+  // that is there, so are they. Wait for it. If it doesn't come, something else was copied since:
+  // leave that alone.
   const deadline = Date.now() + 3000;
   let saved = readCopy();
   while (!saved) {
