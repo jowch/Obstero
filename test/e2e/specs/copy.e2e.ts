@@ -53,7 +53,6 @@ async function waitForCopied(): Promise<void> {
     .catch(async () => {
       throw new Error(`Zite never said it copied. Notices showing: ${JSON.stringify(await notices())}`);
     });
-  console.log(await browser.execute(() => (window as any).warnings.join("\n")));
   // Shown when the extra clipboard entries for Safari and Firefox couldn't be added on macOS.
   if ((await notices()).includes("Safari")) {
     throw new Error(`Zite couldn't add the macOS clipboard entries: ${await browser.execute(() => (window as any).warnings.join("\n"))}`);
@@ -120,26 +119,6 @@ describe("Copy with citations", function () {
   it("reaches Safari's engine with live citations for Google Docs", async function () {
     // Safari is only on macOS, and so is the clipboard entry Zite adds for it.
     if (process.platform !== "darwin") this.skip();
-    await copy();
-    await expectPaste("webkit", { slice: true });
-  });
-
-  it("adds Safari's citations on macOS even when Obsidian is busy as the copy is made", async function () {
-    if (process.platform !== "darwin") this.skip();
-    // A copy goes through Obsidian's main process. Busy, that hands it to the system after Zite's
-    // macOS step has started, which must wait for it. Any wait shorter than Zite's 2 s will do.
-    await browser.execute(() => {
-      const remote = (window as any).require("@electron/remote");
-      const { spawnSync } = remote.require("child_process");
-      const freeze = () => {
-        remote.getGlobal("setTimeout")(spawnSync, 0, "sleep", ["1"]);
-        // Hold the copy until the freeze has begun.
-        const start = Date.now();
-        while (Date.now() - start < 50);
-        console.warn("CLIPTIME copy event " + Date.now());
-      };
-      document.addEventListener("copy", freeze, { capture: true, once: true });
-    });
     await copy();
     await expectPaste("webkit", { slice: true });
   });

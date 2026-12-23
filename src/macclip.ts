@@ -88,35 +88,20 @@ export function encodeFirefoxCustomData(data: [string, string][]): Uint8Array {
 const ADD_TYPES_SCRIPT = `
 ObjC.import("AppKit");
 function run() {
-  const started = Date.now();
   const input = $.NSFileHandle.fileHandleWithStandardInput.readDataToEndOfFile;
   const { entries, text } = JSON.parse($.NSString.alloc.initWithDataEncoding(input, $.NSUTF8StringEncoding).js);
   const added = entries.map(([t, data]) => [t, $.NSData.alloc.initWithBase64EncodedStringOptions(data, 0)]);
   const names = added.map(([t]) => t);
   const board = $.NSPasteboard.generalPasteboard;
-  const isOurCopy = () => {
-    const current = board.stringForType("public.utf8-plain-text");
-    return ObjC.deepUnwrap(board.types).includes("org.chromium.web-custom-data") && !current.isNil() && current.js === text;
-  };
-  // Obsidian's copy goes through its main process, so it can land after this script starts: wait up
-  // to 2 s for it. If it never shows, something else was copied since: leave that alone.
-  let waits = 0;
-  const seen = [];
-  const look = () => {
-    const t = board.stringForType("public.utf8-plain-text");
-    seen.push([Date.now() - started, board.changeCount, ObjC.deepUnwrap(board.types), t.isNil() ? null : t.js.slice(0, 40), t.isNil() ? -1 : t.js.length, text.length]);
-  };
-  while (!isOurCopy()) {
-    look();
-    if (++waits > 20) return "changed " + JSON.stringify(seen.slice(0, 3)) + " start " + started + " " + ObjC.deepUnwrap(board.types).join() + " / " + (board.stringForType("public.utf8-plain-text").js || "").slice(0, 60);
-    delay(0.1);
-  }
   const types = ObjC.deepUnwrap(board.types).filter((t) => !names.includes(t));
+  // Something else was copied since our copy: leave it alone.
+  const current = board.stringForType("public.utf8-plain-text");
+  if (!types.includes("org.chromium.web-custom-data") || current.isNil() || current.js !== text) return "changed";
   const saved = types.map((t) => [t, board.dataForType(t)]);
   board.clearContents;
   board.declareTypesOwner(types.concat(names), $());
   for (const [t, d] of saved) if (!d.isNil()) board.setDataForType(d, t);
-  return added.map(([t, d]) => board.setDataForType(d, t)).every(Boolean) ? "ok " + waits + " start " + started + " " + JSON.stringify(seen.slice(0, 3)) : "failed";
+  return added.map(([t, d]) => board.setDataForType(d, t)).every(Boolean) ? "ok" : "failed";
 }`;
 
 /**
@@ -129,13 +114,11 @@ export function addMacPasteboardTypes(
   entries: [type: string, bytes: Uint8Array][],
   text: string,
 ): Promise<void> {
-  const spawned = Date.now();
   return new Promise((resolve, reject) => {
     const child = execFile("osascript", ["-l", "JavaScript", "-e", ADD_TYPES_SCRIPT], { timeout: 20000 }, (err, stdout) => {
       const result = String(stdout).trim();
-      console.warn("CLIPTIME spawned " + spawned + " done " + Date.now() + " " + result);
       if (err) reject(new Error(err.message));
-      else if (result.startsWith("ok")) { console.warn("CLIPWAIT " + result); resolve(); }
+      else if (result === "ok") resolve();
       else reject(new Error(`the clipboard step answered "${result}"`));
     });
     child.stdin?.on("error", () => {});
