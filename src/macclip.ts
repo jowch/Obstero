@@ -93,10 +93,18 @@ function run() {
   const added = entries.map(([t, data]) => [t, $.NSData.alloc.initWithBase64EncodedStringOptions(data, 0)]);
   const names = added.map(([t]) => t);
   const board = $.NSPasteboard.generalPasteboard;
+  const isOurCopy = () => {
+    const current = board.stringForType("public.utf8-plain-text");
+    return ObjC.deepUnwrap(board.types).includes("org.chromium.web-custom-data") && !current.isNil() && current.js === text;
+  };
+  // Obsidian's copy goes through its main process, so it can land after this script starts: wait up
+  // to 2 s for it. If it never shows, something else was copied since: leave that alone.
+  let waits = 0;
+  while (!isOurCopy()) {
+    if (++waits > 20) return "changed";
+    delay(0.1);
+  }
   const types = ObjC.deepUnwrap(board.types).filter((t) => !names.includes(t));
-  // Something else was copied since our copy: leave it alone.
-  const current = board.stringForType("public.utf8-plain-text");
-  if (!types.includes("org.chromium.web-custom-data") || current.isNil() || current.js !== text) return "changed";
   const saved = types.map((t) => [t, board.dataForType(t)]);
   board.clearContents;
   board.declareTypesOwner(types.concat(names), $());
