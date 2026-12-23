@@ -123,6 +123,27 @@ describe("Copy with citations", function () {
     await expectPaste("webkit", { slice: true });
   });
 
+  it("adds Safari's citations on macOS even when Obsidian is slow to hand over the copy", async function () {
+    if (process.platform !== "darwin") this.skip();
+    await browser.execute(() => {
+      // What was copied before came from another app, as it usually does.
+      (window as any).require("child_process").execFileSync("pbcopy", { input: "from another app" });
+      // A copy reaches the clipboard through Obsidian's main process, so keep that busy, long enough
+      // for Zite's macOS step to start before the copy arrives.
+      const remote = (window as any).require("@electron/remote");
+      const { spawnSync } = remote.require("child_process");
+      const freeze = () => {
+        remote.getGlobal("setTimeout")(spawnSync, 0, "sleep", ["2"]);
+        // Hold the copy until the freeze has begun.
+        const start = Date.now();
+        while (Date.now() - start < 50);
+      };
+      document.addEventListener("copy", freeze, { capture: true, once: true });
+    });
+    await copy();
+    await expectPaste("webkit", { slice: true });
+  });
+
   it("still copies when Zotero answers too late for the browser to allow it, after a click on Copy", async function () {
     // The copy waits for two answers in a row, longer than the five seconds Chromium allows after a click.
     // Slowed before the cache is cleared, since clearing makes the open note ask for its citations again.
