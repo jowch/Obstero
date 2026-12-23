@@ -211,10 +211,12 @@ describe("Zotero closed", function () {
     await browser.waitUntil(startsWithWatson, { timeoutMsg: "no saved short reference before the style change" });
     await withPlugin("setStyle", "apa");
     // The style change forgets every entry and asks again; offline, the saved references come back.
-    await browser.waitUntil(async () => (await startsWithWatson()) && (await savedNote("reading")) === NOTICE, {
-      timeoutMsg: "the saved short references didn't come back after the style change",
-    });
-    expect((await bibliographies("reading"))[0].entries[0].text).not.toContain("(loading…)");
+    // One read per check: a redraw in reading view takes the bibliography away for a moment.
+    const settled = async () => {
+      const text = (await bibliographies("reading"))[0]?.entries[0]?.text ?? "";
+      return text.startsWith("Watson, Crick.") && !text.includes("(loading…)") && (await savedNote("reading")) === NOTICE;
+    };
+    await browser.waitUntil(settled, { timeoutMsg: "the saved short references didn't come back after the style change" });
   });
 
   it("keeps a refusal red beside the saved short references, since it needs fixing", async function () {
