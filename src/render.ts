@@ -46,6 +46,11 @@ const SAVED_NOTICE = "Short references saved on this device, until Zotero can fo
 /** Stands in for both the error and SAVED_NOTICE when Zotero is merely out of reach. */
 const OFFLINE_NOTICE = "Zotero isn't answering, so these are short references saved on this device, not in your citation style.";
 
+/** True for an item that failed only because Zotero didn't answer, while the saved copy is still being read. */
+function waitingForSaved(ref: ItemRef, cache: ItemCache): boolean {
+  return cache.state(ref) === "failed" && cache.unreachable(ref) && cache.savedPending();
+}
+
 /**
  * What stands in for an entry Zotero hasn't formatted: the short reference this device keeps, else
  * the citing link's text, with a note of why. A failed entry with a saved reference says it's saved
@@ -55,7 +60,7 @@ function unformatted(ref: ItemRef, cache: ItemCache, fallback: string, failedSav
   const state = cache.state(ref);
   const saved = cache.savedText(ref);
   if (saved) return { text: saved, status: state === "failed" ? failedSaved : STATUS[state] };
-  return { text: fallback, status: STATUS[state] };
+  return { text: fallback, status: STATUS[waitingForSaved(ref, cache) ? "loading" : state] };
 }
 
 function tooltipText(ref: ItemRef, marker: string, cache: ItemCache, fallback: string): string {
@@ -310,7 +315,8 @@ export function renderBibliography(
 ): HTMLElement {
   const root = createDiv({ cls: "zite-bibliography" });
   root.createDiv({ cls: "zite-bibliography-heading", text: heading });
-  const failed = index.items.filter((r) => cache.state(r) === "failed");
+  // Items waiting on the saved copy say nothing yet: it may hold them, and an error would flash.
+  const failed = index.items.filter((r) => cache.state(r) === "failed" && !waitingForSaved(r, cache));
   const saved = failed.some((r) => cache.savedText(r));
   if (saved && failed.every((r) => cache.unreachable(r))) {
     // Nothing to fix, only to wait for: one quiet line rather than a red error and a notice.

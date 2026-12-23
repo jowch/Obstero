@@ -153,6 +153,7 @@ export default class ZitePlugin extends Plugin {
       const csl = this.library.paper(ref);
       return csl ? shortReference(csl) : undefined;
     };
+    this.cache.savedPending = () => !this.library.opened;
     // The saved copy loads after notes first draw: redraw the notes whose entries failed meanwhile,
     // and only those. A fill changes the cache many times, so wait for a pause.
     this.register(this.library.onChange(debounce(() => this.cache.refreshFailed(), 500, true)));

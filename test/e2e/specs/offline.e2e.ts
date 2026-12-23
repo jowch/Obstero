@@ -100,6 +100,40 @@ describe("Zotero closed", function () {
     }
   });
 
+  it("shows no error while the saved copy is still being read at startup, then the quiet line", async function () {
+    // As just after Obsidian starts: the saved copy isn't read yet when the first fetch fails.
+    await browser.executeObsidian(({ app }) => {
+      const plugin = (app as any).plugins.plugins.zite;
+      plugin.savedTextForTest = plugin.cache.savedText;
+      plugin.cache.savedText = () => undefined;
+      plugin.library.opened = false;
+    });
+    try {
+      fakeZotero().online = false;
+      await openNote("Citations.md", "live", { waitForEntries: false });
+      await browser.waitUntil(async () => ((await bibliographies("live"))[0]?.entries[0]?.text ?? "") === "Watson, Nature, 1953 (loading…)", {
+        timeoutMsg: "the entry didn't wait as loading for the saved copy",
+      });
+      expect(await bibliographyError()).toBeNull();
+      expect(await savedNote("live")).toBeNull();
+      // The saved copy has been read: the note redraws with it, still without red.
+      await browser.executeObsidian(({ app }) => {
+        const plugin = (app as any).plugins.plugins.zite;
+        plugin.cache.savedText = plugin.savedTextForTest;
+        plugin.library.opened = true;
+        plugin.library.changed();
+      });
+      await browser.waitUntil(async () => (await savedNote("live")) === NOTICE, { timeoutMsg: "the quiet line never came" });
+      expect(await bibliographyError()).toBeNull();
+    } finally {
+      await browser.executeObsidian(({ app }) => {
+        const plugin = (app as any).plugins.plugins.zite;
+        plugin.cache.savedText = plugin.savedTextForTest;
+        plugin.library.opened = true;
+      });
+    }
+  });
+
   it("stops saying Zotero can't be reached as soon as it answers, while entries still load", async function () {
     fakeZotero().online = false;
     await openNote("Citations.md", "live", { waitForEntries: false });
