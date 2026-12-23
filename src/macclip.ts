@@ -105,8 +105,9 @@ function run() {
   };
   // Obsidian hands its copy to macOS on its own time, and in steps: Chromium writes its custom data
   // after the text and HTML (WritePortableAndPlatformRepresentations in clipboard_mac.mm), so once
-  // that is there, so are they. Wait for it. If it doesn't come, something else was copied since:
-  // leave that alone.
+  // that is there, so are they. Only org.chromium.source-url comes later; losing it is harmless, as
+  // only Chromium's tracking of where a paste came from reads it. Wait for the custom data. If it
+  // doesn't come, something else was copied since: leave that alone.
   const deadline = Date.now() + 3000;
   let saved = readCopy();
   while (!saved) {
