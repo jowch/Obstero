@@ -1,0 +1,3 @@
+# LF on Windows too: Obsidian saves a closed note with LF, and wdio-obsidian-service's resetVault,
+# seeing a changed file, would write it back with its accents garbled.
+test/e2e/vault/** text eol=lf
