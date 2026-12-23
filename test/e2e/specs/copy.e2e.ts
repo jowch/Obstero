@@ -132,7 +132,7 @@ describe("Copy with citations", function () {
       const remote = (window as any).require("@electron/remote");
       const { spawnSync } = remote.require("child_process");
       const freeze = () => {
-        remote.getGlobal("setTimeout")(spawnSync, 0, "sleep", ["6"]);
+        remote.getGlobal("setTimeout")(spawnSync, 0, "sleep", ["1"]);
         // Hold the copy until the freeze has begun.
         const start = Date.now();
         while (Date.now() - start < 50);

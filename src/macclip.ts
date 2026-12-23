@@ -101,8 +101,14 @@ function run() {
   // Obsidian's copy goes through its main process, so it can land after this script starts: wait up
   // to 2 s for it. If it never shows, something else was copied since: leave that alone.
   let waits = 0;
+  const seen = [];
+  const look = () => {
+    const t = board.stringForType("public.utf8-plain-text");
+    seen.push([Date.now() - started, board.changeCount, ObjC.deepUnwrap(board.types), t.isNil() ? null : t.js.slice(0, 40), t.isNil() ? -1 : t.js.length, text.length]);
+  };
   while (!isOurCopy()) {
-    if (++waits > 20) return "changed start " + started + " " + ObjC.deepUnwrap(board.types).join() + " / " + (board.stringForType("public.utf8-plain-text").js || "").slice(0, 60);
+    look();
+    if (++waits > 20) return "changed " + JSON.stringify(seen.slice(0, 3)) + " start " + started + " " + ObjC.deepUnwrap(board.types).join() + " / " + (board.stringForType("public.utf8-plain-text").js || "").slice(0, 60);
     delay(0.1);
   }
   const types = ObjC.deepUnwrap(board.types).filter((t) => !names.includes(t));
@@ -110,7 +116,7 @@ function run() {
   board.clearContents;
   board.declareTypesOwner(types.concat(names), $());
   for (const [t, d] of saved) if (!d.isNil()) board.setDataForType(d, t);
-  return added.map(([t, d]) => board.setDataForType(d, t)).every(Boolean) ? "ok " + waits + " start " + started : "failed";
+  return added.map(([t, d]) => board.setDataForType(d, t)).every(Boolean) ? "ok " + waits + " start " + started + " " + JSON.stringify(seen.slice(0, 3)) : "failed";
 }`;
 
 /**
