@@ -93,24 +93,28 @@ function run() {
   const added = entries.map(([t, data]) => [t, $.NSData.alloc.initWithBase64EncodedStringOptions(data, 0)]);
   const names = added.map(([t]) => t);
   const board = $.NSPasteboard.generalPasteboard;
-  // Obsidian hands its copy to macOS on its own time, and in steps: the text before Chromium's
-  // custom data. Wait for all of it. If it doesn't come, something else was copied since: leave
-  // that alone.
-  const isOurCopy = () => {
+  // Every type's data, or null unless the clipboard holds all of our copy and didn't change meanwhile.
+  const readCopy = () => {
+    const count = board.changeCount;
     // No types at all for a moment while the clipboard is being rewritten.
     const types = ObjC.deepUnwrap(board.types) || [];
     const current = board.stringForType("public.utf8-plain-text");
-    return types.includes("org.chromium.web-custom-data") && !current.isNil() && current.js === text;
+    if (!types.includes("org.chromium.web-custom-data") || current.isNil() || current.js !== text) return null;
+    const data = types.filter((t) => !names.includes(t)).map((t) => [t, board.dataForType(t)]);
+    return board.changeCount === count ? data : null;
   };
+  // Obsidian hands its copy to macOS on its own time, and in steps: the text before Chromium's
+  // custom data. Wait for all of it. If it doesn't come, something else was copied since: leave
+  // that alone.
   const deadline = Date.now() + 3000;
-  while (!isOurCopy()) {
+  let saved = readCopy();
+  while (!saved) {
     if (Date.now() > deadline) return "changed";
     delay(0.05);
+    saved = readCopy();
   }
-  const types = ObjC.deepUnwrap(board.types).filter((t) => !names.includes(t));
-  const saved = types.map((t) => [t, board.dataForType(t)]);
   board.clearContents;
-  board.declareTypesOwner(types.concat(names), $());
+  board.declareTypesOwner(saved.map(([t]) => t).concat(names), $());
   for (const [t, d] of saved) if (!d.isNil()) board.setDataForType(d, t);
   return added.map(([t, d]) => board.setDataForType(d, t)).every(Boolean) ? "ok" : "failed";
 }`;
