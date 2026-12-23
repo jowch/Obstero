@@ -76,8 +76,16 @@ describe("Copy with citations", function () {
       w.warnings = [];
     });
     // Something else on the clipboard, so a copy that does nothing can't pass on the last test's.
-    // Through Electron, because the web clipboard needs focus, which the last test's browser may still have.
-    await browser.execute(() => (window as any).require("electron").clipboard.writeText("not copied yet"));
+    // Not through the web clipboard API, which needs focus that the last test's browser may still
+    // have: through Electron where its renderer still offers that (not in Obsidian 1.16), else a copy.
+    await browser.execute(() => {
+      const clipboard = (window as any).require("electron").clipboard;
+      if (clipboard) return clipboard.writeText("not copied yet");
+      const area = document.body.createEl("textarea", { text: "not copied yet" });
+      area.select();
+      document.execCommand("copy");
+      area.remove();
+    });
     await obsidianPage.openFile("Copying.md");
   });
 
