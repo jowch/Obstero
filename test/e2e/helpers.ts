@@ -112,6 +112,9 @@ export async function resetAll(): Promise<void> {
     // The search cache is saved between runs: fill it again from the fixture library. First, so
     // an open note can't refetch its citations while it runs, after the caches below are cleared.
     await plugin.library.reload().catch(() => {});
+    // Close the last test's notes: clearing makes an open note ask for its citations again, and the
+    // answer could come before the test makes Zotero slow, broken or closed.
+    app.workspace.detachLeavesOfType("markdown");
     plugin.cache.clear();
     plugin.annotations.clear();
   });
