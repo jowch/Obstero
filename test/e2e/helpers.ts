@@ -104,17 +104,22 @@ export async function bibliographies(mode: Mode): Promise<{ heading: string; ent
 /** Puts the fake Zotero, the vault and Zite's caches back to the start, so tests don't share state. */
 export async function resetAll(): Promise<void> {
   fakeZotero().reset();
+  // Close the last test's notes: clearing the cache below makes an open note ask for its citations
+  // again, and the answer could come before the test makes Zotero slow, broken or closed. Saved first,
+  // since closing saves edits without waiting, which could undo the vault reset.
+  await browser.executeObsidian(async ({ app, obsidian }) => {
+    for (const { view } of app.workspace.getLeavesOfType("markdown")) {
+      if (view instanceof obsidian.MarkdownView) await view.save();
+    }
+    app.workspace.detachLeavesOfType("markdown");
+  });
   await obsidianPage.resetVault();
   await browser.executeObsidian(async ({ app }) => {
     const plugin = (app as any).plugins.plugins.zite;
     await plugin.setCitationFormat("brackets");
     await plugin.setStyle("nature");
-    // The search cache is saved between runs: fill it again from the fixture library. First, so
-    // an open note can't refetch its citations while it runs, after the caches below are cleared.
+    // The search cache is saved between runs: fill it again from the fixture library.
     await plugin.library.reload().catch(() => {});
-    // Close the last test's notes: clearing makes an open note ask for its citations again, and the
-    // answer could come before the test makes Zotero slow, broken or closed.
-    app.workspace.detachLeavesOfType("markdown");
     plugin.cache.clear();
     plugin.annotations.clear();
   });
