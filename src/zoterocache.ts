@@ -177,6 +177,8 @@ export class ZoteroCache {
   ready = false;
   /** Whether the saved copy has been read, whether or not it held anything */
   opened = false;
+  /** Whether the saved records have come back from storage: past that, reading them can't stall */
+  stored = false;
   lastError: string | null = null;
   /** By group ID; "" is the personal library */
   private libraries = new Map<string, Library>();
@@ -401,6 +403,7 @@ export class ZoteroCache {
     } catch {
       // Unreadable (storage off, say): fill from Zotero as if new.
     }
+    this.stored = true;
     for (const record of records) {
       if (record.format !== CACHE_FORMAT) {
         // Refilled in the current format if still wanted; dropped either way.

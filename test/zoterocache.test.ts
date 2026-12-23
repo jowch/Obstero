@@ -230,8 +230,10 @@ describe("ZoteroCache", () => {
     let changes = 0;
     cache.onChange(() => changes++);
     assert.equal(cache.opened, false);
+    assert.equal(cache.stored, false);
     await cache.refresh();
     assert.equal(cache.opened, true);
+    assert.equal(cache.stored, true, "storage answered");
     assert.equal(cache.ready, false, "nothing was saved");
     assert.ok(changes >= 1, "listeners heard it");
   });

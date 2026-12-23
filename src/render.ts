@@ -46,9 +46,9 @@ const SAVED_NOTICE = "Short references saved on this device, until Zotero can fo
 /** Stands in for both the error and SAVED_NOTICE when Zotero is merely out of reach. */
 const OFFLINE_NOTICE = "Zotero isn't answering, so these are short references saved on this device, not in your citation style.";
 
-/** True for an item that failed only because Zotero didn't answer, while the saved copy is still being read. */
+/** True for an item that failed only because Zotero didn't answer, with no saved reference yet while the saved copy is still being read. */
 function waitingForSaved(ref: ItemRef, cache: ItemCache): boolean {
-  return cache.state(ref) === "failed" && cache.unreachable(ref) && cache.savedPending();
+  return cache.state(ref) === "failed" && cache.unreachable(ref) && cache.savedPending() && !cache.savedText(ref);
 }
 
 /**
