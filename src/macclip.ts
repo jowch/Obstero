@@ -120,6 +120,9 @@ function run() {
   return added.map(([t, d]) => board.setDataForType(d, t)).every(Boolean) ? "ok" : "failed";
 }`;
 
+/** The latest run of the script. Two at once could each read what the other is still rewriting. */
+let lastRun: Promise<void> = Promise.resolve();
+
 /**
  * Adds types to the macOS clipboard, keeping what is there, through the system's JavaScript
  * for Automation, if the clipboard still holds our copy (its plain text is `text`). Rejects
@@ -130,7 +133,7 @@ export function addMacPasteboardTypes(
   entries: [type: string, bytes: Uint8Array][],
   text: string,
 ): Promise<void> {
-  return new Promise((resolve, reject) => {
+  const add = () => new Promise<void>((resolve, reject) => {
     const child = execFile("osascript", ["-l", "JavaScript", "-e", ADD_TYPES_SCRIPT], { timeout: 20000 }, (err, stdout) => {
       const result = String(stdout).trim();
       if (err) reject(new Error(err.message));
@@ -141,4 +144,7 @@ export function addMacPasteboardTypes(
     const encoded = entries.map(([type, bytes]) => [type, Buffer.from(bytes).toString("base64")]);
     child.stdin?.end(JSON.stringify({ entries: encoded, text }));
   });
+  const run = lastRun.then(add);
+  lastRun = run.catch(() => {});
+  return run;
 }
