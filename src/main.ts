@@ -84,6 +84,8 @@ const LOCAL_PROBE_MS = 15 * 1000;
 const SAVED_WAIT_MS = 5000;
 
 export default class ZitePlugin extends Plugin {
+  /** Until when entries Zotero didn't answer for wait on the saved copy (set once Obsidian has started) */
+  savedDeadline = Infinity;
   settings: ZiteSettings = DEFAULT_SETTINGS;
   client!: ZoteroClient;
   cache!: ItemCache;
@@ -158,8 +160,7 @@ export default class ZitePlugin extends Plugin {
     };
     // Until the saved copy is read, an entry Zotero didn't answer for shows as loading, not as an
     // error that its saved reference would replace a moment later. Not forever, if the read stalls.
-    let savedDeadline = Infinity;
-    this.cache.savedPending = () => !this.library.opened && Date.now() < savedDeadline;
+    this.cache.savedPending = () => !this.library.opened && Date.now() < this.savedDeadline;
     // The saved copy loads after notes first draw: redraw the notes whose entries failed meanwhile,
     // and only those: at once when it's read, else after a pause, as a fill changes it many times.
     const redrawLater = debounce(() => this.cache.refreshFailed(), 500, true);
@@ -174,7 +175,7 @@ export default class ZitePlugin extends Plugin {
     );
     // Read the saved copy and bring it up to date once Obsidian has started, off its startup path.
     this.app.workspace.onLayoutReady(() => {
-      savedDeadline = Date.now() + SAVED_WAIT_MS;
+      this.savedDeadline = Date.now() + SAVED_WAIT_MS;
       const timer = window.setTimeout(() => this.library.opened || this.cache.refreshFailed(), SAVED_WAIT_MS);
       this.register(() => window.clearTimeout(timer));
       void this.library.refresh().catch(() => {});

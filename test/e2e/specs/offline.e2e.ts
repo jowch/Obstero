@@ -107,6 +107,7 @@ describe("Zotero closed", function () {
       plugin.savedTextForTest = plugin.cache.savedText;
       plugin.cache.savedText = () => undefined;
       plugin.library.opened = false;
+      plugin.savedDeadline = Date.now() + 60_000;
     });
     try {
       fakeZotero().online = false;
@@ -125,6 +126,34 @@ describe("Zotero closed", function () {
       });
       await browser.waitUntil(async () => (await savedNote("live")) === NOTICE, { timeoutMsg: "the quiet line never came" });
       expect(await bibliographyError()).toBeNull();
+    } finally {
+      await browser.executeObsidian(({ app }) => {
+        const plugin = (app as any).plugins.plugins.zite;
+        plugin.cache.savedText = plugin.savedTextForTest;
+        plugin.library.opened = true;
+      });
+    }
+  });
+
+  it("stops waiting on a saved copy that never comes, and shows the error", async function () {
+    await browser.executeObsidian(({ app }) => {
+      const plugin = (app as any).plugins.plugins.zite;
+      plugin.savedTextForTest = plugin.cache.savedText;
+      plugin.cache.savedText = () => undefined;
+      plugin.library.opened = false;
+      plugin.savedDeadline = Date.now() + 60_000;
+    });
+    try {
+      fakeZotero().online = false;
+      await openNote("Citations.md", "live", { waitForEntries: false });
+      await browser.waitUntil(async () => ((await bibliographies("live"))[0]?.entries[0]?.text ?? "").endsWith("(loading…)"));
+      // The read stalls past its time limit: the note says what's wrong after all.
+      await browser.executeObsidian(({ app }) => {
+        const plugin = (app as any).plugins.plugins.zite;
+        plugin.savedDeadline = 0;
+        plugin.cache.refreshFailed();
+      });
+      await browser.waitUntil(async () => (await bibliographyError()) !== null, { timeoutMsg: "the error never showed" });
     } finally {
       await browser.executeObsidian(({ app }) => {
         const plugin = (app as any).plugins.plugins.zite;
