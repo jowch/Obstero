@@ -30,7 +30,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [macos-latest]
+        attempt: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20] # temporary
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     defaults:
@@ -55,7 +56,7 @@ jobs:
           restore-keys: obsidian-${{ runner.os }}-
       - name: Performance summary header
         run: printf '### Performance (${{ runner.os }})\n\n| Measurement | Value | Budget |\n| --- | --- | --- |\n' >> "$GITHUB_STEP_SUMMARY"
-      - run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} npm run test:e2e
+      - run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} npm run test:e2e -- --spec test/e2e/specs/copy.e2e.ts
 
   # The same tests on the current Obsidian beta, to spot problems before a release reaches users.
   # Beta downloads need an Obsidian Insiders account, with two-factor sign-in off, in the
