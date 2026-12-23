@@ -79,7 +79,8 @@ function firstAuthor(csl: CslItem): string {
 
 export function year(csl: CslItem): string {
   const parts = csl.issued?.["date-parts"]?.[0];
-  if (parts?.[0]) return String(parts[0]);
+  // Zotero 11 sends years BCE as negative numbers.
+  if (parts?.[0]) return Number(parts[0]) < 0 ? `${-Number(parts[0])} BCE` : String(parts[0]);
   const m = /\d{4}/.exec(csl.issued?.literal ?? "");
   return m ? m[0] : "";
 }
