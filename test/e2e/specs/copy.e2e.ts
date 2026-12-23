@@ -1,7 +1,8 @@
-import { spawn } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { browser } from "@wdio/globals";
 import { obsidianPage } from "wdio-obsidian-service";
 import { SLICE_MIME } from "../../../src/docsclip.ts";
+import { FIREFOX_CUSTOM_TYPE, addMacPasteboardTypes } from "../../../src/macclip.ts";
 import { fakeZotero } from "../fake-zotero.ts";
 import { resetAll } from "../helpers.ts";
 import { type BROWSERS, pasteInto } from "../paste.ts";
@@ -54,56 +55,9 @@ async function waitForCopied(): Promise<void> {
     .catch(async () => {
       throw new Error(`Zite never said it copied. Notices showing: ${JSON.stringify(await notices())}`);
     });
-  console.log(await browser.execute(() => (window as any).warnings.join("\n")));
   // Shown when the extra clipboard entries for Safari and Firefox couldn't be added on macOS.
   if ((await notices()).includes("Safari")) {
     throw new Error(`Zite couldn't add the macOS clipboard entries: ${await browser.execute(() => (window as any).warnings.join("\n"))}`);
-  }
-}
-
-// Temporary: logs each state of the macOS clipboard, with times, from before a copy.
-const WATCH = `
-ObjC.import("AppKit");
-function run() {
-  const board = $.NSPasteboard.generalPasteboard;
-  const out = $.NSFileHandle.fileHandleWithStandardOutput;
-  const say = (s) => out.writeData($.NSString.alloc.initWithUTF8String(s + "\\n").dataUsingEncoding($.NSUTF8StringEncoding));
-  let last = "";
-  const end = Date.now() + 8000;
-  say("ready " + Date.now());
-  while (Date.now() < end) {
-    const before = Date.now();
-    const types = ObjC.deepUnwrap(board.types) || [];
-    const text = board.stringForType("public.utf8-plain-text");
-    const state = board.changeCount + " types " + types.length + " custom " + types.includes("org.chromium.web-custom-data") + " safari " + types.includes("com.apple.WebKit.custom-pasteboard-data") + " text " + (text.isNil() ? "nil" : text.js.length);
-    if (state !== last) say("state " + before + "-" + Date.now() + " " + state);
-    last = state;
-    delay(0.002);
-  }
-}`;
-
-async function watched(copy: () => Promise<void>): Promise<void> {
-  const child = spawn("osascript", ["-l", "JavaScript", "-e", WATCH]);
-  let log = "";
-  child.stderr.on("data", (d) => (log += d));
-  await new Promise<void>((resolve) => {
-    child.stdout.on("data", (d) => {
-      log += d;
-      if (log.includes("ready")) resolve();
-    });
-    child.on("exit", () => resolve());
-  });
-  await browser.execute(() => {
-    document.addEventListener("copy", () => ((window as any).copiedAt = Date.now()), { capture: true, once: true });
-  });
-  try {
-    await copy();
-  } finally {
-    const at = await browser.execute(() => (window as any).copiedAt as number);
-    const clip = await browser.execute(() => (window as any).warnings.join("\n") as string);
-    await browser.pause(300);
-    child.kill();
-    console.log("WATCH " + JSON.stringify({ at, log: log.trim().split("\n"), clip }));
   }
 }
 
@@ -153,7 +107,7 @@ describe("Copy with citations", function () {
   }
 
   it("reaches Chromium with live citations for Google Docs and Word", async function () {
-    await watched(copy);
+    await copy();
     await expectPaste("chromium", { slice: true });
   });
 
@@ -167,28 +121,6 @@ describe("Copy with citations", function () {
   it("reaches Safari's engine with live citations for Google Docs", async function () {
     // Safari is only on macOS, and so is the clipboard entry Zite adds for it.
     if (process.platform !== "darwin") this.skip();
-    await copy();
-    await expectPaste("webkit", { slice: true });
-  });
-
-  it("adds Safari's citations on macOS even when Obsidian is slow to hand over the copy", async function () {
-    if (process.platform !== "darwin") this.skip();
-    await browser.execute(() => {
-      // What was copied before came from another app, as it usually does.
-      (window as any).require("child_process").execFileSync("pbcopy", { input: "from another app" });
-      // A copy reaches the clipboard through Obsidian's main process, so keep that busy, long enough
-      // for Zite's macOS step to start before the copy arrives.
-      const remote = (window as any).require("@electron/remote");
-      const { spawnSync } = remote.require("child_process");
-      const freeze = () => {
-        remote.getGlobal("setTimeout")(spawnSync, 0, "sleep", ["2"]);
-        // Hold the copy until the freeze has begun.
-        const start = Date.now();
-        while (Date.now() - start < 50);
-        console.warn("CLIPTIME freeze test copy event " + Date.now());
-      };
-      document.addEventListener("copy", freeze, { capture: true, once: true });
-    });
     await copy();
     await expectPaste("webkit", { slice: true });
   });
@@ -212,5 +144,35 @@ describe("Copy with citations", function () {
     }
     await waitForCopied();
     await expectPaste("chromium", { slice: true });
+  });
+
+  describe("the macOS step for Safari and Firefox", function () {
+    before(function () {
+      if (process.platform !== "darwin") this.skip();
+    });
+
+    const jxa = (script: string) => execFileSync("osascript", ["-l", "JavaScript", "-e", `ObjC.import("AppKit"); ${script}`], { encoding: "utf8" }).trim();
+    const addEntry = (text: string) => addMacPasteboardTypes(execFile, [[FIREFOX_CUSTOM_TYPE, new Uint8Array([1, 2, 3])]], text);
+
+    it("waits for a copy that lands after it starts", async function () {
+      execFileSync("pbcopy", { input: "from another app" });
+      const added = addEntry("our copy").then(() => "ok", String);
+      // Obsidian hands a copy to macOS on its own time, and the text before Chromium's custom data.
+      await browser.pause(500);
+      jxa(`const board = $.NSPasteboard.generalPasteboard;
+        board.clearContents;
+        board.setStringForType("our copy", "public.utf8-plain-text");
+        delay(0.2);
+        board.setStringForType("data", "org.chromium.web-custom-data");`);
+      expect(await added).toBe("ok");
+      expect(jxa(`ObjC.deepUnwrap($.NSPasteboard.generalPasteboard.types).join()`)).toContain(FIREFOX_CUSTOM_TYPE);
+      expect(execFileSync("pbpaste", { encoding: "utf8" })).toBe("our copy");
+    });
+
+    it("leaves alone something else copied since", async function () {
+      execFileSync("pbcopy", { input: "from another app" });
+      expect(await addEntry("our copy").then(() => "ok", String)).toContain("changed");
+      expect(execFileSync("pbpaste", { encoding: "utf8" })).toBe("from another app");
+    });
   });
 });

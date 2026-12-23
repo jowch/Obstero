@@ -88,33 +88,20 @@ export function encodeFirefoxCustomData(data: [string, string][]): Uint8Array {
 const ADD_TYPES_SCRIPT = `
 ObjC.import("AppKit");
 function run() {
-  const T = [Date.now()];
   const input = $.NSFileHandle.fileHandleWithStandardInput.readDataToEndOfFile;
   const { entries, text } = JSON.parse($.NSString.alloc.initWithDataEncoding(input, $.NSUTF8StringEncoding).js);
   const added = entries.map(([t, data]) => [t, $.NSData.alloc.initWithBase64EncodedStringOptions(data, 0)]);
   const names = added.map(([t]) => t);
   const board = $.NSPasteboard.generalPasteboard;
-  T.push(Date.now());
-  let types = ObjC.deepUnwrap(board.types).filter((t) => !names.includes(t));
-  T.push(Date.now());
+  const types = ObjC.deepUnwrap(board.types).filter((t) => !names.includes(t));
   // Something else was copied since our copy: leave it alone.
-  let current = board.stringForType("public.utf8-plain-text");
-  T.push(Date.now());
-  const bad = () => !types.includes("org.chromium.web-custom-data") || current.isNil() || current.js !== text;
-  const seen = [];
-  while (bad() && seen.length < 60) {
-    seen.push([Date.now() - T[0], board.changeCount, types.join(), current.isNil() ? null : current.js.slice(0, 40), current.isNil() ? -1 : current.js.length, text.length]);
-    delay(0.05);
-    types = ObjC.deepUnwrap(board.types).filter((t) => !names.includes(t));
-    current = board.stringForType("public.utf8-plain-text");
-  }
-  const info = " T " + T.join() + " looks " + seen.length + " " + JSON.stringify([...seen.slice(0, 3), ...seen.slice(-1)]);
-  if (bad()) return "changed" + info;
+  const current = board.stringForType("public.utf8-plain-text");
+  if (!types.includes("org.chromium.web-custom-data") || current.isNil() || current.js !== text) return "changed";
   const saved = types.map((t) => [t, board.dataForType(t)]);
   board.clearContents;
   board.declareTypesOwner(types.concat(names), $());
   for (const [t, d] of saved) if (!d.isNil()) board.setDataForType(d, t);
-  return added.map(([t, d]) => board.setDataForType(d, t)).every(Boolean) ? "ok" + info : "failed" + info;
+  return added.map(([t, d]) => board.setDataForType(d, t)).every(Boolean) ? "ok" : "failed";
 }`;
 
 /**
@@ -127,20 +114,11 @@ export function addMacPasteboardTypes(
   entries: [type: string, bytes: Uint8Array][],
   text: string,
 ): Promise<void> {
-  const spawned = Date.now();
-  let last = spawned;
-  let gap = 0;
-  const beat = window.setInterval(() => {
-    gap = Math.max(gap, Date.now() - last);
-    last = Date.now();
-  }, 20);
   return new Promise((resolve, reject) => {
     const child = execFile("osascript", ["-l", "JavaScript", "-e", ADD_TYPES_SCRIPT], { timeout: 20000 }, (err, stdout) => {
       const result = String(stdout).trim();
-      window.clearInterval(beat);
-      console.warn(`CLIPTIME spawned ${spawned} done ${Date.now()} renderer-gap ${gap} ${result}`);
       if (err) reject(new Error(err.message));
-      else if (result.startsWith("ok")) resolve();
+      else if (result === "ok") resolve();
       else reject(new Error(`the clipboard step answered "${result}"`));
     });
     child.stdin?.on("error", () => {});
