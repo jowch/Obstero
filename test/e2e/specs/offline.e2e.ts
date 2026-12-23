@@ -3,6 +3,14 @@ import { obsidianPage } from "wdio-obsidian-service";
 import { fakeZotero } from "../fake-zotero.ts";
 import { type Mode, VIEW, bibliographies, citations, openNote, resetAll, setMode, waitForBibliography, withPlugin } from "../helpers.ts";
 
+/** Lets the startup's own time limit on the saved copy pass first, so it can't end a test's wait early. */
+async function startupWaitOver(): Promise<void> {
+  await browser.waitUntil(async () => browser.executeObsidian(({ app }) => (app as any).plugins.plugins.zite.savedWaitOver === true), {
+    timeout: 10_000,
+    timeoutMsg: "the startup wait on the saved copy never ended",
+  });
+}
+
 async function statusBar(): Promise<string | null> {
   return browser.execute(() => {
     const el = document.querySelector<HTMLElement>(".zite-status");
@@ -102,6 +110,7 @@ describe("Zotero closed", function () {
 
   it("shows no error while the saved copy is still being read at startup, then the quiet line", async function () {
     fakeZotero().online = false;
+    await startupWaitOver();
     // As just after Obsidian starts: the saved copy isn't read yet when the first fetch fails.
     await browser.executeObsidian(({ app }) => {
       const plugin = (app as any).plugins.plugins.zite;
@@ -146,6 +155,7 @@ describe("Zotero closed", function () {
   });
 
   it("stops waiting on a saved copy that never comes, and shows the error", async function () {
+    await startupWaitOver();
     fakeZotero().online = false;
     await browser.executeObsidian(({ app }) => {
       const plugin = (app as any).plugins.plugins.zite;

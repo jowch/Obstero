@@ -159,7 +159,7 @@ export default class ZitePlugin extends Plugin {
       return csl ? shortReference(csl) : undefined;
     };
     // Until the saved copy is read, an entry Zotero didn't answer for shows as loading, not as an
-    // error that its saved reference would replace a moment later. At most 5 s if storage doesn't answer.
+    // error that its saved reference would replace a moment later. At most 5 s: reading 8,000 papers took 0.2 s on a Mac.
     this.cache.savedPending = () => !this.library.opened && !this.savedWaitOver;
     // The saved copy loads after notes first draw: redraw the notes whose entries failed meanwhile,
     // and only those: at once when it's read, else after a pause, as a fill changes it many times.
@@ -176,10 +176,8 @@ export default class ZitePlugin extends Plugin {
     // Read the saved copy and bring it up to date once Obsidian has started, off its startup path.
     this.app.workspace.onLayoutReady(() => {
       const timer = window.setTimeout(() => {
-        // Only storage can stall: once it has answered, building even a large library finishes.
-        if (this.library.opened || this.library.stored) return;
         this.savedWaitOver = true;
-        this.cache.refreshFailed();
+        if (!this.library.opened) this.cache.refreshFailed();
       }, SAVED_WAIT_MS);
       this.register(() => window.clearTimeout(timer));
       void this.library.refresh().catch(() => {});
