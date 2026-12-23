@@ -17,6 +17,7 @@ Each pull request that changes what users see or do adds a line under **Unreleas
 ### Fixed
 
 - When Zotero comes back, **References** stops saying Zotero can't be reached as soon as the status bar clears, and shows its entries loading. Before, the old error stayed up until the entries arrived, which can take half a minute just after Zotero starts. ([#50])
+- On a Mac, **Copy with citations** no longer sometimes warns that citations won't link in Safari and Firefox when nothing was wrong. It happened when Zite looked at the clipboard before the copy had reached it, most often on the first copy after opening Obsidian. ([#55])
 
 ## [0.2.0] - 2026-12-21
 
@@ -129,3 +130,4 @@ These matter only if you installed a development build.
 [#50]: https://github.com/jowch/Zite/pull/50
 [#48]: https://github.com/jowch/Zite/pull/48
 [#51]: https://github.com/jowch/Zite/pull/51
+[#55]: https://github.com/jowch/Zite/pull/55

@@ -93,10 +93,19 @@ function run() {
   const added = entries.map(([t, data]) => [t, $.NSData.alloc.initWithBase64EncodedStringOptions(data, 0)]);
   const names = added.map(([t]) => t);
   const board = $.NSPasteboard.generalPasteboard;
+  // Obsidian hands its copy to macOS on its own time, and in steps: the text before Chromium's
+  // custom data. Wait for all of it. If it doesn't come, something else was copied since: leave
+  // that alone.
+  const isOurCopy = () => {
+    const current = board.stringForType("public.utf8-plain-text");
+    return ObjC.deepUnwrap(board.types).includes("org.chromium.web-custom-data") && !current.isNil() && current.js === text;
+  };
+  const deadline = Date.now() + 3000;
+  while (!isOurCopy()) {
+    if (Date.now() > deadline) return "changed";
+    delay(0.05);
+  }
   const types = ObjC.deepUnwrap(board.types).filter((t) => !names.includes(t));
-  // Something else was copied since our copy: leave it alone.
-  const current = board.stringForType("public.utf8-plain-text");
-  if (!types.includes("org.chromium.web-custom-data") || current.isNil() || current.js !== text) return "changed";
   const saved = types.map((t) => [t, board.dataForType(t)]);
   board.clearContents;
   board.declareTypesOwner(types.concat(names), $());

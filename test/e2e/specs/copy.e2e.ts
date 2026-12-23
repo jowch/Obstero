@@ -158,7 +158,7 @@ describe("Copy with citations", function () {
       execFileSync("pbcopy", { input: "from another app" });
       const added = addEntry("our copy").then(() => "ok", String);
       // Obsidian hands a copy to macOS on its own time, and the text before Chromium's custom data.
-      await browser.pause(500);
+      await browser.pause(300);
       jxa(`const board = $.NSPasteboard.generalPasteboard;
         board.clearContents;
         board.setStringForType("our copy", "public.utf8-plain-text");
