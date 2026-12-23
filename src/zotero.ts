@@ -191,6 +191,14 @@ export class ZoteroClient {
         "unsupported",
       );
     }
+    // Zotero 10 installs a style it downloads; Zotero 11 downloads it again when its cached copy expires.
+    if (res.status === 400 && res.text.startsWith("Invalid style")) {
+      throw new ZoteroError(
+        `Zotero couldn't load your citation style. Check the style ID and your internet connection, then run “Reload citations from Zotero”. To use the style offline, install it in Zotero: Settings → Cite → Get additional styles. (${res.text.slice(0, 200)})`,
+        "http",
+        res.status,
+      );
+    }
     if (res.status !== 200 && res.status !== 304) {
       throw new ZoteroError(
         `Zotero returned ${res.status}: ${res.text.slice(0, 200)}. Run “Reload citations from Zotero” to try again.`,

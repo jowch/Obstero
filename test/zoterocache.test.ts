@@ -225,6 +225,17 @@ function pair(app = library()): { app: FakeServer; web: FakeServer; use: (s: "ap
 }
 
 describe("ZoteroCache", () => {
+  it("says when the saved copy has been read, even an empty one, so views stop waiting on it", async () => {
+    const { cache } = make(() => null as unknown as FakeServer);
+    let changes = 0;
+    cache.onChange(() => changes++);
+    assert.equal(cache.opened, false);
+    await cache.refresh();
+    assert.equal(cache.opened, true);
+    assert.equal(cache.ready, false, "nothing was saved");
+    assert.ok(changes >= 1, "listeners heard it");
+  });
+
   it("fills every list from nothing, newest first, and saves it", async () => {
     const server = library();
     const { cache, store } = make(server);

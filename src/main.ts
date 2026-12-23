@@ -80,7 +80,12 @@ const SIGN_IN_SECRET = "zite-zotero-key";
 /** How often auto mode looks for the Zotero app while it reads from the web, or retries warming it up */
 const LOCAL_PROBE_MS = 15 * 1000;
 
+/** How long entries Zotero didn't answer for wait on the saved copy before showing the error */
+const SAVED_WAIT_MS = 10_000;
+
 export default class ZitePlugin extends Plugin {
+  /** Set once entries Zotero didn't answer for have waited long enough on the saved copy */
+  savedWaitOver = false;
   settings: ZiteSettings = DEFAULT_SETTINGS;
   client!: ZoteroClient;
   cache!: ItemCache;
@@ -153,11 +158,32 @@ export default class ZitePlugin extends Plugin {
       const csl = this.library.paper(ref);
       return csl ? shortReference(csl) : undefined;
     };
+    // Until the saved copy is read, an entry Zotero didn't answer for shows as loading, not as an
+    // error that its saved reference would replace a moment later. At most 10 s: reading 8,000
+    // papers took 0.2 s on a Mac, so a slow phone has room, and a stalled read costs only a later
+    // error, since nothing can be fetched meanwhile anyway.
+    this.cache.savedPending = () => !this.library.opened && !this.savedWaitOver;
     // The saved copy loads after notes first draw: redraw the notes whose entries failed meanwhile,
-    // and only those. A fill changes the cache many times, so wait for a pause.
-    this.register(this.library.onChange(debounce(() => this.cache.refreshFailed(), 500, true)));
+    // and only those: at once when it's read, else after a pause, as a fill changes it many times.
+    const redrawLater = debounce(() => this.cache.refreshFailed(), 500, true);
+    let opened = false;
+    this.register(
+      this.library.onChange(() => {
+        if (this.library.opened && !opened) {
+          opened = true;
+          this.cache.refreshFailed();
+        } else redrawLater();
+      }),
+    );
     // Read the saved copy and bring it up to date once Obsidian has started, off its startup path.
-    this.app.workspace.onLayoutReady(() => void this.library.refresh().catch(() => {}));
+    this.app.workspace.onLayoutReady(() => {
+      const timer = window.setTimeout(() => {
+        this.savedWaitOver = true;
+        if (!this.library.opened) this.cache.refreshFailed();
+      }, SAVED_WAIT_MS);
+      this.register(() => window.clearTimeout(timer));
+      void this.library.refresh().catch(() => {});
+    });
 
     this.registerEditorExtension(
       livePreviewExtension(

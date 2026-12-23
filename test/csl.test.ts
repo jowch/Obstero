@@ -30,6 +30,14 @@ test("year reads date-parts before literal dates", () => {
   assert.equal(year({ id: "x" }), "");
 });
 
+test("a year BCE, which Zotero 11 sends as a negative number, reads as BCE", () => {
+  const plato = { id: "x", author: [{ literal: "Plato" }], title: "Apology", issued: { "date-parts": [[-399]] } };
+  assert.equal(year(plato), "399 BCE");
+  assert.equal(linkText(plato), "Plato, 399 BCE");
+  assert.equal(shortReference(plato), "Plato. Apology. 399 BCE.");
+  assert.equal(year({ id: "x", issued: { "date-parts": [["-0399"]] } }), "399 BCE");
+});
+
 test("article link goes to the DOI resolver and keeps the full DOI as its title", () => {
   assert.deepEqual(articleLink({ id: "x", DOI: "10.1073/pnas.2112226119", URL: "https://www.pnas.org/x" }), {
     href: "https://doi.org/10.1073/pnas.2112226119",
