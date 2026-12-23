@@ -3,6 +3,14 @@ import { obsidianPage } from "wdio-obsidian-service";
 import { fakeZotero } from "../fake-zotero.ts";
 import { type Mode, VIEW, bibliographies, citations, openNote, resetAll, setMode, waitForBibliography, withPlugin } from "../helpers.ts";
 
+/** Lets the startup's own time limit on the saved copy pass first, so it can't end a test's wait early. */
+async function startupWaitOver(): Promise<void> {
+  await browser.waitUntil(async () => browser.executeObsidian(({ app }) => (app as any).plugins.plugins.zite.savedWaitOver === true), {
+    timeout: 10_000,
+    timeoutMsg: "the startup wait on the saved copy never ended",
+  });
+}
+
 async function statusBar(): Promise<string | null> {
   return browser.execute(() => {
     const el = document.querySelector<HTMLElement>(".zite-status");
@@ -101,16 +109,19 @@ describe("Zotero closed", function () {
   });
 
   it("shows no error while the saved copy is still being read at startup, then the quiet line", async function () {
+    fakeZotero().online = false;
+    await startupWaitOver();
     // As just after Obsidian starts: the saved copy isn't read yet when the first fetch fails.
     await browser.executeObsidian(({ app }) => {
       const plugin = (app as any).plugins.plugins.zite;
       plugin.savedTextForTest = plugin.cache.savedText;
       plugin.cache.savedText = () => undefined;
       plugin.library.opened = false;
-      plugin.savedDeadline = Date.now() + 60_000;
+      plugin.savedWaitOver = false;
+      // Fetched again from here, while Zotero is away.
+      plugin.cache.clear();
     });
     try {
-      fakeZotero().online = false;
       await openNote("Citations.md", "live", { waitForEntries: false });
       await browser.waitUntil(async () => ((await bibliographies("live"))[0]?.entries[0]?.text ?? "") === "Watson, Nature, 1953 (loading…)", {
         timeoutMsg: "the entry didn't wait as loading for the saved copy",
@@ -131,26 +142,30 @@ describe("Zotero closed", function () {
         const plugin = (app as any).plugins.plugins.zite;
         plugin.cache.savedText = plugin.savedTextForTest;
         plugin.library.opened = true;
+        plugin.savedWaitOver = true;
       });
     }
   });
 
   it("stops waiting on a saved copy that never comes, and shows the error", async function () {
+    fakeZotero().online = false;
+    await startupWaitOver();
     await browser.executeObsidian(({ app }) => {
       const plugin = (app as any).plugins.plugins.zite;
       plugin.savedTextForTest = plugin.cache.savedText;
       plugin.cache.savedText = () => undefined;
       plugin.library.opened = false;
-      plugin.savedDeadline = Date.now() + 60_000;
+      plugin.savedWaitOver = false;
+      // Fetched again from here, while Zotero is away.
+      plugin.cache.clear();
     });
     try {
-      fakeZotero().online = false;
       await openNote("Citations.md", "live", { waitForEntries: false });
       await browser.waitUntil(async () => ((await bibliographies("live"))[0]?.entries[0]?.text ?? "").endsWith("(loading…)"));
       // The read stalls past its time limit: the note says what's wrong after all.
       await browser.executeObsidian(({ app }) => {
         const plugin = (app as any).plugins.plugins.zite;
-        plugin.savedDeadline = 0;
+        plugin.savedWaitOver = true;
         plugin.cache.refreshFailed();
       });
       await browser.waitUntil(async () => (await bibliographyError()) !== null, { timeoutMsg: "the error never showed" });
@@ -159,6 +174,7 @@ describe("Zotero closed", function () {
         const plugin = (app as any).plugins.plugins.zite;
         plugin.cache.savedText = plugin.savedTextForTest;
         plugin.library.opened = true;
+        plugin.savedWaitOver = true;
       });
     }
   });
