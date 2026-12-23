@@ -93,16 +93,36 @@ function run() {
   const added = entries.map(([t, data]) => [t, $.NSData.alloc.initWithBase64EncodedStringOptions(data, 0)]);
   const names = added.map(([t]) => t);
   const board = $.NSPasteboard.generalPasteboard;
-  const types = ObjC.deepUnwrap(board.types).filter((t) => !names.includes(t));
-  // Something else was copied since our copy: leave it alone.
-  const current = board.stringForType("public.utf8-plain-text");
-  if (!types.includes("org.chromium.web-custom-data") || current.isNil() || current.js !== text) return "changed";
-  const saved = types.map((t) => [t, board.dataForType(t)]);
+  // Every type's data, or null unless the clipboard holds all of our copy and didn't change meanwhile.
+  const readCopy = () => {
+    const count = board.changeCount;
+    // No types at all for a moment while the clipboard is being rewritten.
+    const types = ObjC.deepUnwrap(board.types) || [];
+    const current = board.stringForType("public.utf8-plain-text");
+    if (!types.includes("org.chromium.web-custom-data") || current.isNil() || current.js !== text) return null;
+    const data = types.filter((t) => !names.includes(t)).map((t) => [t, board.dataForType(t)]);
+    return board.changeCount === count ? data : null;
+  };
+  // Obsidian hands its copy to macOS on its own time, and in steps: Chromium writes its custom data
+  // after the text and HTML (WritePortableAndPlatformRepresentations in clipboard_mac.mm), so once
+  // that is there, so are they. Only org.chromium.source-url comes later; losing it is harmless, as
+  // only Chromium's tracking of where a paste came from reads it. Wait for the custom data. If it
+  // doesn't come, something else was copied since: leave that alone.
+  const deadline = Date.now() + 3000;
+  let saved = readCopy();
+  while (!saved) {
+    if (Date.now() > deadline) return "changed";
+    delay(0.05);
+    saved = readCopy();
+  }
   board.clearContents;
-  board.declareTypesOwner(types.concat(names), $());
+  board.declareTypesOwner(saved.map(([t]) => t).concat(names), $());
   for (const [t, d] of saved) if (!d.isNil()) board.setDataForType(d, t);
   return added.map(([t, d]) => board.setDataForType(d, t)).every(Boolean) ? "ok" : "failed";
 }`;
+
+/** The latest run of the script. Two at once could each read what the other is still rewriting. */
+let lastRun: Promise<void> = Promise.resolve();
 
 /**
  * Adds types to the macOS clipboard, keeping what is there, through the system's JavaScript
@@ -114,7 +134,7 @@ export function addMacPasteboardTypes(
   entries: [type: string, bytes: Uint8Array][],
   text: string,
 ): Promise<void> {
-  return new Promise((resolve, reject) => {
+  const add = () => new Promise<void>((resolve, reject) => {
     const child = execFile("osascript", ["-l", "JavaScript", "-e", ADD_TYPES_SCRIPT], { timeout: 20000 }, (err, stdout) => {
       const result = String(stdout).trim();
       if (err) reject(new Error(err.message));
@@ -125,4 +145,7 @@ export function addMacPasteboardTypes(
     const encoded = entries.map(([type, bytes]) => [type, Buffer.from(bytes).toString("base64")]);
     child.stdin?.end(JSON.stringify({ entries: encoded, text }));
   });
+  const run = lastRun.then(add);
+  lastRun = run.catch(() => {});
+  return run;
 }

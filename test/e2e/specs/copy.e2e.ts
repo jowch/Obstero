@@ -1,6 +1,8 @@
+import { execFile, execFileSync } from "node:child_process";
 import { browser } from "@wdio/globals";
 import { obsidianPage } from "wdio-obsidian-service";
 import { SLICE_MIME } from "../../../src/docsclip.ts";
+import { FIREFOX_CUSTOM_TYPE, addMacPasteboardTypes } from "../../../src/macclip.ts";
 import { fakeZotero } from "../fake-zotero.ts";
 import { resetAll } from "../helpers.ts";
 import { type BROWSERS, pasteInto } from "../paste.ts";
@@ -142,5 +144,35 @@ describe("Copy with citations", function () {
     }
     await waitForCopied();
     await expectPaste("chromium", { slice: true });
+  });
+
+  describe("the macOS step for Safari and Firefox", function () {
+    before(function () {
+      if (process.platform !== "darwin") this.skip();
+    });
+
+    const jxa = (script: string) => execFileSync("osascript", ["-l", "JavaScript", "-e", `ObjC.import("AppKit"); ${script}`], { encoding: "utf8" }).trim();
+    const addEntry = (text: string) => addMacPasteboardTypes(execFile, [[FIREFOX_CUSTOM_TYPE, new Uint8Array([1, 2, 3])]], text);
+
+    it("waits for a copy that lands after it starts", async function () {
+      execFileSync("pbcopy", { input: "from another app" });
+      const added = addEntry("our copy").then(() => "ok", String);
+      // Obsidian hands a copy to macOS on its own time, and the text before Chromium's custom data.
+      await browser.pause(300);
+      jxa(`const board = $.NSPasteboard.generalPasteboard;
+        board.clearContents;
+        board.setStringForType("our copy", "public.utf8-plain-text");
+        delay(0.2);
+        board.setStringForType("data", "org.chromium.web-custom-data");`);
+      expect(await added).toBe("ok");
+      expect(jxa(`ObjC.deepUnwrap($.NSPasteboard.generalPasteboard.types).join()`)).toContain(FIREFOX_CUSTOM_TYPE);
+      expect(execFileSync("pbpaste", { encoding: "utf8" })).toBe("our copy");
+    });
+
+    it("leaves alone something else copied since", async function () {
+      execFileSync("pbcopy", { input: "from another app" });
+      expect(await addEntry("our copy").then(() => "ok", String)).toContain("changed");
+      expect(execFileSync("pbpaste", { encoding: "utf8" })).toBe("from another app");
+    });
   });
 });
