@@ -97,8 +97,10 @@ function run() {
   // custom data. Wait for all of it. If it doesn't come, something else was copied since: leave
   // that alone.
   const isOurCopy = () => {
+    // No types at all for a moment while the clipboard is being rewritten.
+    const types = ObjC.deepUnwrap(board.types) || [];
     const current = board.stringForType("public.utf8-plain-text");
-    return ObjC.deepUnwrap(board.types).includes("org.chromium.web-custom-data") && !current.isNil() && current.js === text;
+    return types.includes("org.chromium.web-custom-data") && !current.isNil() && current.js === text;
   };
   const deadline = Date.now() + 3000;
   while (!isOurCopy()) {
