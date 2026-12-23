@@ -406,8 +406,8 @@ export class ZoteroCache {
     this.stored = true;
     for (const record of records) {
       if (record.format !== CACHE_FORMAT) {
-        // Refilled in the current format if still wanted; dropped either way.
-        await this.store.remove(record.id).catch(() => {});
+        // Refilled in the current format if still wanted; dropped either way, without waiting on storage.
+        void this.store.remove(record.id).catch(() => {});
         continue;
       }
       const lib = await this.open(record);
