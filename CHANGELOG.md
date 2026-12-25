@@ -14,6 +14,7 @@ Each pull request that changes what users see or do adds a line under **Unreleas
 ### Changed
 
 - The **Copy key** button in **References** is now called **Item key** and has a copy icon, like the **Reference** button, and still copies the Zotero item key. Both look like the **Article** and **Zotero** links beside them. ([#56])
+- The **Citation display** option that follows your citation style is now called **Match citation style**. It used to show `(Lee et al., 2019)` as its example whatever the style, even for numbered ones such as Nature. ([#59])
 - When Zotero can't be reached (offline on your phone, say), **References** shows a short reference for each paper from the copy of your library kept on this device, such as "Watson, Crick. Molecular Structure of Nucleic Acids. Nature (1953).", instead of "could not load from Zotero". One quiet line under the heading says Zotero isn't answering and these are saved references, in place of a red error (an error you need to fix, such as a refused API key, stays red, even when the Zotero app is closed; [#51]), a citation's tooltip says so too, and the entries switch to your citation style once Zotero answers. The same short references stand in for a moment while entries load. Papers the copy doesn't hold still show their link text. ([#49])
 
 ### Fixed
@@ -139,6 +140,7 @@ These matter only if you installed a development build.
 [#51]: https://github.com/jowch/Zite/pull/51
 [#55]: https://github.com/jowch/Zite/pull/55
 [#53]: https://github.com/jowch/Zite/pull/53
+[#59]: https://github.com/jowch/Zite/pull/59
 [#57]: https://github.com/jowch/Zite/pull/57
 [#56]: https://github.com/jowch/Zite/pull/56
 [#54]: https://github.com/jowch/Zite/pull/54

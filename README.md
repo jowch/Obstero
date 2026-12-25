@@ -85,7 +85,7 @@ Links separated only by spaces form one citation, such as `[1, 2]`. Right-click 
 
 | Setting | Default | |
 | --- | --- | --- |
-| Citation display | Brackets | `[1]`, `(1)`, superscript ¹, or the citation style's own in-text form, such as `(Vaswani et al., 2017)`. |
+| Citation display | Brackets | `[1]`, `(1)`, superscript ¹, or **Match citation style**: the style's own form, such as `(Vaswani et al., 2017)` in APA or a superscript number in Nature. |
 | Citation style | Nature | A list of common styles, or **Custom…** for any style ID from [zotero.org/styles](https://www.zotero.org/styles). |
 | Bibliography heading | References | |
 | Include bibliography in export | On | For the two Google Docs fallback commands. |

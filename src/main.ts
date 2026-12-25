@@ -868,7 +868,7 @@ class ZiteSettingTab extends PluginSettingTab {
           },
           {
             name: "Citation style",
-            desc: "Used for the bibliography, the citation-style display and Google Docs export.",
+            desc: "Used for the bibliography, the “Match citation style” display and Google Docs export.",
             aliases: ["CSL"],
             control: { type: "dropdown", key: "style", options: { ...COMMON_STYLES, [CUSTOM_STYLE]: "Custom…" } },
           },
