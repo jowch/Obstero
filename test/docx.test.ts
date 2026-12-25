@@ -49,9 +49,10 @@ test("text keeps its formatting, and characters XML can't hold are dropped", () 
 });
 
 test("superscripts, subscripts and highlights are kept", () => {
-  const xml = documentXml([{ runs: [{ text: "6", vertical: "superscript" }, { text: "2", vertical: "subscript", highlight: true }] }]);
+  const xml = documentXml([{ runs: [{ text: "6", vertical: "superscript" }, { text: "2", vertical: "subscript", highlight: "" }, { text: "r", highlight: "purple" }] }]);
   assert.match(xml, /<w:rPr><w:vertAlign w:val="superscript"\/><\/w:rPr><w:t xml:space="preserve">6</);
   assert.match(xml, /<w:rPr><w:highlight w:val="yellow"\/><w:vertAlign w:val="subscript"\/><\/w:rPr><w:t xml:space="preserve">2</);
+  assert.match(xml, /<w:highlight w:val="magenta"\/><\/w:rPr><w:t xml:space="preserve">r</);
 });
 
 test("a nested list starts at its own number", () => {

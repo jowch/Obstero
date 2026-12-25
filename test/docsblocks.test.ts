@@ -140,9 +140,9 @@ test("a nested list that doesn't count from 1 is a list of its own", () => {
 });
 
 test("superscripts, subscripts and highlights are marked", () => {
-  const blocks = noteBlocks(el("p", null, "10", el("sup", null, "6"), " H", el("sub", null, "2"), "O ", el("mark", null, "hi")), []);
+  const blocks = noteBlocks(el("p", null, "10", el("sup", null, "6"), " H", el("sub", null, "2"), "O ", el("mark", { "data-highlight": "" }, "hi"), el("mark", { "data-highlight": "red" }, "no")), []);
   assert.deepEqual(blocks[0].runs, [
-    { text: "10" }, { text: "6", vertical: "superscript" }, { text: " H" }, { text: "2", vertical: "subscript" }, { text: "O " }, { text: "hi", highlight: true },
+    { text: "10" }, { text: "6", vertical: "superscript" }, { text: " H" }, { text: "2", vertical: "subscript" }, { text: "O " }, { text: "hi", highlight: "" }, { text: "no", highlight: "red" },
   ]);
 });
 

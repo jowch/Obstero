@@ -34,8 +34,8 @@ export interface ClipRun {
   link?: string;
   /** Raised or lowered */
   vertical?: "superscript" | "subscript";
-  /** For Word only: Docs' slice shows plain text */
-  highlight?: boolean;
+  /** Obsidian's name for the highlight's color, or "" for the usual one. For Word only: Docs' slice shows plain text */
+  highlight?: string;
 }
 
 export type ClipInline = string | ClipRun | ClipCitation;

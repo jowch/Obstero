@@ -52,12 +52,13 @@ describe("Export to Word", function () {
     const text = [...xml.matchAll(/<w:t [^>]*>(.*?)<\/w:t>/g)].map((m) => unescape(m[1])).join("|");
     expect(text).toContain("Résumé ● 日本語");
     expect(text).toContain("References");
-    expect(text).toContain("10|6| cells, $k_1$ is |high|:|$$\\frac{a}{b}$$");
+    expect(text).toContain("10|6| cells, $k_1$ is |high| or |low|:|$$\\frac{a}{b}$$");
     expect(text).toContain("☑ Done|☐ To do");
     expect(text).toContain("A remark.");
     expect(text).not.toContain("↩");
     expect(text).not.toContain("draft");
     expect(text).not.toContain("ZITECITE");
+    expect(xml.match(/<w:highlight w:val="\w+"/g)).toEqual(['<w:highlight w:val="yellow"', '<w:highlight w:val="red"']);
     // Equations next to each other keep their own paragraphs.
     expect(xml).toMatch(/\$\$c % first<\/w:t><w:br\/><w:t xml:space="preserve">\+ e\$\$<\/w:t><\/w:r><\/w:p><w:p>.*\$\$d\$\$/);
     expect(xml.match(/<w:tr>/g)).toHaveLength(3);

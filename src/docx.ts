@@ -27,6 +27,9 @@ const PROPERTY_SIZE = 255;
 /** Heading sizes in half-points, H1 to H6 */
 const HEADING_SIZES = [40, 32, 28, 24, 22, 22];
 
+/** The nearest of Word's few highlight colors to Obsidian's; any other is yellow */
+const HIGHLIGHTS: Record<string, string> = { red: "red", orange: "darkYellow", green: "green", blue: "cyan", purple: "magenta" };
+
 /** Escapes text for XML, without the control characters XML can't hold (Word rejects the file). */
 const xml = (s: string): string => escapeHtml(s.replace(/[^\t\n\r\u0020-\ufffd]/g, ""));
 
@@ -64,7 +67,7 @@ function inline(run: ClipInline, bold: boolean): string {
       (run.italic ? "<w:i/>" : "") +
       (run.strike ? "<w:strike/>" : "") +
       (link ? '<w:color w:val="0563C1"/>' : "") +
-      (run.highlight ? '<w:highlight w:val="yellow"/>' : "") +
+      (run.highlight !== undefined ? `<w:highlight w:val="${HIGHLIGHTS[run.highlight] ?? "yellow"}"/>` : "") +
       (link ? '<w:u w:val="single"/>' : "") +
       (run.vertical ? `<w:vertAlign w:val="${run.vertical}"/>` : ""),
   );

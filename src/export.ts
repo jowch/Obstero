@@ -42,7 +42,8 @@ function simplify(root: HTMLElement): void {
       const keep =
         (el.tagName === "A" && attr.name === "href") ||
         (el.tagName === "IMG" && attr.name === "src") ||
-        (el.tagName === "OL" && attr.name === "start");
+        (el.tagName === "OL" && attr.name === "start") ||
+        (el.tagName === "MARK" && attr.name === "data-highlight");
       if (!keep) {
         el.removeAttribute(attr.name);
       }
