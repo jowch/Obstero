@@ -60,7 +60,7 @@ describe("Export to Word", function () {
     expect(text).not.toContain("ZITECITE");
     expect(xml.match(/<w:highlight w:val="\w+"/g)).toEqual(['<w:highlight w:val="yellow"', '<w:highlight w:val="red"']);
     // Equations next to each other keep their own paragraphs.
-    expect(xml).toMatch(/\$\$c % first<\/w:t><w:br\/><w:t xml:space="preserve">\+ e\$\$<\/w:t><\/w:r><\/w:p><w:p>.*\$\$d\$\$/);
+    expect(xml).toMatch(/\$\$c % first<\/w:t><w:br\/><w:t xml:space="preserve">\+ e\$\$<\/w:t><\/w:r><\/w:p><w:p>.*\$\$d % last<\/w:t><w:br\/><w:t xml:space="preserve">\$\$</);
     expect(xml.match(/<w:tr>/g)).toHaveLength(3);
     expect(xml.match(/<w:tc>/g)).toHaveLength(6);
     expect(files["word/numbering.xml"]).toContain('<w:start w:val="3"/><w:numFmt w:val="decimal"/>');

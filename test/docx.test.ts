@@ -61,6 +61,11 @@ test("a nested list starts at its own number", () => {
   assert.match(xml, /<w:lvl w:ilvl="0"><w:start w:val="1"\/><w:numFmt w:val="bullet".*<w:lvl w:ilvl="1"><w:start w:val="0"\/><w:numFmt w:val="decimal"/);
 });
 
+test("a list deeper than Word's nine levels keeps its start", () => {
+  const list = { group: 0, ordered: true, nest: 9, start: 3, kinds: [true] };
+  assert.match(unzipText(buildDocx([{ list, runs: ["deep"] }], ""))["word/numbering.xml"], /<w:lvl w:ilvl="8"><w:start w:val="3"/);
+});
+
 test("a number too big for a Word list is written as text", () => {
   const list = { group: 0, ordered: true, nest: 0, start: 20241225, kinds: [true] };
   const nested = { group: 0, ordered: true, nest: 1, kinds: [true, true] };

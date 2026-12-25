@@ -30,7 +30,7 @@ c % first
 + e
 $$
 $$
-d
+d % last
 $$
 
 - [x] Done

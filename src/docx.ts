@@ -80,7 +80,7 @@ function listDefinition(id: number, list: ClipList): string {
   const levels = Array.from({ length: 9 }, (_, n) => {
     const ordered = kinds[n] ?? kinds[0] ?? list.ordered;
     return (
-      `<w:lvl w:ilvl="${n}"><w:start w:val="${n === list.nest ? (list.start ?? 1) : 1}"/>` +
+      `<w:lvl w:ilvl="${n}"><w:start w:val="${n === Math.min(list.nest, 8) ? (list.start ?? 1) : 1}"/>` +
       `<w:numFmt w:val="${ordered ? "decimal" : "bullet"}"/><w:lvlText w:val="${ordered ? `%${n + 1}.` : "•"}"/><w:lvlJc w:val="left"/>` +
       `<w:pPr><w:ind w:left="${INDENT * (n + 1)}" w:hanging="${INDENT / 2}"/></w:pPr></w:lvl>`
     );

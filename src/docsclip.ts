@@ -208,7 +208,7 @@ function listEntity(kinds: (boolean | undefined)[], from: number, start: number)
       b_ifl: INDENT * (n + 1) - INDENT / 2,
       b_il: INDENT * (n + 1),
       b_gt: ordered ? NUMBERS[(depth - 1) % 3] : 9,
-      b_sn: n === from ? start : 1,
+      b_sn: n === Math.min(from, 8) ? start : 1,
       b_ts: GLYPH_STYLE,
       b_gf: ordered ? `%${n}.` : `%${n}`,
       b_gs: ordered ? "" : BULLETS[n % 3],
