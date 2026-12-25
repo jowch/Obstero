@@ -79,7 +79,7 @@ If you sync your library with zotero.org, Zite can read it through Zotero's web 
 | **Copy Zotero item key** | Copy the key of the citation at the cursor, to paste into Zotero → Add/Edit Citation in a document that already uses Zotero. |
 | **Reload citations from Zotero** | Fetch citations again, for example after editing an item in Zotero. |
 
-Links separated only by spaces form one citation, such as `[1, 2]`. Right-click a citation number for its item key and, for highlights, each highlight it cites.
+Links separated only by spaces form one citation, such as `[1, 2]`. Right-click a citation number for its item key and, for highlights, each highlight it cites. Each entry in the bibliography has buttons to copy its formatted reference and its item key.
 
 ## Settings
 
