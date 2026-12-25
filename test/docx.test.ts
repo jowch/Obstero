@@ -60,20 +60,6 @@ test("a nested list starts at its own number", () => {
   assert.match(xml, /<w:lvl w:ilvl="0"><w:start w:val="1"\/><w:numFmt w:val="bullet".*<w:lvl w:ilvl="1"><w:start w:val="0"\/><w:numFmt w:val="decimal"/);
 });
 
-test("a list's start counts even when a nested item comes first", () => {
-  const kinds = [true, false];
-  const xml = unzipText(
-    buildDocx(
-      [
-        { list: { group: 0, ordered: false, nest: 1, kinds }, runs: ["x"] },
-        { list: { group: 0, ordered: true, nest: 0, start: 3, kinds }, runs: ["text"] },
-      ],
-      "",
-    ),
-  )["word/numbering.xml"];
-  assert.match(xml, /<w:lvl w:ilvl="0"><w:start w:val="3"/);
-});
-
 test("a number too big for a Word list is written as text", () => {
   const list = { group: 0, ordered: true, nest: 0, start: 20241225, kinds: [true] };
   const nested = { group: 0, ordered: true, nest: 1, kinds: [true, true] };

@@ -105,9 +105,6 @@ export function buildDocx(blocks: ClipBlock[], preferences: string): ArrayBuffer
   /** Each list's id in Word, by its group, and its definition */
   const listIds = new Map<number, number>();
   const definitions: string[] = [];
-  /** By group, the list in it that has a start; at most one does */
-  const starting = new Map<number, ClipList>();
-  for (const { list } of blocks) if (list?.start !== undefined && list.start <= MAX_START) starting.set(list.group, list);
   /** Items so far in lists that start past what Word can count, such as "20241225. Met the lab" */
   const written = new Map<ClipList, number>();
 
@@ -128,7 +125,7 @@ export function buildDocx(blocks: ClipBlock[], preferences: string): ArrayBuffer
       if (!id) {
         id = definitions.length + 1;
         listIds.set(list.group, id);
-        definitions.push(listDefinition(id, starting.get(list.group) ?? list));
+        definitions.push(listDefinition(id, list));
       }
       const level = Math.min(list.nest, 8);
       style += `<w:numPr><w:ilvl w:val="${level}"/><w:numId w:val="${id}"/></w:numPr>`;

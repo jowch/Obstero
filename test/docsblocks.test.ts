@@ -185,3 +185,16 @@ test("email links are kept, and other addresses are not", () => {
   const blocks = noteBlocks(el("p", null, el("a", { href: "mailto:lab@example.org" }, "mail"), el("a", { href: "obsidian://open" }, "note")), []);
   assert.deepEqual(blocks[0].runs, [{ text: "mail", link: "mailto:lab@example.org" }, { text: "note" }]);
 });
+
+test("an item that opens with a list or a table comes before it", () => {
+  const blocks = noteBlocks(
+    el("ol", { start: "3" },
+      el("li", null, el("ol", null, el("li", null, "x")), el("p", null, "text")),
+      el("li", null, el("table", null, el("tr", null, el("td", null, "cell")))),
+    ),
+    [],
+  );
+  assert.deepEqual(blocks.map((b) => [b.list?.nest, b.list?.start, b.indent, b.runs.map((r) => (r as { text: string }).text).join("")]), [
+    [0, 3, undefined, ""], [1, undefined, undefined, "x"], [undefined, undefined, 1, "text"], [0, 3, undefined, ""], [undefined, undefined, undefined, "cell"],
+  ]);
+});

@@ -66,6 +66,19 @@ export function noteBlocks(root: DomNode, citations: (ClipCitation | undefined)[
     out.push(block);
   };
 
+  /**
+   * Writes a list item that has no text yet, so it still counts in its list: an item that holds
+   * just an image, say, or opens with a table or another list.
+   */
+  const startItem = (ctx: Context) => {
+    if (!ctx.item || ctx.item.started || !ctx.list) return;
+    ctx.item.started = true;
+    const empty: ClipBlock = { runs: [], list: ctx.list };
+    if (ctx.quote) empty.quote = true;
+    if (ctx.cell) empty.cell = ctx.cell;
+    out.push(empty);
+  };
+
   const pushText = (text: string, format: Format) => {
     let last = 0;
     for (const m of text.matchAll(TOKEN_RE)) {
@@ -132,6 +145,7 @@ export function noteBlocks(root: DomNode, citations: (ClipCitation | undefined)[
       }
       return;
     }
+    if (tag === "UL" || tag === "OL" || tag === "TABLE") startItem(outer);
     const ctx: Context = { ...outer };
     if (/^H[1-6]$/.test(tag)) ctx.heading = Number(tag[1]);
     else if (tag === "BLOCKQUOTE") ctx.quote = true;
@@ -188,13 +202,7 @@ export function noteBlocks(root: DomNode, citations: (ClipCitation | undefined)[
     if (tag === "TABLE" && ctx.table?.cols && out.length === at && !ctx.cell) {
       out.push({ runs: [], cell: { table: ctx.table, row: 0, col: 0, header: false } });
     }
-    // An item with no text of its own (just an image, say) still counts in its list.
-    if (tag === "LI" && !ctx.item!.started) {
-      const empty: ClipBlock = { runs: [], list: ctx.list };
-      if (ctx.quote) empty.quote = true;
-      if (ctx.cell) empty.cell = ctx.cell;
-      out.splice(at, 0, empty);
-    }
+    if (tag === "LI") startItem(ctx);
   };
 
   block(root, {});
