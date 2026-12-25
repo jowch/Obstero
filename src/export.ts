@@ -24,7 +24,7 @@ export const EXPORT_CLASS = "zite-export";
 /** Leaves plain HTML that Google Docs and Word import cleanly. */
 function simplify(root: HTMLElement): void {
   root
-    .querySelectorAll("button, .copy-code-button, .frontmatter, .metadata-container, .collapse-indicator, .list-collapse-indicator")
+    .querySelectorAll("button, .copy-code-button, .frontmatter, .metadata-container, .collapse-indicator, .list-collapse-indicator, .footnote-backref")
     .forEach((el) => el.remove());
   // Obsidian draws equations as positioned glyphs, which lose fractions and powers as text. Keep their TeX.
   root.querySelectorAll(".math").forEach((el) => {
@@ -79,6 +79,7 @@ interface RenderedNote {
   container: HTMLElement;
   tokens: Tokenized;
   citations: number;
+  /** Whether any citation goes out, so there is something for a bibliography to list */
   hasItems: boolean;
   withoutPage: number;
 }
@@ -129,7 +130,7 @@ async function renderNote(
     component.unload();
   }
   simplify(container);
-  return { text, container, tokens, citations: index.groups.length, hasItems: index.items.length > 0, withoutPage };
+  return { text, container, tokens, citations: index.groups.length, hasItems: tokens.codes.some(Boolean), withoutPage };
 }
 
 /** Renders the note into Zotero's transfer format, for the clipboard copy into a new Doc. */

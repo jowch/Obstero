@@ -162,3 +162,8 @@ test("an empty item stays in its table cell and quote", () => {
   assert.equal(blocks.length, 2);
   assert.ok(blocks[1].quote && blocks[1].cell === blocks[0].cell);
 });
+
+test("a citation in indented code comes back", () => {
+  const blocks = noteBlocks(el("pre", null, "  see ZITECITE0X"), [cite]);
+  assert.deepEqual(blocks, [{ runs: [{ text: "  see ", mono: true }, cite], codeLine: true }]);
+});

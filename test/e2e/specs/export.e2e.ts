@@ -53,6 +53,8 @@ describe("Export to Word", function () {
     expect(text).toContain("Résumé ● 日本語");
     expect(text).toContain("References");
     expect(text).toContain("10|6| cells, $k_1$ is |high|:|$$\\frac{a}{b}$$");
+    expect(text).toContain("A remark.");
+    expect(text).not.toContain("↩");
     expect(text).not.toContain("draft");
     expect(text).not.toContain("ZITECITE");
     // Equations next to each other keep their own paragraphs.
@@ -67,6 +69,16 @@ describe("Export to Word", function () {
     await browser.executeObsidian(({ app }) => app.vault.adapter.write("Exporting.docx", "edited"));
     await exportTo("Exporting 1.docx");
     expect(await browser.executeObsidian(({ app }) => app.vault.adapter.read("Exporting.docx"))).toBe("edited");
+  });
+
+  it("adds no bibliography when no citation could go out", async function () {
+    await browser.executeObsidian(async ({ app }) => {
+      await app.vault.create("Gone.md", "Lost [Gone, 1900](zotero://select/library/items/GONE2222).");
+    });
+    await obsidianPage.openFile("Gone.md");
+    const xml = (await exportTo("Gone.docx"))["word/document.xml"];
+    expect(codes(xml)).toEqual([]);
+    expect(xml).not.toContain("References");
   });
 
   it("leaves out the bibliography when its setting is off", async function () {

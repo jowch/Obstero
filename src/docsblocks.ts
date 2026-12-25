@@ -118,7 +118,10 @@ export function noteBlocks(root: DomNode, citations: (ClipCitation | undefined)[
     if (tag === "HR") return;
     if (tag === "PRE") {
       for (const line of (node.textContent ?? "").replace(/\n$/, "").split("\n")) {
-        const b: ClipBlock = { runs: line ? [{ text: line, mono: true }] : [], codeLine: true };
+        // Indented code can hold a citation: only fenced code is left alone when they're found.
+        if (line) pushText(line, { mono: true });
+        const b: ClipBlock = { runs, codeLine: true };
+        runs = [];
         if (outer.quote) b.quote = true;
         // Code that starts a list item takes the item's bullet or number.
         if (outer.list && outer.item && !outer.item.started) b.list = outer.list;
