@@ -9,9 +9,11 @@ Each pull request that changes what users see or do adds a line under **Unreleas
 ### Added
 
 - On macOS, **Copy with citations** now pastes into Google Docs in Firefox with live Zotero citations, as it already did in Chrome and Safari. Firefox on Windows and Linux still gets only the text and formatting. ([#48])
+- Each entry in **References** has a **Reference** button that copies the formatted reference in your citation style, italics and bold included, without its number. It appears once Zotero has formatted the entry.
 
 ### Changed
 
+- The **Copy key** button in **References** is now called **Item key** and has a copy icon. It still copies the Zotero item key.
 - When Zotero can't be reached (offline on your phone, say), **References** shows a short reference for each paper from the copy of your library kept on this device, such as "Watson, Crick. Molecular Structure of Nucleic Acids. Nature (1953).", instead of "could not load from Zotero". One quiet line under the heading says Zotero isn't answering and these are saved references, in place of a red error (an error you need to fix, such as a refused API key, stays red, even when the Zotero app is closed; [#51]), a citation's tooltip says so too, and the entries switch to your citation style once Zotero answers. The same short references stand in for a moment while entries load. Papers the copy doesn't hold still show their link text. ([#49])
 
 ### Fixed

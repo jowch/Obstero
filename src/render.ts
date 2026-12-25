@@ -1,6 +1,6 @@
 import { Prec, RangeSetBuilder, StateEffect, StateField, EditorState, Transaction } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, WidgetType } from "@codemirror/view";
-import { Menu, editorLivePreviewField, sanitizeHTMLToDom, setTooltip } from "obsidian";
+import { Menu, editorLivePreviewField, sanitizeHTMLToDom, setIcon, setTooltip } from "obsidian";
 import {
   type CitationGroup,
   type CitationIndex,
@@ -14,7 +14,7 @@ import {
 } from "./citations.ts";
 import { type AnnotationInfo, annotationRef, annotationSummary, hasImage, linkPage } from "./annotations.ts";
 import { ItemCache, type ItemState } from "./cache.ts";
-import { addCopyKeyItems, copyItemKey } from "./copy.ts";
+import { addCopyKeyItems, copyItemKey, copyReference } from "./copy.ts";
 import { articleLink } from "./csl.ts";
 import { type CitationFormat, type StyleCitation, bibliographyMarker, displayCitation } from "./display.ts";
 import { plainText } from "./zotero.ts";
@@ -307,6 +307,21 @@ function attachHoverCard(el: HTMLElement, build: () => HTMLElement): void {
   el.addEventListener("contextmenu", hide);
 }
 
+/** A copy icon and label among an entry's links. A button, so the handler that opens links leaves it alone. */
+function addCopyButton(parent: HTMLElement, label: string, description: string, copy: () => Promise<void>): void {
+  const button = parent.createEl("button", {
+    cls: "zite-copy-button",
+    attr: { type: "button", "aria-label": description },
+  });
+  setIcon(button.createSpan({ cls: "zite-copy-icon" }), "copy");
+  button.createSpan({ text: label });
+  button.addEventListener("click", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    void copy();
+  });
+}
+
 export function renderBibliography(
   index: CitationIndex,
   cache: ItemCache,
@@ -370,17 +385,12 @@ export function renderBibliography(
       links.createEl("a", { text: "Article", href: article.href, title: article.title, cls: "external-link" });
     }
     links.createEl("a", { text: "Zotero", href: itemUri(ref), cls: "external-link zite-zotero-link" });
-    // A button, not a link, so the click handler below that opens hrefs leaves it alone.
-    const copy = links.createEl("button", {
-      text: "Copy key",
-      cls: "zite-copy-key",
-      attr: { type: "button", "aria-label": `Copy Zotero item key ${ref.key}` },
-    });
-    copy.addEventListener("click", (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      void copyItemKey(ref);
-    });
+    // Only for an entry Zotero has formatted: a stand-in isn't in the citation style.
+    if (item?.bibHtml) {
+      const { bibHtml } = item;
+      addCopyButton(links, "Reference", "Copy formatted reference", () => copyReference(body.innerHTML, plainText(bibHtml)));
+    }
+    addCopyButton(links, "Item key", `Copy Zotero item key ${ref.key}`, () => copyItemKey(ref));
   });
   root.querySelectorAll("a").forEach((a) =>
     a.addEventListener("click", (e) => {
