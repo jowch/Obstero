@@ -307,3 +307,21 @@ test("a recheck that fails keeps the loaded item, and is tried again once Zotero
   await flushMicrotasks();
   assert.equal(cache.get(a)?.bibHtml, "new:AAAAAAAA");
 });
+
+test("refreshFailed(true) redraws only failed items whose saved reference changed", async () => {
+  const src = autoSource(() => new ZoteroError("Zotero returned 404", "http", 404));
+  const cache = new ItemCache(src, 30);
+  const saved = new Map<string, string>();
+  cache.savedText = (r) => saved.get(r.key);
+  cache.request([ref("AAAAAAAA"), ref("BBBBBBBB")]);
+  mock.timers.tick(30);
+  await flushMicrotasks();
+  const redrawn: string[][] = [];
+  cache.onUpdate((ids) => redrawn.push([...ids]));
+  cache.refreshFailed(true);
+  assert.deepEqual(redrawn, [], "a sync that changed nothing redraws nothing");
+  saved.set("AAAAAAAA", "Lee. A title. Nature (2019).");
+  cache.refreshFailed(true);
+  cache.refreshFailed(true);
+  assert.deepEqual(redrawn, [["user/AAAAAAAA"]]);
+});

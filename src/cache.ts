@@ -22,7 +22,10 @@ export class ItemCache<T = ZoteroItem> {
   /** Loaded and missing items to ask for again (see recheck); they stay as they are until the answer */
   private stale = new Set<string>();
   /** Items whose fetch failed, with the error, held until retryFailed() or clear() */
-  private failed = new Map<string, { ref: ItemRef; error: string; unavailable: boolean; unreachable: boolean }>();
+  private failed = new Map<
+    string,
+    { ref: ItemRef; error: string; unavailable: boolean; unreachable: boolean; /** The savedText views last drew */ saved?: string }
+  >();
   /** Refused items (not Zotero being away) already retried once; they wait for clear() now */
   private retriedRefused = new Set<string>();
   private pending = new Set<string>();
@@ -74,9 +77,18 @@ export class ItemCache<T = ZoteroItem> {
     return this.pending.has(itemId(ref));
   }
 
-  /** Re-renders views citing items whose fetch failed, without refetching; none if nothing failed. */
-  refreshFailed(): void {
-    if (this.failed.size) this.notify(new Set(this.failed.keys()));
+  /**
+   * Re-renders views citing items whose fetch failed, without refetching; none if nothing failed.
+   * newSavedOnly: only those whose saved reference changed, as most syncs change none.
+   */
+  refreshFailed(newSavedOnly = false): void {
+    const ids = new Set<string>();
+    for (const [id, f] of this.failed) {
+      const saved = this.savedText(f.ref);
+      if (!newSavedOnly || saved !== f.saved) ids.add(id);
+      f.saved = saved;
+    }
+    if (ids.size) this.notify(ids);
   }
 
   /** True while some item is held because Zotero could not be reached. */
@@ -288,7 +300,7 @@ export class ItemCache<T = ZoteroItem> {
       const id = itemId(ref);
       ids.add(id);
       this.pending.delete(id);
-      this.failed.set(id, { ref, error, unavailable, unreachable });
+      this.failed.set(id, { ref, error, unavailable, unreachable, saved: this.savedText(ref) });
     }
     this.notify(ids);
   }

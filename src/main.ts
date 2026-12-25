@@ -171,7 +171,7 @@ export default class ZitePlugin extends Plugin {
     this.cache.savedPending = () => !this.library.opened && !this.savedWaitOver;
     // The saved copy loads after notes first draw: redraw the notes whose entries failed meanwhile,
     // and only those: at once when it's read, else after a pause, as a fill changes it many times.
-    const redrawLater = debounce(() => this.cache.refreshFailed(), 500, true);
+    const redrawLater = debounce(() => this.cache.refreshFailed(true), 500, true);
     let opened = false;
     this.register(
       this.library.onChange(() => {
