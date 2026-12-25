@@ -82,7 +82,7 @@ ol.zite-bibliography-list {
   appearance: none;
   display: inline-flex;
   align-items: center;
-  gap: 0.3em;
+  gap: 0.1em;
   height: auto;
   margin: 0;
   padding: 0;
@@ -92,13 +92,21 @@ ol.zite-bibliography-list {
   box-shadow: none;
   font: inherit;
   line-height: inherit;
-  color: var(--link-color);
+  color: var(--link-external-color);
   cursor: pointer;
   white-space: nowrap;
 }
 
 .zite-bibliography-links button.zite-copy-button:hover {
-  text-decoration: underline;
+  color: var(--link-external-color-hover);
+}
+
+.zite-copy-label {
+  text-decoration: var(--link-external-decoration);
+}
+
+.zite-copy-button:hover .zite-copy-label {
+  text-decoration: var(--link-external-decoration-hover);
 }
 
 .zite-bibliography-links button.zite-copy-button:focus-visible {
@@ -106,10 +114,14 @@ ol.zite-bibliography-list {
   outline-offset: 1px;
 }
 
+/* The size, height and gray of the arrow Obsidian puts after external links. */
 .zite-copy-icon {
-  --icon-size: 1em;
+  --icon-size: 0.825em;
 
   display: inline-flex;
+  margin-bottom: 0.2em;
+  color: var(--text-muted);
+  opacity: 0.75;
 }
 
 /* Author-date and note styles list entries alphabetically, without numbers. */
