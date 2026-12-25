@@ -32,6 +32,8 @@ export interface ClipRun {
   mono?: boolean;
   /** http(s) URL */
   link?: string;
+  /** Raised or lowered */
+  vertical?: "superscript" | "subscript";
 }
 
 export type ClipInline = string | ClipRun | ClipCitation;
@@ -212,6 +214,7 @@ function textStyle(run: ClipInline, heading: number | undefined): unknown {
     ts_it: !!r.italic,
     ts_st: !!r.strike,
     ts_un: !!r.link,
+    ts_va: r.vertical === "superscript" ? "sup" : r.vertical === "subscript" ? "sub" : "nor",
     ts_ff: r.mono ? "Courier New" : "Arial",
     ts_fs: heading ? HEADINGS[heading].size : 11,
     ts_fgc2: { clr_type: 0, hclr_color: r.link ? LINK_COLOR : "#000000" },
@@ -344,6 +347,9 @@ export function buildSlice(paragraphs: ClipParagraph[], options: SliceOptions = 
       ranges.set(text.length, { nrs_ei: set([]) });
       citationEnd = text.length;
     }
+    // The newline's style is also the list marker's: a superscript at the end mustn't raise "1.".
+    const last = block.runs[block.runs.length - 1];
+    if (typeof last === "object" && "vertical" in last) textStyles.set(text.length, textStyle("", block.heading));
   });
   // A slice copied from Docs ends with a newline. That also keeps every style entry
   // inside the text: a citation that ends the note closes its link on this newline, and an

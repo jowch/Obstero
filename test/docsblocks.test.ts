@@ -101,3 +101,11 @@ test("a nested list of the other kind starts its own Docs list; deeper lists fol
   assert.deepEqual(y.list!.kinds, [false, false, true]);
   assert.equal(y.list!.top, 0);
 });
+
+test("superscripts and subscripts stay raised and lowered, apart from the text beside them", () => {
+  const root = el("p", null, "10", el("sup", null, "6"), " CFU in H", el("sub", null, "2"), "O", el("sup", null, el("em", null, "a"), "ZITECITE0X"));
+  assert.deepEqual(noteBlocks(root, [cite])[0].runs, [
+    { text: "10" }, { text: "6", vertical: "superscript" }, { text: " CFU in H" }, { text: "2", vertical: "subscript" }, { text: "O" },
+    { text: "a", italic: true, vertical: "superscript" }, cite,
+  ]);
+});
