@@ -12,7 +12,7 @@ export const CITATION_FORMATS: Record<CitationFormat, string> = {
   brackets: "Brackets [1]",
   parentheses: "Parentheses (1)",
   superscript: "Superscript ¹",
-  style: "Citation style, e.g. (Lee et al., 2019)",
+  style: "Match citation style",
 };
 
 export function isCitationFormat(value: unknown): value is CitationFormat {
