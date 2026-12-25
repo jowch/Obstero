@@ -36,6 +36,7 @@ describe("Export to Word", function () {
 
   it("saves the note with Zotero's fields, its formatting and a bibliography", async function () {
     const files = await exportTo("Exporting.docx");
+    expect(await notices()).not.toContain("left out");
     const xml = files["word/document.xml"];
     const cited = codes(xml)
       .filter((code) => code.startsWith("ADDIN ZOTERO_ITEM CSL_CITATION "))
@@ -81,6 +82,18 @@ describe("Export to Word", function () {
     const xml = (await exportTo("Gone.docx"))["word/document.xml"];
     expect(codes(xml)).toEqual([]);
     expect(xml).not.toContain("References");
+  });
+
+  it("says how many images it left out", async function () {
+    await browser.executeObsidian(async ({ app, obsidian }) => {
+      const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+      await app.vault.createBinary("dot.png", obsidian.base64ToArrayBuffer(png));
+      await app.vault.create("Figures.md", `One ![[dot.png]] two ![a dot](dot.png) three ![](data:image/png;base64,${png}) end.`);
+    });
+    await obsidianPage.openFile("Figures.md");
+    const xml = (await exportTo("Figures.docx"))["word/document.xml"];
+    expect(await notices()).toContain("3 images left out: insert them in Word.");
+    expect(xml).not.toContain("dot");
   });
 
   it("leaves out the bibliography when its setting is off", async function () {

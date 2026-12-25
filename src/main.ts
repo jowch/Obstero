@@ -607,6 +607,7 @@ export default class ZitePlugin extends Plugin {
         `to format the citations${this.settings.exportBibliography ? " and add the bibliography" : ""}.`;
       msg += leftOutNote(result.missing);
       msg += withoutPageNote(result.withoutPage);
+      msg += imagesNote(result.images);
       new Notice(msg, 15000);
       const showInFolder = (this.app as unknown as { showInFolder?: (p: string) => void }).showInFolder;
       showInFolder?.call(this.app, result.path);
@@ -780,6 +781,12 @@ function withoutPageNote(n: number): string {
   return n === 1
     ? "\n\n1 citation of a highlight went out without its page (highlight not found in Zotero, or it has no page)."
     : `\n\n${n} citations of highlights went out without their page (highlight not found in Zotero, or it has no page).`;
+}
+
+/** Says how many images an export to Word left out, if any. */
+function imagesNote(n: number): string {
+  if (!n) return "";
+  return n === 1 ? "\n\n1 image left out: insert it in Word." : `\n\n${n} images left out: insert them in Word.`;
 }
 
 function isLastSection(info: { text: string; lineEnd: number }): boolean {

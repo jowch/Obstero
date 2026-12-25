@@ -80,6 +80,8 @@ export interface ExportResult {
   missing: string[];
   /** With page numbers on: citations of highlights that went out without their page */
   withoutPage: number;
+  /** Images in the note, which the document leaves out */
+  images: number;
 }
 
 interface RenderedNote {
@@ -219,5 +221,6 @@ export async function exportToWord(
   let path = `${base}.docx`;
   for (let n = 1; await app.vault.adapter.exists(path); n++) path = `${base} ${n}.docx`;
   await app.vault.createBinary(path, data);
-  return { path, citations: note.citations, missing, withoutPage: note.withoutPage };
+  const images = note.container.querySelectorAll("img").length;
+  return { path, citations: note.citations, missing, withoutPage: note.withoutPage, images };
 }
