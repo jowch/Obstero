@@ -43,6 +43,7 @@ test("parseKeyAccess refuses an answer with no user", () => {
 test("webError: a refused key stops the web API, a refused group does not, and busy waits", () => {
   assert.equal(webError(403, "Forbidden", "/users/0/items").kind, "api-off");
   const group = webError(403, "Forbidden", "/groups/7/items");
+  assert.equal(group.status, 403);
   assert.equal(group.kind, "http");
   assert.equal(isUnavailable(group), false);
   assert.equal(webError(429, "", "/users/0/items").kind, "unreachable");

@@ -585,7 +585,7 @@ export default class ZitePlugin extends Plugin {
       let msg =
         `Saved ${result.path}. Upload it to Google Drive, open it with Google Docs, ` +
         `then choose Zotero → Refresh.`;
-      if (result.missing.length) msg += `\n\nNot found in Zotero, left out: ${result.missing.join("; ")}`;
+      msg += leftOutNote(result.missing);
       msg += withoutPageNote(result.withoutPage);
       new Notice(msg, 15000);
       const showInFolder = (this.app as unknown as { showInFolder?: (p: string) => void }).showInFolder;
@@ -616,7 +616,7 @@ export default class ZitePlugin extends Plugin {
       let msg =
         `Copied. Paste it into a new, empty Google Doc, then choose Zotero → Refresh. ` +
         `To use it in another Doc, copy the converted text from there; Zotero keeps the citations live.`;
-      if (result.missing.length) msg += `\n\nNot found in Zotero, left out: ${result.missing.join("; ")}`;
+      msg += leftOutNote(result.missing);
       msg += withoutPageNote(result.withoutPage);
       new Notice(msg, 15000);
     } catch (e) {
@@ -644,7 +644,7 @@ export default class ZitePlugin extends Plugin {
     let msg =
       `Copied. Paste it anywhere in a Google Doc or Word document, ` +
       `then choose Zotero → Refresh to format and number the citations.`;
-    if (result.missing.length) msg += `\n\nNot found in Zotero, left out: ${result.missing.join("; ")}`;
+    msg += leftOutNote(result.missing);
     msg += withoutPageNote(result.withoutPage);
     // Safari and Firefox can't read Docs' slice from Chromium's copy, so on macOS add the entries they read. The
     // clipboard is rewritten while that runs, so say "Copied" only once it's done.
@@ -746,6 +746,12 @@ export default class ZitePlugin extends Plugin {
     await this.saveData(this.settings);
     this.cache.refresh();
   }
+}
+
+/** Names the citations that a copy or export left out, if any. */
+function leftOutNote(missing: string[]): string {
+  if (!missing.length) return "";
+  return `\n\nLeft out (not in Zotero, or in a group library Zite can't read): ${missing.join("; ")}`;
 }
 
 /** Says how many citations of highlights went out without their page, if any. */

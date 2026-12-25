@@ -187,3 +187,74 @@ test("retryFailed(true) leaves refused items, and their one retry, alone", async
   assert.deepEqual(cache.retryFailed(true), []);
   assert.equal(cache.retryFailed().length, 1, "the one retry is still there");
 });
+
+/** Answers each request at once with every item, except what `refuse` returns an error for. */
+function autoSource(refuse: (refs: ItemRef[]) => Error | null) {
+  const calls: ItemRef[][] = [];
+  const fetch = (refs: ItemRef[]): Promise<Map<string, ZoteroItem>> => {
+    calls.push(refs);
+    const error = refuse(refs);
+    if (error) return Promise.reject(error);
+    return Promise.resolve(new Map(refs.map((r) => [itemId(r), { ...item(r.key), ref: r }])));
+  };
+  return { calls, fetch };
+}
+
+const many = (n: number) => Array.from({ length: n }, (_, i) => ref(`ITEM${String(i).padStart(4, "0")}`));
+
+test("a batch that fails keeps the items other batches brought", async () => {
+  const src = autoSource((refs) => (refs.some((r) => r.key === "ITEM0060") ? new ZoteroError("Zotero returned 500", "http", 500) : null));
+  const cache = new ItemCache(src, 30);
+  const refs = many(120);
+  cache.request(refs);
+  mock.timers.tick(30);
+  await flushMicrotasks();
+  assert.deepEqual(src.calls.map((c) => c.length), [50, 50, 20]);
+  assert.deepEqual([0, 60, 119].map((i) => cache.state(refs[i])), ["loaded", "failed", "loaded"]);
+});
+
+test("with Zotero away, the first batch's failure stands for the rest", async () => {
+  const src = autoSource(() => new ZoteroError("Could not reach Zotero.", "unreachable"));
+  const cache = new ItemCache(src, 30);
+  const refs = many(120);
+  cache.request(refs);
+  mock.timers.tick(30);
+  await flushMicrotasks();
+  assert.equal(src.calls.length, 1);
+  assert.equal(cache.state(refs[119]), "failed");
+  assert.equal(cache.isPending(refs[119]), false);
+});
+
+test("load() goes ahead without a library Zotero can't read, and fails for anything else", async () => {
+  const group: ItemRef = { groupId: "42", key: "GGGGGGGG" };
+  let error = new ZoteroError("Zotero returned 404", "http", 404);
+  const src = autoSource((refs) => (refs[0].groupId === "42" ? error : null));
+  const cache = new ItemCache(src, 30);
+  await cache.load([group, ref("AAAAAAAA")]);
+  assert.equal(cache.state(ref("AAAAAAAA")), "loaded");
+  assert.equal(cache.state(group), "failed");
+
+  // zotero.org refusing the group while the app is closed is the same refusal.
+  error = new ZoteroError("The app isn't reachable, and zotero.org failed too", "unreachable");
+  error.web = new ZoteroError("Your key can't read this group", "http", 403);
+  await cache.load([group, ref("BBBBBBBB")]);
+  assert.equal(cache.state(ref("BBBBBBBB")), "loaded");
+
+  // A passing error would lose citations from the copy, so it's thrown.
+  error = new ZoteroError("Zotero returned 500", "http", 500);
+  await assert.rejects(cache.load([group]), /500/);
+  error = new ZoteroError("Could not reach Zotero.", "unreachable");
+  await assert.rejects(cache.load([group]), /reach/);
+});
+
+test("load() overtaken by clear() loads again rather than coming back empty", async () => {
+  const src = new FakeSource();
+  const cache = new ItemCache(src, 30);
+  const loading = cache.load([ref("AAAAAAAA")]);
+  cache.clear();
+  src.calls[0].resolve(answer(["AAAAAAAA"], "old"));
+  await flushMicrotasks();
+  src.calls[1].resolve(answer(["AAAAAAAA"], "new"));
+  await loading;
+  assert.equal(cache.get(ref("AAAAAAAA"))?.bibHtml, "new:AAAAAAAA");
+});

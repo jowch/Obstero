@@ -1,7 +1,11 @@
 import { type ItemRef, itemId } from "./citations.ts";
-import { ZoteroError, type ZoteroItem, isUnavailable, onlyUnreachable } from "./csl.ts";
+import { ZoteroError, type ZoteroItem, isUnavailable, libraryRefused, onlyUnreachable } from "./csl.ts";
+
+/** Items asked for in one request */
+const BATCH = 50;
 
 export interface ItemSource<T = ZoteroItem> {
+  /** Items by ref, all from one library and at most BATCH of them; those Zotero doesn't have are left out. */
   fetch(refs: ItemRef[]): Promise<Map<string, T>>;
 }
 
@@ -113,20 +117,20 @@ export class ItemCache<T = ZoteroItem> {
     }
   }
 
-  /** Fetches refs now and waits for them. */
+  /**
+   * Fetches refs now and waits for them. Items in a library Zotero can't read (a group it doesn't
+   * have, say) are recorded as failed and the rest still load; any other error is thrown, as it may
+   * pass or be fixed, and leaving those items out would lose citations.
+   */
   async load(refs: ItemRef[]): Promise<void> {
     const need = refs.filter((r) => !this.items.has(itemId(r)));
     if (!need.length) return;
     const generation = this.generation;
-    let got: Map<string, T>;
-    try {
-      got = await this.client.fetch(need);
-    } catch (e) {
-      this.reportOutcome(e);
-      throw e;
-    }
-    if (generation === this.generation) this.store(need, got);
-    this.reportOutcome(null);
+    const errors = await this.fetchAll(need);
+    // clear() meanwhile (a new style, say) dropped what came: load it again.
+    if (generation !== this.generation) return this.load(refs);
+    const error = errors.find((e) => !libraryRefused(e));
+    if (error !== undefined) throw error;
   }
 
   /** Forgets every entry, for example after the citation style changes. */
@@ -208,26 +212,35 @@ export class ItemCache<T = ZoteroItem> {
     this.flushTimer = null;
     const batch = this.queue;
     this.queue = [];
-    const generation = this.generation;
-    // One fetch per library, so a library Zotero refuses does not fail items from the others.
-    const byLibrary = new Map<string | null, ItemRef[]>();
-    for (const ref of batch) {
-      const refs = byLibrary.get(ref.groupId) ?? [];
-      refs.push(ref);
-      byLibrary.set(ref.groupId, refs);
-    }
-    let outcome: unknown = null;
-    for (const refs of byLibrary.values()) {
-      // clear() or destroy() started over: the rest of this batch is no longer wanted.
-      if (generation !== this.generation) break;
-      const error = await this.fetchBatch(refs);
-      // One report per flush; Zotero being unavailable outweighs a refused request.
-      if (error !== null && (outcome === null || isUnavailable(error))) outcome = error;
-    }
-    this.reportOutcome(outcome);
+    await this.fetchAll(batch);
   }
 
-  /** Fetches and records one library's items; returns the error, or null. */
+  /**
+   * Fetches refs in batches, each recorded as it arrives, so one that fails doesn't cost the others.
+   * Batches hold one library each, as Zotero may refuse a single library. Returns the errors.
+   */
+  private async fetchAll(refs: ItemRef[]): Promise<unknown[]> {
+    const generation = this.generation;
+    const errors: unknown[] = [];
+    const queue = batches(refs);
+    for (let batch = queue.shift(); batch; batch = queue.shift()) {
+      const error = await this.fetchBatch(batch);
+      // clear() or destroy() started over: the rest is no longer wanted.
+      if (generation !== this.generation) break;
+      if (error === null) continue;
+      errors.push(error);
+      if (isUnavailable(error) && !libraryRefused(error)) {
+        // Zotero is away: the rest would only wait to fail the same way.
+        if (queue.length) this.markFailed(queue.flat(), error);
+        break;
+      }
+    }
+    // One report for all; Zotero being unavailable outweighs a refused request.
+    this.reportOutcome(errors.find(isUnavailable) ?? errors[0] ?? null);
+    return errors;
+  }
+
+  /** Fetches and records one batch; returns the error, or null. */
   private async fetchBatch(batch: ItemRef[]): Promise<unknown> {
     const generation = this.generation;
     let got: Map<string, T>;
@@ -254,4 +267,19 @@ export class ItemCache<T = ZoteroItem> {
     }
     this.notify(ids);
   }
+}
+
+/** Splits refs into requests: one library each, at most BATCH items. */
+function batches(refs: ItemRef[]): ItemRef[][] {
+  const byLibrary = new Map<string | null, ItemRef[]>();
+  for (const ref of refs) {
+    const list = byLibrary.get(ref.groupId);
+    if (list) list.push(ref);
+    else byLibrary.set(ref.groupId, [ref]);
+  }
+  const out: ItemRef[][] = [];
+  for (const list of byLibrary.values()) {
+    for (let i = 0; i < list.length; i += BATCH) out.push(list.slice(i, i + BATCH));
+  }
+  return out;
 }

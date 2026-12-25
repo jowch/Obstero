@@ -71,6 +71,16 @@ export function onlyUnreachable(e: unknown): boolean {
   return e.web === undefined || onlyUnreachable(e.web);
 }
 
+/**
+ * True when Zotero answered that it can't read this one library: a group it doesn't have, or one the
+ * API key has no access to. Other libraries still work, and asking again won't help.
+ */
+export function libraryRefused(e: unknown): boolean {
+  if (!(e instanceof ZoteroError)) return false;
+  if (e.web) return libraryRefused(e.web);
+  return e.kind === "http" && (e.status === 403 || e.status === 404);
+}
+
 function firstAuthor(csl: CslItem): string {
   const name = csl.author?.[0] ?? csl.editor?.[0];
   if (!name) return "";
