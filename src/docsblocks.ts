@@ -27,6 +27,7 @@ interface Format {
   strike?: boolean;
   mono?: boolean;
   link?: string;
+  vertical?: "superscript" | "subscript";
 }
 
 interface Context {
@@ -91,6 +92,8 @@ export function noteBlocks(root: DomNode, citations: (ClipCitation | undefined)[
     else if (tag === "EM" || tag === "I") f.italic = true;
     else if (tag === "DEL" || tag === "S" || tag === "STRIKE") f.strike = true;
     else if (tag === "CODE" || tag === "KBD" || tag === "SAMP") f.mono = true;
+    else if (tag === "SUP") f.vertical = "superscript";
+    else if (tag === "SUB") f.vertical = "subscript";
     else if (tag === "A") {
       const href = node.getAttribute?.("href") ?? "";
       if (/^https?:\/\//i.test(href)) f.link = href;
@@ -163,7 +166,8 @@ export function noteBlocks(root: DomNode, citations: (ClipCitation | undefined)[
 const isRun = (r: ClipInline): r is ClipRun => typeof r !== "string" && !("label" in r);
 
 const same = (a: ClipRun, b: ClipRun) =>
-  !!a.bold === !!b.bold && !!a.italic === !!b.italic && !!a.strike === !!b.strike && !!a.mono === !!b.mono && a.link === b.link;
+  !!a.bold === !!b.bold && !!a.italic === !!b.italic && !!a.strike === !!b.strike && !!a.mono === !!b.mono && a.link === b.link &&
+  a.vertical === b.vertical;
 
 /** Merges runs with the same format and trims spaces as a browser would. */
 function tidy(input: ClipInline[]): ClipInline[] {
