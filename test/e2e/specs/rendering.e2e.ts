@@ -165,10 +165,14 @@ describe("Rendering citations", function () {
     }, VIEW.live);
     await browser.action("pointer").move(at).down().up().perform();
     await $(`${VIEW.live} .cm-table-widget .cm-content`).waitForExist();
+    // The cell's own small editor holds one citation, but isn't a note with its own numbers and list.
+    const drawnInCell = () => browser.execute((sel) => document.querySelectorAll(`${sel} .cm-table-widget [class^="zite-"]`).length, VIEW.live);
+    expect(await drawnInCell()).toBe(0);
     await browser.keys(["x"]);
     const text = () => browser.executeObsidian(({ app, obsidian }) => app.workspace.getActiveViewOfType(obsidian.MarkdownView)!.editor.getValue());
     await browser.waitUntil(async () => (await text()).includes("| xAttention"), { timeoutMsg: "the cell was never edited" });
     expect(await text()).toContain("| xAttention [Vaswani, NeurIPS, 2017](zotero://select/groups/4711/items/VASWANI7) | 2017 |");
+    expect(await drawnInCell()).toBe(0);
   });
 
   it("gives each citation the full reference as its tooltip", async function () {

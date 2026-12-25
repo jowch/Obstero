@@ -1,6 +1,6 @@
 import { Prec, RangeSetBuilder, StateEffect, StateField, EditorState, Transaction } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, ViewPlugin, WidgetType } from "@codemirror/view";
-import { Menu, editorLivePreviewField, sanitizeHTMLToDom, setIcon, setTooltip } from "obsidian";
+import { Menu, editorEditorField, editorInfoField, editorLivePreviewField, sanitizeHTMLToDom, setIcon, setTooltip } from "obsidian";
 import {
   type CitationGroup,
   type CitationIndex,
@@ -468,6 +468,16 @@ export function processReadingSection(
 // ---------- Live preview ----------
 
 /**
+ * Whether this is the small editor that Obsidian opens in a table cell. It holds only the cell's text,
+ * so it would number its citations from 1 and list them under the cell.
+ */
+function inTableCell(state: EditorState): boolean {
+  // Not part of the public API, but present: the CodeMirror view of the note's own editor.
+  const note = (state.field(editorInfoField, false)?.editor as { cm?: EditorView } | undefined)?.cm;
+  return note !== undefined && note !== state.field(editorEditorField, false);
+}
+
+/**
  * A drawn citation, with the links it stands for. They're kept on the element because Obsidian keeps
  * callouts that are off screen, and Zite may have been reloaded by the time one is shown again.
  */
@@ -590,7 +600,7 @@ export function livePreviewExtension(
   };
 
   const indexFor = (state: EditorState): CitationIndex | null =>
-    state.field(editorLivePreviewField, false) ? indexCitations(state.doc.toString()) : null;
+    state.field(editorLivePreviewField, false) && !inTableCell(state) ? indexCitations(state.doc.toString()) : null;
 
   // Obsidian draws a callout as one block, so the decorations above can't reach the links in it.
   // It draws it once, too, so this also keeps the numbers current when something elsewhere changes them.
