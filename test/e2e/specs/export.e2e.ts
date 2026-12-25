@@ -88,11 +88,11 @@ describe("Export to Word", function () {
     await browser.executeObsidian(async ({ app, obsidian }) => {
       const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
       await app.vault.createBinary("dot.png", obsidian.base64ToArrayBuffer(png));
-      await app.vault.create("Figures.md", `One ![[dot.png]] two ![a dot](dot.png) three ![](data:image/png;base64,${png}) end.`);
+      await app.vault.create("Figures.md", `One ![[dot.png]] two ![a dot](dot.png) three ![](data:image/png;base64,${png}) four [![](dot.png)](Draft.md) end.`);
     });
     await obsidianPage.openFile("Figures.md");
     const xml = (await exportTo("Figures.docx"))["word/document.xml"];
-    expect(await notices()).toContain("3 images left out: insert them in Word.");
+    expect(await notices()).toContain("4 images left out: insert them in Word.");
     expect(xml).not.toContain("dot");
   });
 

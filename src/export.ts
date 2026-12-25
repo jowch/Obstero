@@ -92,6 +92,7 @@ interface RenderedNote {
   /** Whether any citation goes out, so there is something for a bibliography to list */
   hasItems: boolean;
   withoutPage: number;
+  images: number;
 }
 
 /**
@@ -139,8 +140,18 @@ async function renderNote(
   } finally {
     component.unload();
   }
+  // Counted first: simplify turns a link to a note into its text, which drops an image inside it.
+  const images = container.querySelectorAll("img").length;
   simplify(container);
-  return { text, container, tokens, citations: index.groups.length, hasItems: tokens.codes.some(Boolean), withoutPage };
+  return {
+    text,
+    container,
+    tokens,
+    citations: index.groups.length,
+    hasItems: tokens.codes.some(Boolean),
+    withoutPage,
+    images,
+  };
 }
 
 /** Renders the note into Zotero's transfer format, for the clipboard copy into a new Doc. */
@@ -221,6 +232,5 @@ export async function exportToWord(
   let path = `${base}.docx`;
   for (let n = 1; await app.vault.adapter.exists(path); n++) path = `${base} ${n}.docx`;
   await app.vault.createBinary(path, data);
-  const images = note.container.querySelectorAll("img").length;
-  return { path, citations: note.citations, missing, withoutPage: note.withoutPage, images };
+  return { path, citations: note.citations, missing, withoutPage: note.withoutPage, images: note.images };
 }
