@@ -307,14 +307,14 @@ function attachHoverCard(el: HTMLElement, build: () => HTMLElement): void {
   el.addEventListener("contextmenu", hide);
 }
 
-/** A copy icon and label among an entry's links. A button, so the handler that opens links leaves it alone. */
+/** A label and copy icon among an entry's links. A button, so the handler that opens links leaves it alone. */
 function addCopyButton(parent: HTMLElement, label: string, description: string, copy: () => Promise<void>): void {
   const button = parent.createEl("button", {
     cls: "zite-copy-button",
     attr: { type: "button", "aria-label": description },
   });
+  button.createSpan({ text: label, cls: "zite-copy-label" });
   setIcon(button.createSpan({ cls: "zite-copy-icon" }), "copy");
-  button.createSpan({ text: label });
   button.addEventListener("click", (e) => {
     e.preventDefault();
     e.stopPropagation();
