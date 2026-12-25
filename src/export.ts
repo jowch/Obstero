@@ -1,12 +1,15 @@
-import { App, Component, MarkdownRenderer, TFile, normalizePath } from "obsidian";
+import { App, Component, MarkdownRenderer, TFile } from "obsidian";
 import { type AnnotationInfo, annotationRef, linkPage } from "./annotations.ts";
 import { type ItemRef, indexCitations } from "./citations.ts";
 import { ItemCache } from "./cache.ts";
 import { buildSlice } from "./docsclip.ts";
 import { noteBlocks } from "./docsblocks.ts";
+import { buildDocx } from "./docx.ts";
 import {
+  BIBLIOGRAPHY_CODE,
   TOKEN_RE,
   type Tokenized,
+  documentPreferences,
   escapeHtml,
   wordField,
   replaceTokens,
@@ -18,7 +21,7 @@ import {
 /** Class on the export render container; Zite's reading-view post-processor leaves it alone. */
 export const EXPORT_CLASS = "zite-export";
 
-/** Leaves plain HTML that Google Docs imports cleanly. */
+/** Leaves plain HTML that Google Docs and Word import cleanly. */
 function simplify(root: HTMLElement): void {
   root
     .querySelectorAll("button, .copy-code-button, .frontmatter, .metadata-container, .collapse-indicator, .list-collapse-indicator")
@@ -123,7 +126,7 @@ async function renderNote(
   return { text, container, tokens, citations: index.groups.length, hasItems: index.items.length > 0, withoutPage };
 }
 
-/** Renders the note into Zotero's transfer format, for the file export and the clipboard copy. */
+/** Renders the note into Zotero's transfer format, for the clipboard copy into a new Doc. */
 export async function buildTransferDocument(
   app: App,
   file: TFile,
@@ -181,18 +184,25 @@ export async function buildDocsClip(
   };
 }
 
-export async function exportToGoogleDocs(
+/** Saves the note as a Word document beside it, never over an earlier one, which may have been edited since. */
+export async function exportToWord(
   app: App,
   file: TFile,
   cache: ItemCache,
   options: ExportOptions,
 ): Promise<ExportResult> {
-  const { html, citations, missing, withoutPage } = await buildTransferDocument(app, file, cache, options);
-  const dir = file.parent && file.parent.path !== "/" ? `${file.parent.path}/` : "";
-  const path = normalizePath(`${dir}${file.basename} (Google Docs).html`);
-  const existing = app.vault.getAbstractFileByPath(path);
-  if (existing instanceof TFile) await app.vault.process(existing, () => html);
-  else await app.vault.create(path, html);
+  const note = await renderNote(app, file, cache, options.annotations);
+  const { codes, labels, missing } = note.tokens;
+  const blocks = noteBlocks(note.container, codes.map((code, i) => (code ? { code, label: labels[i] } : undefined)));
+  if (note.hasItems && options.includeBibliography) {
+    if (options.bibliographyHeading) blocks.push({ heading: 2, runs: [options.bibliographyHeading] });
+    blocks.push({ runs: [{ code: BIBLIOGRAPHY_CODE, label: "Choose Zotero → Refresh to add the bibliography." }] });
+  }
+  const data = buildDocx(blocks, documentPreferences(options.styleId, options.zoteroVersion(), "Field"));
 
-  return { path, citations, missing, withoutPage };
+  const base = file.path.slice(0, -(file.extension.length + 1));
+  let path = `${base}.docx`;
+  for (let n = 1; await app.vault.adapter.exists(path); n++) path = `${base} ${n}.docx`;
+  await app.vault.createBinary(path, data);
+  return { path, citations: note.citations, missing, withoutPage: note.withoutPage };
 }

@@ -53,6 +53,15 @@ export interface ClipList {
   top?: number;
 }
 
+/** Where a paragraph sits in a table. */
+export interface ClipCell {
+  /** Shared by every cell of one table */
+  table: { rows: number; cols: number };
+  row: number;
+  col: number;
+  header: boolean;
+}
+
 export interface ClipBlock {
   runs: ClipInline[];
   /** 1–6 */
@@ -64,13 +73,23 @@ export interface ClipBlock {
   indent?: number;
   /** A line of a code block */
   codeLine?: boolean;
+  /** Its table cell, for Word; Docs' slice has each cell as a paragraph of its own */
+  cell?: ClipCell;
 }
 
 /** A paragraph: a block, or just its runs. */
 export type ClipParagraph = ClipBlock | ClipInline[];
 
-const isCitation = (run: ClipInline): run is ClipCitation =>
+export const isCitation = (run: ClipInline): run is ClipCitation =>
   typeof run !== "string" && typeof (run as ClipCitation).code === "string";
+
+/** Whether two paragraphs belong together, with no space between: items of one list, lines of one quote or code block. */
+export function keepsTogether(block: ClipBlock, next: ClipBlock | undefined): boolean {
+  if (!next) return false;
+  if (block.list && next.list) return (next.list.top ?? next.list.group) === (block.list.top ?? block.list.group);
+  if (block.codeLine && next.codeLine) return true;
+  return !!block.quote && !!next.quote && !block.list && !next.list && !next.heading;
+}
 
 function random(chars: string, n: number, rnd: () => number): string {
   let s = "";
@@ -252,11 +271,7 @@ export function buildSlice(paragraphs: ClipParagraph[], options: SliceOptions = 
   const paragraphStyle = (block: ClipBlock, next: ClipBlock | undefined): unknown => {
     // Space after each paragraph, as between paragraphs in the note, but not between the
     // items of one list or the lines of one quote.
-    const together =
-      next &&
-      ((block.list && next.list && (next.list.top ?? next.list.group) === (block.list.top ?? block.list.group)) ||
-        (block.codeLine && next.codeLine) ||
-        (block.quote && next.quote && !block.list && !next.list && !next.heading));
+    const together = keepsTogether(block, next);
     const style: Record<string, unknown> = { ...PARAGRAPH_STYLE, ps_sa: together ? 0 : PARAGRAPH_SPACE };
     const h = block.heading && HEADINGS[block.heading] ? block.heading : 0;
     if (h) {

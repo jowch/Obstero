@@ -101,3 +101,22 @@ test("a nested list of the other kind starts its own Docs list; deeper lists fol
   assert.deepEqual(y.list!.kinds, [false, false, true]);
   assert.equal(y.list!.top, 0);
 });
+
+test("table blocks know their row and column", () => {
+  const cell = (name: string, ...kids: (DomNode | string)[]) => el(name, null, ...kids);
+  const root = el("div", null,
+    el("table", null,
+      el("thead", null, el("tr", null, cell("th", "Name"), cell("th", "Paper"))),
+      el("tbody", null, el("tr", null, cell("td"), cell("td", "ZITECITE0X"), cell("td", el("table", null, el("tr", null, cell("td", "inner"))))))),
+    el("p", null, "After"));
+  const blocks = noteBlocks(root, [cite]);
+  const table = { rows: 2, cols: 3 };
+  assert.deepEqual(blocks, [
+    { runs: [{ text: "Name" }], cell: { table, row: 0, col: 0, header: true } },
+    { runs: [{ text: "Paper" }], cell: { table, row: 0, col: 1, header: true } },
+    { runs: [cite], cell: { table, row: 1, col: 1, header: false } },
+    { runs: [{ text: "inner" }], cell: { table, row: 1, col: 2, header: false } },
+    { runs: [{ text: "After" }] },
+  ]);
+  assert.ok(blocks.slice(0, 4).every((b) => b.cell!.table === blocks[0].cell!.table));
+});

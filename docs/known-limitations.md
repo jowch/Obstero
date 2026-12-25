@@ -14,10 +14,11 @@ The details behind the short list in the [README](../README.md#limitations).
 
 ## Copying into Google Docs and Word
 
-- **Google Docs' clipboard format is undocumented.** Copy with citations writes the same internal format Google Docs uses for its own copy and paste, which is what lets the Zotero Connector relink citations as you paste. Google could change that format at any time. If pasting stops working, use **Copy for a new Google Doc (Zotero transfer format)** or **Export to Google Docs**.
+- **Google Docs' clipboard format is undocumented.** Copy with citations writes the same internal format Google Docs uses for its own copy and paste, which is what lets the Zotero Connector relink citations as you paste. Google could change that format at any time. If pasting stops working, use **Copy for a new Google Doc (Zotero transfer format)**.
 - **Copy again before pasting a second time.** If you paste the same copy twice into one Google Doc, Zotero may ask at the next Refresh whether to keep your modifications, once per citation. Answer No, or avoid it by running Copy with citations again before each paste.
 - **Citations from a group you can't read are left out.** If a note cites a paper from a group library that your Zotero (or your API key) can't read, the copy goes ahead without that citation and names it.
-- **No bibliography in the copy.** Add one in the document with Zotero → Add/Edit Bibliography.
+- **No bibliography in the copy.** Add one in the document with Zotero → Add/Edit Bibliography. **Export to Word** and **Copy for a new Google Doc** include one.
+- **Export to Word leaves out images.** Insert them in Word. Headings, text formatting, links, lists, quotes, code and tables come through. The export has been tried in Word on macOS only.
 
 ## Highlights
 

@@ -1,5 +1,5 @@
 import { TOKEN_RE } from "./transfer.ts";
-import type { ClipBlock, ClipCitation, ClipInline, ClipList, ClipRun } from "./docsclip.ts";
+import type { ClipBlock, ClipCell, ClipCitation, ClipInline, ClipList, ClipRun } from "./docsclip.ts";
 
 /** The parts of a DOM node the walker reads, so tests can pass plain objects. */
 export interface DomNode {
@@ -35,6 +35,10 @@ interface Context {
   quote?: boolean;
   /** The list item being read; only its first paragraph is the item, later ones are indented */
   item?: { started: boolean };
+  table?: ClipCell["table"];
+  /** The table row being read, and its cells so far */
+  row?: { index: number; cells: number };
+  cell?: ClipCell;
 }
 
 /**
@@ -56,6 +60,7 @@ export function noteBlocks(root: DomNode, citations: (ClipCitation | undefined)[
     else if (ctx.list) block.list = ctx.list;
     if (ctx.item) ctx.item.started = true;
     if (ctx.quote) block.quote = true;
+    if (ctx.cell) block.cell = ctx.cell;
     out.push(block);
   };
 
@@ -111,6 +116,7 @@ export function noteBlocks(root: DomNode, citations: (ClipCitation | undefined)[
         const b: ClipBlock = { runs: line ? [{ text: line, mono: true }] : [], codeLine: true };
         if (outer.quote) b.quote = true;
         if (outer.list) b.indent = outer.list.nest + 1;
+        if (outer.cell) b.cell = outer.cell;
         out.push(b);
       }
       if (outer.item) outer.item.started = true;
@@ -119,6 +125,13 @@ export function noteBlocks(root: DomNode, citations: (ClipCitation | undefined)[
     const ctx: Context = { ...outer };
     if (/^H[1-6]$/.test(tag)) ctx.heading = Number(tag[1]);
     else if (tag === "BLOCKQUOTE") ctx.quote = true;
+    // A table inside a cell is read as more of that cell's text.
+    else if (tag === "TABLE" && !outer.cell) ctx.table = { rows: 0, cols: 0 };
+    else if (tag === "TR" && outer.table && !outer.cell) ctx.row = { index: outer.table.rows++, cells: 0 };
+    else if ((tag === "TD" || tag === "TH") && outer.table && outer.row && !outer.cell) {
+      ctx.cell = { table: outer.table, row: outer.row.index, col: outer.row.cells++, header: tag === "TH" };
+      outer.table.cols = Math.max(outer.table.cols, outer.row.cells);
+    }
     else if (tag === "UL" || tag === "OL") {
       // A nested list continues its parent's Docs list one level deeper. A Docs list sets one
       // kind (bullets or numbers) per level, so a nested list of the other kind than that level

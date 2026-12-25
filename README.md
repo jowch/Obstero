@@ -47,7 +47,7 @@ Draft in Obsidian, cite as you write, and hand the draft to Google Docs or Word 
 - Obsidian 1.15 or later, on desktop or mobile.
 - On desktop: Zotero 7 or later should work (Zotero 10 and 11 have been tested, Zotero 11 only on Linux so far), running on the same computer, with its local API turned on (see below).
 - On a phone or tablet: a library synced to zotero.org, and **Sign in with Zotero** (or an API key) in Zite's settings.
-- For Copy with citations: the Zotero Connector in your browser for Google Docs, or Zotero's Word add-in for Word.
+- For Copy with citations: the Zotero Connector in your browser for Google Docs, or Zotero's Word add-in for Word (also for Export to Word).
 
 ## Install
 
@@ -75,7 +75,7 @@ If you sync your library with zotero.org, Zite can read it through Zotero's web 
 | **Cite highlight (insert citation of a Zotero annotation)** | Search your PDF highlights, notes and image annotations, and cite one. |
 | **Copy with citations** | Copy the note for Google Docs or Word, with live Zotero citations. Then choose Zotero → Refresh in the document. The copy has no bibliography; add one with Zotero → Add/Edit Bibliography if the document doesn't have one. |
 | **Copy for a new Google Doc (Zotero transfer format)** | If Copy with citations doesn't paste correctly: paste this into a new, empty Google Doc, then choose Zotero → Refresh. |
-| **Export to Google Docs (file for a new Doc)** | Another fallback: saves `<note> (Google Docs).html` next to the note. Upload it to Google Drive, open it with Google Docs, then choose Zotero → Refresh. |
+| **Export to Word (.docx)** | Save the note as a Word document next to it, with live Zotero citations and a bibliography. Open it in Word, then choose Zotero → Refresh. An earlier export is kept, not replaced. Images are left out. |
 | **Copy Zotero item key** | Copy the key of the citation at the cursor, to paste into Zotero → Add/Edit Citation in a document that already uses Zotero. |
 | **Reload citations from Zotero** | Clear the search copy and every reference, and fetch them again. Edits made in Zotero normally arrive on their own; use this if something looks out of date. |
 
@@ -88,7 +88,7 @@ Links separated only by spaces form one citation, such as `[1, 2]`. Right-click 
 | Citation display | Brackets | `[1]`, `(1)`, superscript ¹, or **Match citation style**: the style's own form, such as `(Vaswani et al., 2017)` in APA or a superscript number in Nature. |
 | Citation style | Nature | A list of common styles, or **Custom…** for any style ID from [zotero.org/styles](https://www.zotero.org/styles). |
 | Bibliography heading | References | |
-| Include bibliography in export | On | For the two Google Docs fallback commands. |
+| Include bibliography in export | On | For **Export to Word** and **Copy for a new Google Doc**. |
 | Page numbers from highlights | Off | Citations of a highlight show its page, such as `[1, p. 12]`, and pass it to Zotero when you copy or export. |
 | Show image highlights | On | Show an image annotation's picture on hover. Off means Zite reads no files outside your vault. |
 | Zotero data directory | `~/Zotero` | Where image annotations are read from. Match Zotero's Settings → Advanced → Files and Folders. |

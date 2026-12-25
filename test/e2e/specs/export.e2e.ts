@@ -1,0 +1,82 @@
+import { browser } from "@wdio/globals";
+import { obsidianPage } from "wdio-obsidian-service";
+import { unzipText } from "../../unzip.ts";
+import { resetAll } from "../helpers.ts";
+
+const notices = () => browser.execute(() => [...document.querySelectorAll(".notice")].map((el) => el.textContent ?? "").join("\n"));
+
+/** Runs the command and returns the files inside the Word document it saves at path. */
+async function exportTo(path: string): Promise<Record<string, string>> {
+  await browser.executeObsidianCommand("zite:export-word");
+  await browser.waitUntil(async () => (await notices()).includes(`Saved ${path}.`), {
+    timeoutMsg: `Zite never said it saved ${path}`,
+  });
+  const base64 = await browser.executeObsidian(
+    async ({ app, obsidian }, path) => obsidian.arrayBufferToBase64(await app.vault.adapter.readBinary(path)),
+    path,
+  );
+  return unzipText(new Uint8Array(Buffer.from(base64, "base64")).buffer);
+}
+
+const unescape = (s: string) => s.replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+
+/** Word's field codes, in order. */
+const codes = (xml: string) => [...xml.matchAll(/<w:instrText[^>]*>(.*?)<\/w:instrText>/g)].map((m) => unescape(m[1]).trim());
+
+describe("Export to Word", function () {
+  beforeEach(async function () {
+    await resetAll();
+    // Showing the file would open the system's file manager over Obsidian.
+    await browser.executeObsidian(({ app }) => {
+      (app as any).showInFolder = () => {};
+      document.querySelectorAll(".notice").forEach((el) => el.remove());
+    });
+    await obsidianPage.openFile("Exporting.md");
+  });
+
+  it("saves the note with Zotero's fields, its formatting and a bibliography", async function () {
+    const files = await exportTo("Exporting.docx");
+    const xml = files["word/document.xml"];
+    const cited = codes(xml)
+      .filter((code) => code.startsWith("ADDIN ZOTERO_ITEM CSL_CITATION "))
+      .map((code) => JSON.parse(code.slice("ADDIN ZOTERO_ITEM CSL_CITATION ".length)).citationItems.map((i: any) => i.uris[0]));
+    expect(cited).toEqual([
+      ["http://zotero.org/users/0/items/WATSON53"],
+      ["http://zotero.org/users/0/items/SHANNON4", "http://zotero.org/users/0/items/JUMPER21"],
+      ["http://zotero.org/groups/4711/items/VASWANI7"],
+    ]);
+    expect(codes(xml)).toContain('HYPERLINK "https://example.org/a?b=1&c=2"');
+    expect(codes(xml).at(-1)).toMatch(/^ADDIN ZOTERO_BIBL .* CSL_BIBLIOGRAPHY$/);
+    expect(unescape(files["docProps/custom.xml"])).toContain("http://www.zotero.org/styles/nature");
+
+    const text = [...xml.matchAll(/<w:t [^>]*>(.*?)<\/w:t>/g)].map((m) => unescape(m[1])).join("|");
+    expect(text).toContain("Résumé ● 日本語");
+    expect(text).toContain("References");
+    expect(text).not.toContain("draft");
+    expect(text).not.toContain("ZITECITE");
+    expect(xml.match(/<w:tr>/g)).toHaveLength(3);
+    expect(xml.match(/<w:tc>/g)).toHaveLength(6);
+    expect(files["word/numbering.xml"]).toContain('<w:start w:val="3"/><w:numFmt w:val="decimal"/>');
+  });
+
+  it("keeps an earlier export, which may have been edited in Word", async function () {
+    await exportTo("Exporting.docx");
+    await browser.executeObsidian(({ app }) => app.vault.adapter.write("Exporting.docx", "edited"));
+    await exportTo("Exporting 1.docx");
+    expect(await browser.executeObsidian(({ app }) => app.vault.adapter.read("Exporting.docx"))).toBe("edited");
+  });
+
+  it("leaves out the bibliography when its setting is off", async function () {
+    const include = (on: boolean) => browser.executeObsidian(({ app }, on) => {
+      (app as any).plugins.plugins.zite.settings.exportBibliography = on;
+    }, on);
+    await include(false);
+    try {
+      const xml = (await exportTo("Exporting.docx"))["word/document.xml"];
+      expect(codes(xml).some((code) => code.includes("BIBL"))).toBe(false);
+      expect(xml).not.toContain("References");
+    } finally {
+      await include(true);
+    }
+  });
+});
