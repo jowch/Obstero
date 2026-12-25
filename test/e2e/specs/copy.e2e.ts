@@ -4,7 +4,7 @@ import { obsidianPage } from "wdio-obsidian-service";
 import { SLICE_MIME } from "../../../src/docsclip.ts";
 import { FIREFOX_CUSTOM_TYPE, addMacPasteboardTypes } from "../../../src/macclip.ts";
 import { fakeZotero } from "../fake-zotero.ts";
-import { resetAll } from "../helpers.ts";
+import { type Mode, VIEW, openNote, resetAll, waitForBibliography } from "../helpers.ts";
 import { type BROWSERS, pasteInto } from "../paste.ts";
 
 /** The items each citation in Copying.md cites, as Zotero's field codes name them. */
@@ -61,6 +61,23 @@ async function waitForCopied(): Promise<void> {
   }
 }
 
+/** Puts something else on the clipboard, so a copy that does nothing can't pass on the last test's. */
+async function resetClipboard(): Promise<void> {
+  // Through Electron, because the web clipboard needs focus, which the last test's browser may still have.
+  // Through its main process: since Electron 45 (Obsidian 1.16's installer) windows have no clipboard module.
+  await browser.execute(async () => {
+    const { clipboard } = (window as any).require("@electron/remote");
+    await clipboard.writeText("not copied yet");
+    const text = await clipboard.readText();
+    if (text !== "not copied yet") throw new Error(`the clipboard wasn't reset: it holds "${text}"`);
+  });
+}
+
+/** The system clipboard's text, read through Electron as above. */
+function readClipboard(): Promise<string> {
+  return browser.execute(async () => (await (window as any).require("@electron/remote").clipboard.readText()) as string);
+}
+
 describe("Copy with citations", function () {
   beforeEach(async function () {
     await resetAll();
@@ -77,15 +94,7 @@ describe("Copy with citations", function () {
       }
       w.warnings = [];
     });
-    // Something else on the clipboard, so a copy that does nothing can't pass on the last test's.
-    // Through Electron, because the web clipboard needs focus, which the last test's browser may still have.
-    // Through its main process: since Electron 45 (Obsidian 1.16's installer) windows have no clipboard module.
-    await browser.execute(async () => {
-      const { clipboard } = (window as any).require("@electron/remote");
-      await clipboard.writeText("not copied yet");
-      const text = await clipboard.readText();
-      if (text !== "not copied yet") throw new Error(`the clipboard wasn't reset: it holds "${text}"`);
-    });
+    await resetClipboard();
     await obsidianPage.openFile("Copying.md");
   });
 
@@ -174,5 +183,75 @@ describe("Copy with citations", function () {
       expect(await addEntry("our copy").then(() => "ok", String)).toContain("changed");
       expect(execFileSync("pbpaste", { encoding: "utf8" })).toBe("from another app");
     });
+  });
+});
+
+describe("Copy buttons on bibliography entries", function () {
+  beforeEach(async function () {
+    await resetAll();
+    await resetClipboard();
+  });
+
+  async function clickCopy(mode: Mode, label: string): Promise<void> {
+    const button = $(`${VIEW[mode]} .zite-bibliography-entry:first-child`).$(`button=${label}`);
+    await button.scrollIntoView({ block: "center" });
+    await button.waitForStable();
+    await button.click();
+  }
+
+  async function waitForClipboard(text: string): Promise<void> {
+    await browser.waitUntil(async () => (await readClipboard()) === text, {
+      timeoutMsg: `the clipboard never held "${text}"`,
+    });
+  }
+
+  for (const mode of ["live", "reading"] as Mode[]) {
+    it(`copies the formatted reference and the item key in ${mode === "live" ? "live preview" : "reading view"}`, async function () {
+      await openNote("Citations.md", mode);
+      await clickCopy(mode, "Reference");
+      // No number, and none of the entry's buttons.
+      await waitForClipboard("Watson, J. D. & Crick, F. H. C. Molecular Structure of Nucleic Acids: A Structure for Deoxyribose Nucleic Acid. Nature 171, 737–738 (1953).");
+      const html = (await pasteInto("chromium"))["text/html"];
+      expect(html).toContain("<i>Nature</i> <b>171</b>");
+      expect(html).not.toContain("<button");
+      await clickCopy(mode, "Item key");
+      await waitForClipboard("WATSON53");
+    });
+  }
+
+  it("copies from a pop-out window", async function () {
+    await openNote("Citations.md", "reading");
+    const main = await browser.getWindowHandle();
+    await browser.executeObsidian(({ app }) => void app.workspace.moveLeafToPopout(app.workspace.getMostRecentLeaf()!));
+    await browser.waitUntil(async () => (await browser.getWindowHandles()).length > 1);
+    const popout = (await browser.getWindowHandles()).find((h) => h !== main)!;
+    try {
+      for (const [label, text] of [["Reference", /^Watson, J\. D\..*\(1953\)\.$/], ["Item key", /^WATSON53$/]] as const) {
+        await browser.switchToWindow(popout);
+        const button = $(`${VIEW.reading} .zite-bibliography-entry:first-child`).$(`button=${label}`);
+        await button.waitForExist();
+        await button.click();
+        await browser.switchToWindow(main);
+        await browser.waitUntil(async () => text.test(await readClipboard()), {
+          timeoutMsg: `${label} copied nothing from the pop-out window`,
+        });
+      }
+    } finally {
+      await browser.switchToWindow(main);
+      await browser.executeObsidian(({ app }) => app.workspace.detachLeavesOfType("markdown"));
+    }
+  });
+
+  it("offers no reference until Zotero has formatted the entry", async function () {
+    fakeZotero().bibStatus = 500;
+    await openNote("Citations.md", "reading", { waitForEntries: false });
+    const entry = $(`${VIEW.reading} .zite-bibliography-entry:first-child`);
+    await entry.waitForExist();
+    expect(await entry.$("button=Item key").isExisting()).toBe(true);
+    expect(await entry.$("button=Reference").isExisting()).toBe(false);
+    fakeZotero().bibStatus = 0;
+    await browser.executeObsidianCommand("zite:refresh-citations");
+    await waitForBibliography("reading");
+    expect(await $(`${VIEW.reading} .zite-bibliography-entry:first-child`).$("button=Reference").isExisting()).toBe(true);
   });
 });

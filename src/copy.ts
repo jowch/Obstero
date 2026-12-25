@@ -1,5 +1,6 @@
 import { Menu, Notice } from "obsidian";
 import { type ItemRef, itemId } from "./citations.ts";
+import { writeHtml } from "./clipboard.ts";
 
 /**
  * Copies a Zotero item key. Zotero's citation dialog (Add/Edit Citation in Google Docs or Word)
@@ -11,6 +12,16 @@ export async function copyItemKey(ref: ItemRef): Promise<void> {
     new Notice(`Copied ${ref.key}. Paste it into Zotero → Add/Edit Citation.`);
   } catch {
     new Notice(`Could not copy to the clipboard. The Zotero item key is ${ref.key}.`, 10000);
+  }
+}
+
+/** Copies one formatted reference, keeping its italics and bold where the paste allows them. */
+export async function copyReference(html: string, text: string): Promise<void> {
+  try {
+    await writeHtml(html, text);
+    new Notice("Copied the reference.");
+  } catch (e) {
+    new Notice(`Could not copy the reference: ${e instanceof Error ? e.message : String(e)}`, 10000);
   }
 }
 

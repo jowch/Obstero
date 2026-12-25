@@ -76,11 +76,13 @@ ol.zite-bibliography-list {
   white-space: nowrap;
 }
 
-/* "Copy key" sits with the Article and Zotero links and looks like one, so it drops Obsidian's
+/* The copy buttons sit with the Article and Zotero links and look like them, so they drop Obsidian's
    button styling. (Obsidian's review disallows `all: unset`.) */
-.zite-bibliography-links button.zite-copy-key {
+.zite-bibliography-links button.zite-copy-button {
   appearance: none;
-  display: inline;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3em;
   height: auto;
   margin: 0;
   padding: 0;
@@ -95,13 +97,19 @@ ol.zite-bibliography-list {
   white-space: nowrap;
 }
 
-.zite-bibliography-links button.zite-copy-key:hover {
+.zite-bibliography-links button.zite-copy-button:hover {
   text-decoration: underline;
 }
 
-.zite-bibliography-links button.zite-copy-key:focus-visible {
+.zite-bibliography-links button.zite-copy-button:focus-visible {
   outline: 2px solid var(--interactive-accent);
   outline-offset: 1px;
+}
+
+.zite-copy-icon {
+  --icon-size: 1em;
+
+  display: inline-flex;
 }
 
 /* Author-date and note styles list entries alphabetically, without numbers. */
