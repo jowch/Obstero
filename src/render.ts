@@ -1,5 +1,5 @@
 import { Prec, RangeSetBuilder, StateEffect, StateField, EditorState, Transaction } from "@codemirror/state";
-import { Decoration, type DecorationSet, EditorView, WidgetType } from "@codemirror/view";
+import { Decoration, type DecorationSet, EditorView, ViewPlugin, WidgetType } from "@codemirror/view";
 import { Menu, editorLivePreviewField, sanitizeHTMLToDom, setIcon, setTooltip } from "obsidian";
 import {
   type CitationGroup,
@@ -123,7 +123,8 @@ export function renderCitation(
     noteStyle[0],
     annotations.showPages() ? links.map((l) => linkPage(l, getAnnotation)) : [],
   );
-  const el = createSpan({ cls: "zite-cite" });
+  const el: DrawnCitation = createSpan({ cls: "zite-cite" });
+  el.ziteLinks = group;
   // Author-date text can be long, so let it wrap like prose; numbers stay together.
   if (/\p{L}/u.test(shown.text)) el.addClass("zite-cite-text");
   if (shown.superscript) el.createEl("sup", { text: shown.text });
@@ -423,7 +424,11 @@ export function processReadingSection(
   format: CitationFormat,
   annotations: AnnotationView,
 ): void {
-  const anchors = Array.from(el.querySelectorAll("a")).filter(citationAnchor);
+  // A note embedded in this one keeps its readable links: its numbers would clash.
+  const anchors = Array.from(el.querySelectorAll("a")).filter(citationAnchor).filter((a) => {
+    const embed = a.closest(".markdown-embed");
+    return !embed || !el.contains(embed);
+  });
   const done = new Set<HTMLAnchorElement>();
   for (const first of anchors) {
     if (done.has(first)) continue;
@@ -460,6 +465,37 @@ export function processReadingSection(
 }
 
 // ---------- Live preview ----------
+
+/**
+ * A drawn citation, with the links it stands for. They're kept on the element because Obsidian keeps
+ * callouts that are off screen, and Zite may have been reloaded by the time one is shown again.
+ */
+interface DrawnCitation extends HTMLElement {
+  ziteLinks?: CitationLinks;
+}
+
+/** Puts back the links that Zite drew as numbers. */
+function restoreLinks(el: HTMLElement): void {
+  for (const cite of Array.from(el.querySelectorAll<DrawnCitation>(".zite-cite"))) {
+    if (!cite.ziteLinks) continue;
+    const { refs, texts, annotations } = cite.ziteLinks;
+    cite.replaceWith(
+      createFragment((f) =>
+        refs.forEach((ref, i) => {
+          if (i) f.appendText(" ");
+          f.createEl("a", { cls: "external-link", text: texts[i], href: itemUri(ref, annotations[i]) });
+        }),
+      ),
+    );
+  }
+}
+
+/**
+ * A callout in live preview, which Obsidian draws as in reading view. Tables are drawn that way too,
+ * but must be left alone: when a cell is edited, Obsidian writes the table back from what its cells
+ * show, so a number drawn there would replace the citation in the note.
+ */
+export const LIVE_CALLOUT = ".cm-callout";
 
 export const refreshCitations = StateEffect.define<null>();
 
@@ -555,6 +591,38 @@ export function livePreviewExtension(
   const indexFor = (state: EditorState): CitationIndex | null =>
     state.field(editorLivePreviewField, false) ? indexCitations(state.doc.toString()) : null;
 
+  // The post-processor draws the citations in callouts once, and nothing calls it again
+  // when something elsewhere changes what they show. So this keeps them current.
+  const inCallouts = ViewPlugin.define((view) => {
+    const drawnWith = new WeakMap<HTMLElement, string>();
+    const callouts = () => Array.from(view.contentDOM.querySelectorAll<HTMLElement>(LIVE_CALLOUT));
+    const redraw = () => {
+      // No field: Zite was turned off after this redraw was scheduled.
+      const index = view.state.field(field, false)?.index;
+      if (!index) return;
+      const fmt = format();
+      const key = `${index.items.map(itemId).join(",")}#${cache.version}#${annotations.cache.version}#${annotations.showPages()}#${fmt}`;
+      for (const callout of callouts()) {
+        if (drawnWith.get(callout) !== key) {
+          restoreLinks(callout);
+          drawnWith.set(callout, key);
+          // The callout may be a line taller or shorter now, so have CodeMirror measure once more.
+          schedule();
+        }
+        processReadingSection(callout, index, cache, fmt, annotations);
+      }
+    };
+    // Once CodeMirror has put in the callouts that scrolled into view; they can hold old numbers.
+    const schedule = () => view.requestMeasure({ key: drawnWith, read: () => {}, write: redraw });
+    schedule();
+    return {
+      // Any change can put a callout back, such as moving the cursor out of it.
+      update: schedule,
+      // Obsidian keeps the callouts when Zite is turned off or updated: leave them as it drew them.
+      destroy: () => callouts().forEach(restoreLinks),
+    };
+  });
+
   // Highest precedence so these widgets win over Obsidian's own link decorations on the same range.
   const field = StateField.define<LiveState>({
     create(state) {
@@ -575,5 +643,5 @@ export function livePreviewExtension(
     },
     provide: (f) => EditorView.decorations.from(f, (v) => v.decorations),
   });
-  return Prec.highest(field);
+  return [Prec.highest(field), inCallouts];
 }

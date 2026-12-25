@@ -30,6 +30,7 @@ import { CitationModal } from "./modal.ts";
 import {
   type AnnotationView,
   closeHoverCards,
+  LIVE_CALLOUT,
   livePreviewExtension,
   processReadingSection,
   refreshCitations,
@@ -509,6 +510,14 @@ export default class ZitePlugin extends Plugin {
     return this.lastIndex.index;
   }
 
+  /** The text of an open note, with edits that aren't saved yet. */
+  private openText(path: string): string | null {
+    for (const { view } of this.app.workspace.getLeavesOfType("markdown")) {
+      if (view instanceof MarkdownView && view.file?.path === path) return view.getViewData();
+    }
+    return null;
+  }
+
   private postProcess(el: HTMLElement, ctx: MarkdownPostProcessorContext): void {
     // Not part of the public API, but present: the element the section is rendered into.
     const container = (ctx as unknown as { containerEl?: HTMLElement }).containerEl ?? el;
@@ -519,7 +528,14 @@ export default class ZitePlugin extends Plugin {
     const sourcePath = ctx.sourcePath;
     const info = ctx.getSectionInfo(el);
     const hasCitations = el.querySelector('a[href^="zotero://select/"]') !== null;
-    if (!info) return;
+    if (!info) {
+      // Live preview draws callouts this way, without saying where in the note they are. Not tables: see LIVE_CALLOUT.
+      if (hasCitations && container.matches(LIVE_CALLOUT)) {
+        const text = this.openText(sourcePath);
+        if (text !== null) processReadingSection(el, this.indexFor(text), this.cache, this.settings.citationFormat, this.annotationView);
+      }
+      return;
+    }
     const index = this.indexFor(info.text);
     const order = index.items.map(itemId).join(",");
     const previous = this.readingOrder.get(sourcePath);

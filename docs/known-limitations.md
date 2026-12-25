@@ -29,3 +29,4 @@ The details behind the short list in the [README](../README.md#limitations).
 
 - **Export to PDF shows link text.** Obsidian's own PDF export prints each citation as its link text, with no numbers and no bibliography. For a formatted PDF, use Copy with citations and export from Google Docs or Word.
 - **Embedded notes and hover previews show link text.** Citations in `![[Other note]]` embeds and page previews show their link text, not numbers.
+- **Tables show link text in live preview.** Obsidian writes a table back to the note from what its cells show, so a number drawn in a cell could replace the citation itself. Reading view shows the numbers.
