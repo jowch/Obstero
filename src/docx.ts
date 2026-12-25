@@ -59,7 +59,10 @@ function inline(run: ClipInline, bold: boolean): string {
       (run.bold || bold ? "<w:b/>" : "") +
       (run.italic ? "<w:i/>" : "") +
       (run.strike ? "<w:strike/>" : "") +
-      (link ? '<w:color w:val="0563C1"/><w:u w:val="single"/>' : ""),
+      (link ? '<w:color w:val="0563C1"/>' : "") +
+      (run.highlight ? '<w:highlight w:val="yellow"/>' : "") +
+      (link ? '<w:u w:val="single"/>' : "") +
+      (run.vertical ? `<w:vertAlign w:val="${run.vertical}"/>` : ""),
   );
   return link ? field(link, shown) : shown;
 }
@@ -70,7 +73,7 @@ function listDefinition(id: number, { list }: ClipBlock): string {
   const levels = Array.from({ length: 9 }, (_, n) => {
     const ordered = kinds[n] ?? kinds[0] ?? list!.ordered;
     return (
-      `<w:lvl w:ilvl="${n}"><w:start w:val="${n === 0 ? (list!.start ?? 1) : 1}"/>` +
+      `<w:lvl w:ilvl="${n}"><w:start w:val="${n === list!.nest ? (list!.start ?? 1) : 1}"/>` +
       `<w:numFmt w:val="${ordered ? "decimal" : "bullet"}"/><w:lvlText w:val="${ordered ? `%${n + 1}.` : "•"}"/><w:lvlJc w:val="left"/>` +
       `<w:pPr><w:ind w:left="${INDENT * (n + 1)}" w:hanging="${INDENT / 2}"/></w:pPr></w:lvl>`
     );
@@ -102,7 +105,7 @@ export function buildDocx(blocks: ClipBlock[], preferences: string): ArrayBuffer
   const paragraph = (block: ClipBlock, next: ClipBlock | undefined): string => {
     const { list, cell } = block;
     let style = block.heading ? `<w:pStyle w:val="Heading${block.heading}"/>` : "";
-    let indent = (block.quote ? INDENT : 0) + (cell ? 0 : INDENT * (block.indent ?? 0));
+    let indent = (block.quote && !cell ? INDENT : 0) + INDENT * (block.indent ?? 0);
     if (list) {
       let id = listIds.get(list.group);
       if (!id) {

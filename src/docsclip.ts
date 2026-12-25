@@ -32,6 +32,9 @@ export interface ClipRun {
   mono?: boolean;
   /** http(s) URL */
   link?: string;
+  /** Raised or lowered, or highlighted; for Word only so far, Docs' slice shows plain text */
+  vertical?: "superscript" | "subscript";
+  highlight?: boolean;
 }
 
 export type ClipInline = string | ClipRun | ClipCitation;
@@ -43,7 +46,7 @@ export interface ClipList {
   ordered: boolean;
   /** 0 for a top-level item */
   nest: number;
-  /** First number of a numbered list, when not 1 */
+  /** First number of a numbered list, when not 1. A nested list with one has a group of its own */
   start?: number;
   /** Bullets (false) or numbers (true) for each level of this item's Docs list, shared by
    *  the items of that list; worked out from the items when absent */
@@ -297,7 +300,7 @@ export function buildSlice(paragraphs: ClipParagraph[], options: SliceOptions = 
     if (!id) {
       id = newEntity();
       lists.set(block.list.group, id);
-      entities[id] = listEntity(block.list.kinds ?? kinds.get(block.list.group) ?? [], block.list.start);
+      entities[id] = listEntity(block.list.kinds ?? kinds.get(block.list.group) ?? [], block.list.nest ? 1 : block.list.start || 1);
       entityTypes[id] = "list";
     }
     return { ...LIST_STYLE, ls_id: id, ls_nest: Math.min(block.list.nest, 8) };

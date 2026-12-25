@@ -48,6 +48,18 @@ test("text keeps its formatting, and characters XML can't hold are dropped", () 
   assert.match(xml, /Courier New"\/><w:strike\/><\/w:rPr><w:t xml:space="preserve">x<\/w:t><w:br\/><w:t xml:space="preserve">y<\/w:t><w:tab\/>/);
 });
 
+test("superscripts, subscripts and highlights are kept", () => {
+  const xml = documentXml([{ runs: [{ text: "6", vertical: "superscript" }, { text: "2", vertical: "subscript", highlight: true }] }]);
+  assert.match(xml, /<w:rPr><w:vertAlign w:val="superscript"\/><\/w:rPr><w:t xml:space="preserve">6</);
+  assert.match(xml, /<w:rPr><w:highlight w:val="yellow"\/><w:vertAlign w:val="subscript"\/><\/w:rPr><w:t xml:space="preserve">2</);
+});
+
+test("a nested list starts at its own number", () => {
+  const list = { group: 0, ordered: true, nest: 1, start: 0, kinds: [false, true] };
+  const xml = unzipText(buildDocx([{ list, runs: ["zero"] }], ""))["word/numbering.xml"];
+  assert.match(xml, /<w:lvl w:ilvl="0"><w:start w:val="1"\/><w:numFmt w:val="bullet".*<w:lvl w:ilvl="1"><w:start w:val="0"\/><w:numFmt w:val="decimal"/);
+});
+
 test("a link is a field, and one that isn't a valid URL is plain text", () => {
   const xml = documentXml([{ runs: [{ text: "site", link: 'https://example.org/a b?q="1"&c=\\d' }, { text: "bad", link: "https://[" }] }]);
   const codes = [...xml.matchAll(/<w:instrText xml:space="preserve">(.*?)<\/w:instrText>/g)].map((m) => unescape(m[1]));
@@ -83,7 +95,7 @@ test("a table keeps its rows and columns, with empty cells filled and headers bo
   const table = { rows: 2, cols: 2 };
   const xml = documentXml([
     { cell: { table, row: 0, col: 0, header: true }, runs: ["Name"] },
-    { cell: { table, row: 1, col: 1, header: false }, runs: [cite] },
+    { cell: { table, row: 1, col: 1, header: false }, quote: true, runs: [cite] },
     { runs: ["After"] },
   ]);
   const rows = xml.split("<w:tr>").slice(1).map((r) => r.split("<w:tc>").slice(1));
@@ -92,4 +104,5 @@ test("a table keeps its rows and columns, with empty cells filled and headers bo
   assert.match(rows[0][1], /<\/w:tcPr><w:p\/><\/w:tc>/);
   assert.match(rows[1][1], /ADDIN ZOTERO_ITEM/);
   assert.match(xml, /<\/w:tbl><w:p\/><w:p>.*After/);
+  assert.doesNotMatch(xml, /<w:ind /);
 });

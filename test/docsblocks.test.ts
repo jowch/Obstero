@@ -120,3 +120,28 @@ test("table blocks know their row and column", () => {
   ]);
   assert.ok(blocks.slice(0, 4).every((b) => b.cell!.table === blocks[0].cell!.table));
 });
+
+test("every list item counts, even with code first or no text", () => {
+  const blocks = noteBlocks(
+    el("ol", null, el("li", null, "one"), el("li", null, el("pre", null, "a\nb")), el("li", null, el("img", null)), el("li", null, el("ul", null, el("li", null, "deep")))),
+    [],
+  );
+  assert.deepEqual(blocks.map((b) => [b.list?.nest, b.indent, b.runs.map((r) => (r as { text: string }).text).join("")]), [
+    [0, undefined, "one"], [0, undefined, "a"], [undefined, 1, "b"], [0, undefined, ""], [0, undefined, ""], [1, undefined, "deep"],
+  ]);
+});
+
+test("a nested list that doesn't count from 1 is a list of its own", () => {
+  const blocks = noteBlocks(el("ul", null, el("li", null, "a", el("ol", { start: "3" }, el("li", null, "c")))), []);
+  assert.deepEqual(blocks.map(listOf), [
+    { group: 0, ordered: false, nest: 0 },
+    { group: 1, ordered: true, nest: 1, top: 0, start: 3 },
+  ]);
+});
+
+test("superscripts, subscripts and highlights are marked", () => {
+  const blocks = noteBlocks(el("p", null, "10", el("sup", null, "6"), " H", el("sub", null, "2"), "O ", el("mark", null, "hi")), []);
+  assert.deepEqual(blocks[0].runs, [
+    { text: "10" }, { text: "6", vertical: "superscript" }, { text: " H" }, { text: "2", vertical: "subscript" }, { text: "O " }, { text: "hi", highlight: true },
+  ]);
+});

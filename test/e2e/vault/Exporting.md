@@ -20,3 +20,7 @@ tags: [draft]
 x <- 1
 	y <- 2
 ```
+
+In 10<sup>6</sup> cells, $k_1$ is ==high==:
+
+$$\frac{a}{b}$$

@@ -52,6 +52,7 @@ describe("Export to Word", function () {
     const text = [...xml.matchAll(/<w:t [^>]*>(.*?)<\/w:t>/g)].map((m) => unescape(m[1])).join("|");
     expect(text).toContain("Résumé ● 日本語");
     expect(text).toContain("References");
+    expect(text).toContain("10|6| cells, $k_1$ is |high|:|$$\\frac{a}{b}$$");
     expect(text).not.toContain("draft");
     expect(text).not.toContain("ZITECITE");
     expect(xml.match(/<w:tr>/g)).toHaveLength(3);

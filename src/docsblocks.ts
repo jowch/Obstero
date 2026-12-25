@@ -27,6 +27,8 @@ interface Format {
   strike?: boolean;
   mono?: boolean;
   link?: string;
+  vertical?: "superscript" | "subscript";
+  highlight?: boolean;
 }
 
 interface Context {
@@ -96,6 +98,9 @@ export function noteBlocks(root: DomNode, citations: (ClipCitation | undefined)[
     else if (tag === "EM" || tag === "I") f.italic = true;
     else if (tag === "DEL" || tag === "S" || tag === "STRIKE") f.strike = true;
     else if (tag === "CODE" || tag === "KBD" || tag === "SAMP") f.mono = true;
+    else if (tag === "SUP") f.vertical = "superscript";
+    else if (tag === "SUB") f.vertical = "subscript";
+    else if (tag === "MARK") f.highlight = true;
     else if (tag === "A") {
       const href = node.getAttribute?.("href") ?? "";
       if (/^https?:\/\//i.test(href)) f.link = href;
@@ -115,11 +120,13 @@ export function noteBlocks(root: DomNode, citations: (ClipCitation | undefined)[
       for (const line of (node.textContent ?? "").replace(/\n$/, "").split("\n")) {
         const b: ClipBlock = { runs: line ? [{ text: line, mono: true }] : [], codeLine: true };
         if (outer.quote) b.quote = true;
-        if (outer.list) b.indent = outer.list.nest + 1;
+        // Code that starts a list item takes the item's bullet or number.
+        if (outer.list && outer.item && !outer.item.started) b.list = outer.list;
+        else if (outer.list) b.indent = outer.list.nest + 1;
+        if (outer.item) outer.item.started = true;
         if (outer.cell) b.cell = outer.cell;
         out.push(b);
       }
-      if (outer.item) outer.item.started = true;
       return;
     }
     const ctx: Context = { ...outer };
@@ -129,17 +136,22 @@ export function noteBlocks(root: DomNode, citations: (ClipCitation | undefined)[
     else if (tag === "TABLE" && !outer.cell) ctx.table = { rows: 0, cols: 0 };
     else if (tag === "TR" && outer.table && !outer.cell) ctx.row = { index: outer.table.rows++, cells: 0 };
     else if ((tag === "TD" || tag === "TH") && outer.table && outer.row && !outer.cell) {
+      // A table inside a list item isn't part of the list.
+      ctx.list = ctx.item = undefined;
       ctx.cell = { table: outer.table, row: outer.row.index, col: outer.row.cells++, header: tag === "TH" };
       outer.table.cols = Math.max(outer.table.cols, outer.row.cells);
     }
     else if (tag === "UL" || tag === "OL") {
       // A nested list continues its parent's Docs list one level deeper. A Docs list sets one
       // kind (bullets or numbers) per level, so a nested list of the other kind than that level
-      // already has starts a Docs list of its own, keeping its ancestors' kinds above it.
+      // already has starts a Docs list of its own, keeping its ancestors' kinds above it. So
+      // does a nested list that doesn't count from 1.
       const nest = outer.list ? outer.list.nest + 1 : 0;
       const ordered = tag === "OL";
       const parent = outer.list;
-      if (parent && (parent.kinds![Math.min(nest, 8)] ?? ordered) === ordered) {
+      const from = Number(node.getAttribute?.("start") ?? 1);
+      const start = ordered && Number.isInteger(from) && from >= 0 ? from : 1;
+      if (parent && start === 1 && (parent.kinds![Math.min(nest, 8)] ?? ordered) === ordered) {
         parent.kinds![Math.min(nest, 8)] = ordered;
         ctx.list = { group: parent.group, ordered, nest, kinds: parent.kinds };
         if (parent.top !== undefined) ctx.list.top = parent.top;
@@ -149,8 +161,7 @@ export function noteBlocks(root: DomNode, citations: (ClipCitation | undefined)[
         ctx.list = { group: groups++, ordered, nest, kinds };
         if (parent) ctx.list.top = parent.top ?? parent.group;
       }
-      const start = Number(node.getAttribute?.("start") ?? 1);
-      if (!outer.list && tag === "OL" && Number.isInteger(start) && start > 1) ctx.list.start = start;
+      if (start !== 1) ctx.list.start = start;
       ctx.item = undefined;
       // Text directly in the list (not in an item) isn't a list item.
       for (let i = 0; i < node.childNodes.length; i++) {
@@ -164,8 +175,11 @@ export function noteBlocks(root: DomNode, citations: (ClipCitation | undefined)[
       if (!outer.list) ctx.list = { group: groups++, ordered: false, nest: 0, kinds: [false] };
       ctx.item = { started: false };
     }
+    const at = out.length;
     children(node, {}, ctx);
     flush(ctx);
+    // An item with no text of its own (just an image, say) still counts in its list.
+    if (tag === "LI" && !ctx.item!.started) out.splice(at, 0, { runs: [], list: ctx.list });
   };
 
   block(root, {});
@@ -176,7 +190,8 @@ export function noteBlocks(root: DomNode, citations: (ClipCitation | undefined)[
 const isRun = (r: ClipInline): r is ClipRun => typeof r !== "string" && !("label" in r);
 
 const same = (a: ClipRun, b: ClipRun) =>
-  !!a.bold === !!b.bold && !!a.italic === !!b.italic && !!a.strike === !!b.strike && !!a.mono === !!b.mono && a.link === b.link;
+  !!a.bold === !!b.bold && !!a.italic === !!b.italic && !!a.strike === !!b.strike && !!a.mono === !!b.mono && a.link === b.link &&
+  a.vertical === b.vertical && !!a.highlight === !!b.highlight;
 
 /** Merges runs with the same format and trims spaces as a browser would. */
 function tidy(input: ClipInline[]): ClipInline[] {
