@@ -15,6 +15,11 @@ describe("Rendering citations", function () {
         expect(await citations(mode)).toEqual(["[1]", "[2, 3]", "[1]", "[4]", "[3]"]);
       });
 
+      it("numbers citations after code blocks in lists and quotes, and none in the code", async function () {
+        await openNote("Code blocks.md", mode);
+        expect(await citations(mode)).toEqual(["[1]", "[2]", "[1]", "[3]"]);
+      });
+
       it("draws one bibliography with each item once, from both libraries", async function () {
         await openNote("Citations.md", mode);
         const bibs = await bibliographies(mode);

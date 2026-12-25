@@ -266,3 +266,17 @@ test("items of one top-level list stay tight across a nested list of its own", (
   const para = resolvedOf(json).slice("paragraph").stsl_styles;
   assert.deepEqual([1, 3, 5].map((i) => para[i].ps_sa), [0, 0, 8]);
 });
+
+test("superscripts and subscripts carry Docs' vertical alignment, and the text after them is normal", () => {
+  const { json } = buildSlice([[{ text: "10" }, { text: "6", vertical: "superscript" }, { text: "H" }, { text: "2", vertical: "subscript" }, { text: "O" }]]);
+  const styles = JSON.parse(JSON.parse(json).data).resolved.dsl_styleslices.find((s: any) => s.stsl_type === "text").stsl_styles;
+  assert.deepEqual([0, 2, 3, 4, 5].map((i) => styles[i].ts_va), ["nor", "sup", "nor", "sub", "nor"]);
+});
+
+test("a superscript that ends a list item leaves its newline, which styles the list marker, normal", () => {
+  const list = { group: 0, ordered: true, nest: 0 };
+  const { json, text } = buildSlice([{ runs: [{ text: "cm" }, { text: "2", vertical: "superscript" }], list }, { runs: ["next"], list }]);
+  const styles = JSON.parse(JSON.parse(json).data).resolved.dsl_styleslices.find((s: any) => s.stsl_type === "text").stsl_styles;
+  assert.equal(text, "cm2\nnext\n");
+  assert.deepEqual([0, 2, 3, 4].map((i) => styles[i].ts_va), ["nor", "sup", "nor", "nor"]);
+});

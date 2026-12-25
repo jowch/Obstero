@@ -31,6 +31,8 @@ Each pull request that changes what users see or do adds a line under **Unreleas
 - When Zotero comes back, **References** stops saying Zotero can't be reached as soon as the status bar clears, and shows its entries loading. Before, the old error stayed up until the entries arrived, which can take half a minute just after Zotero starts. ([#50])
 - On a Mac, **Copy with citations** no longer sometimes warns that citations won't link in Safari and Firefox. Zite could look at the clipboard before the copy had reached it, most often on the first copy after opening Obsidian, and then leave out what those browsers need. ([#55])
 - With Zotero 11, papers dated BCE no longer get link text with a negative year, such as "Plato, -399"; it reads "Plato, 399 BCE". ([#54])
+- Citations after a code block in a list, callout or quote are no longer lost. When the block opened on the item's own line ("1. ```"), Zite took the rest of the note for code: later citations showed as plain link text, and **Copy with citations** left them unlinked without a warning. A line starting with inline code in three backticks no longer does this either. ([#61])
+- **Copy with citations** keeps superscripts and subscripts when you paste into Google Docs. Before, `10<sup>6</sup>` arrived as 106. ([#62])
 - When Zotero can't load your citation style, the error says what to do. In Zotero 11 this can happen offline with a style you haven't installed in Zotero, such as Science or Cell, because Zotero 11 no longer installs the styles Zite asks for. ([#54])
 
 ## [0.2.0] - 2026-12-21
@@ -147,6 +149,8 @@ These matter only if you installed a development build.
 [#55]: https://github.com/jowch/Zite/pull/55
 [#53]: https://github.com/jowch/Zite/pull/53
 [#59]: https://github.com/jowch/Zite/pull/59
+[#61]: https://github.com/jowch/Zite/pull/61
+[#62]: https://github.com/jowch/Zite/pull/62
 [#57]: https://github.com/jowch/Zite/pull/57
 [#56]: https://github.com/jowch/Zite/pull/56
 [#54]: https://github.com/jowch/Zite/pull/54
