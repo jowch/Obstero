@@ -95,24 +95,108 @@ export function groupCitationLinks(links: CitationLink[], text: string): Citatio
   return groups;
 }
 
+/** Starts of blocks. Obsidian takes any other line as more of the quote or list item above it, even without its `>` or indent. */
+const BLOCK_START = /^ {0,3}(?:>|(?:#{1,6}|[-+*]|\d{1,9}[.)])(?:[ \t]|$)|`{3}|~{3}|([-*_])(?:[ \t]*\1){2,}[ \t]*$)/;
+/** Headings (and the line under one), rules, table rows and callout titles: text, but no paragraph for the next line to continue */
+const NOT_PARAGRAPH = /^ {0,3}(?:#{1,6}(?:[ \t]|$)|\||\[![^\]]+\]|[-=*_ \t]+$)/;
+/** The start of a quote or list item, with the number of a numbered one; a rule ("* * *") isn't one */
+const CONTAINER_START = /^ {0,3}(?!([-*])(?:[ \t]*\1){2,}[ \t]*$)(?:>[ \t]?|(?:[-+*]|(\d{1,9})[.)])(?: {1,4}(?! )|[ \t]|$))/;
+
+/**
+ * Ranges of fenced code from `start` on, in whole lines, as Obsidian draws it. A fence can open
+ * inside quotes and list items, on the line that starts them too ("1. ```"), and ends with them
+ * if it isn't closed.
+ */
+function fencedCode(text: string, start: number): [number, number][] {
+  const ranges: [number, number][] = [];
+  if (!/`{3}|~{3}/.test(text)) return ranges;
+  // The quotes (0) and list items (how far their text is indented) the line is in, outermost first
+  let open: number[] = [];
+  let fence: { from: number; marker: string } | null = null;
+  /** The mark that ends the comment the line is in; a comment that starts a line can hold unclosed fences */
+  let comment: string | null = null;
+  let afterText = false;
+  let afterParagraph = false;
+  let from = start;
+  for (const raw of text.slice(start).split("\n")) {
+    const end = from + raw.length;
+    if (comment) {
+      if (raw.includes(comment)) comment = null;
+      afterText = afterParagraph = false;
+      from = end + 1;
+      continue;
+    }
+    let line = raw.replace(/\r$/, "");
+    let depth = 0;
+    for (; depth < open.length; depth++) {
+      const inner = open[depth] ? dedent(line, open[depth]) : /^ {0,3}>[ \t]?(.*)/.exec(line)?.[1];
+      if (inner == null) break;
+      line = inner;
+    }
+    const blank = !line.trim();
+    const continues = depth === open.length || (afterText && !blank && !BLOCK_START.test(line));
+    if (fence && !continues) {
+      ranges.push([fence.from, from]);
+      fence = null;
+    }
+    if (fence) {
+      const close = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line);
+      if (close?.[1].startsWith(fence.marker)) {
+        ranges.push([fence.from, end]);
+        fence = null;
+      }
+      afterParagraph = false;
+    } else {
+      // In the middle of a paragraph only 1 starts a numbered list, unless it's the list's next item.
+      let anyNumber = !afterParagraph || !!open[depth];
+      if (!continues) open = open.slice(0, depth);
+      for (let m; (m = CONTAINER_START.exec(line)) && (anyNumber || !m[2] || Number(m[2]) === 1); anyNumber = true) {
+        const quote = m[0].includes(">");
+        open.push(quote ? 0 : m[0].length);
+        line = line.slice(m[0].length);
+        if (!quote) line = line.replace(/^\[.\] +/, ""); // a task's checkbox
+      }
+      // Backticks after a ``` fence make it inline code.
+      const opening = /^ {0,3}(`{3,}(?=[^`]*$)|~{3,})/.exec(line);
+      if (opening) fence = { from, marker: opening[1] };
+      const [, mark, rest] = /^ {0,3}(%%|<!--)(.*)/.exec(line) ?? [];
+      const closes = mark === "%%" ? mark : "-->";
+      if (mark && !rest.includes(closes)) comment = closes;
+      afterParagraph = !opening && !!line.trim() && !NOT_PARAGRAPH.test(line);
+    }
+    afterText = !blank;
+    from = end + 1;
+  }
+  if (fence) ranges.push([fence.from, text.length]);
+  return ranges;
+}
+
+/** The line without a list item's indent, or null if it isn't indented that far. A tab goes whole, as in Obsidian. */
+function dedent(line: string, indent: number): string | null {
+  let at = 0;
+  for (let width = 0; width < indent && at < line.length; at++) {
+    if (line[at] === "\t") width += 4;
+    else if (line[at] === " ") width++;
+    else return null;
+  }
+  return line.slice(at);
+}
+
 /**
  * Ranges that never hold citations: frontmatter, fenced and inline code, and Obsidian (%% %%) and
  * HTML comments. Export strips the same frontmatter, so numbering matches the views.
  */
 export function excludedRanges(text: string): [number, number][] {
-  const ranges: [number, number][] = [];
-  const inside = (pos: number) => ranges.some(([a, b]) => pos >= a && pos < b);
   const front = /^---\r?\n[\s\S]*?\r?\n---[ \t]*(?=\r?\n|$)/.exec(text);
-  if (front) ranges.push([0, front[0].length]);
-  // CommonMark lets the closing fence be indented 0–3 spaces, whatever the opening indent was.
-  // An unclosed fence runs to the end of the note; `$` would end it at the next line under the m flag.
-  const fence = /^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:\n {0,3}\1[`~]*[ \t]*(?=\n|$)|(?![\s\S]))/gm;
-  for (const m of text.matchAll(fence)) if (!inside(m.index)) ranges.push([m.index, m.index + m[0].length]);
-  const other = /(`+)(?!`)(?:(?!\n[ \t]*\n)[\s\S])*?[^`]\1(?!`)|%%[\s\S]*?(?:%%|$)|<!--[\s\S]*?(?:-->|$)/g;
+  const body = front ? front[0].length : 0;
+  const ranges: [number, number][] = [[0, body], ...fencedCode(text, body)];
+  // Blank lines stand in for these, so that nothing in them pairs up with marks outside.
+  let rest = "";
+  for (const [from, to] of ranges) rest += text.slice(rest.length, from) + "\n".repeat(to - from);
+  rest += text.slice(rest.length);
   // Inline code cannot cross a blank line, so a lone backtick stays literal.
-  for (const m of text.matchAll(other)) {
-    if (!inside(m.index)) ranges.push([m.index, m.index + m[0].length]);
-  }
+  const other = /(`+)(?!`)(?:(?!\n[ \t]*\n)[\s\S])*?[^`]\1(?!`)|%%[\s\S]*?(?:%%|$)|<!--[\s\S]*?(?:-->|$)/g;
+  for (const m of rest.matchAll(other)) ranges.push([m.index, m.index + m[0].length]);
   return ranges;
 }
 
