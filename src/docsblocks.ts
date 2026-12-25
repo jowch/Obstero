@@ -36,7 +36,7 @@ interface Context {
   list?: ClipList;
   quote?: boolean;
   /** The list item being read; only its first paragraph is the item, later ones are indented */
-  item?: { started: boolean };
+  item?: { started: boolean; numbered?: boolean };
   table?: ClipCell["table"];
   /** The table row being read, and its cells so far */
   row?: { index: number; cells: number };
@@ -145,13 +145,16 @@ export function noteBlocks(root: DomNode, citations: (ClipCitation | undefined)[
       // A nested list continues its parent's Docs list one level deeper. A Docs list sets one
       // kind (bullets or numbers) per level, so a nested list of the other kind than that level
       // already has starts a Docs list of its own, keeping its ancestors' kinds above it. So
-      // does a nested list that doesn't count from 1.
+      // does a nested list that doesn't count from 1, or a second numbered list in one item,
+      // whose numbers would carry on from the first's.
       const nest = outer.list ? outer.list.nest + 1 : 0;
       const ordered = tag === "OL";
       const parent = outer.list;
       const from = Number(node.getAttribute?.("start") ?? 1);
       const start = ordered && Number.isInteger(from) && from >= 0 ? from : 1;
-      if (parent && start === 1 && (parent.kinds![Math.min(nest, 8)] ?? ordered) === ordered) {
+      const again = ordered && outer.item?.numbered;
+      if (ordered && outer.item) outer.item.numbered = true;
+      if (parent && start === 1 && !again && (parent.kinds![Math.min(nest, 8)] ?? ordered) === ordered) {
         parent.kinds![Math.min(nest, 8)] = ordered;
         ctx.list = { group: parent.group, ordered, nest, kinds: parent.kinds };
         if (parent.top !== undefined) ctx.list.top = parent.top;
@@ -179,7 +182,12 @@ export function noteBlocks(root: DomNode, citations: (ClipCitation | undefined)[
     children(node, {}, ctx);
     flush(ctx);
     // An item with no text of its own (just an image, say) still counts in its list.
-    if (tag === "LI" && !ctx.item!.started) out.splice(at, 0, { runs: [], list: ctx.list });
+    if (tag === "LI" && !ctx.item!.started) {
+      const empty: ClipBlock = { runs: [], list: ctx.list };
+      if (ctx.quote) empty.quote = true;
+      if (ctx.cell) empty.cell = ctx.cell;
+      out.splice(at, 0, empty);
+    }
   };
 
   block(root, {});

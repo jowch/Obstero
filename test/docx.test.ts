@@ -91,6 +91,12 @@ test("each list gets its own numbering, with its start and the kind of each leve
   ]);
 });
 
+test("a table too wide for Word becomes paragraphs", () => {
+  const xml = documentXml([{ cell: { table: { rows: 1, cols: 64 }, row: 0, col: 0, header: false }, runs: ["wide"] }]);
+  assert.doesNotMatch(xml, /<w:tbl>/);
+  assert.match(xml, /wide/);
+});
+
 test("a table keeps its rows and columns, with empty cells filled and headers bold", () => {
   const table = { rows: 2, cols: 2 };
   const xml = documentXml([

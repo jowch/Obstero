@@ -18,6 +18,8 @@ const WORD_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingm
 const INDENT = 720;
 /** Text width of a Letter page with one-inch margins */
 const TEXT_WIDTH = 9360;
+/** Word's limit; it refuses a file with a wider table. */
+const MAX_COLUMNS = 63;
 /** Word's longest text property; Zotero splits its data into pieces of this size. */
 const PROPERTY_SIZE = 255;
 /** Heading sizes in half-points, H1 to H6 */
@@ -142,7 +144,7 @@ export function buildDocx(blocks: ClipBlock[], preferences: string): ArrayBuffer
   let body = "";
   for (let i = 0; i < blocks.length; i++) {
     const inTable = blocks[i].cell?.table;
-    if (!inTable) {
+    if (!inTable || inTable.cols > MAX_COLUMNS) {
       body += paragraph(blocks[i], blocks[i + 1]);
       continue;
     }

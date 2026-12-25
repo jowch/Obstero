@@ -30,7 +30,7 @@ function simplify(root: HTMLElement): void {
   root.querySelectorAll(".math").forEach((el) => {
     const tex = el.querySelector("mjx-math")?.getAttribute("data-latex");
     const mark = el.classList.contains("math-block") ? "$$" : "$";
-    if (tex) el.replaceWith(root.ownerDocument.createTextNode(`${mark}${tex}${mark}`));
+    if (tex) el.textContent = `${mark}${tex}${mark}`;
   });
   root.querySelectorAll("a.internal-link").forEach((a) => a.replaceWith(root.ownerDocument.createTextNode(a.textContent ?? "")));
   root.querySelectorAll("*").forEach((el) => {

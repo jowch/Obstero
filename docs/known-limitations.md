@@ -18,7 +18,8 @@ The details behind the short list in the [README](../README.md#limitations).
 - **Copy again before pasting a second time.** If you paste the same copy twice into one Google Doc, Zotero may ask at the next Refresh whether to keep your modifications, once per citation. Answer No, or avoid it by running Copy with citations again before each paste.
 - **Citations from a group you can't read are left out.** If a note cites a paper from a group library that your Zotero (or your API key) can't read, the copy goes ahead without that citation and names it.
 - **No bibliography in the copy.** Add one in the document with Zotero → Add/Edit Bibliography. **Export to Word** and **Copy for a new Google Doc** include one.
-- **Export to Word leaves out images.** Insert them in Word. Headings, text formatting, links, lists, quotes, code and tables come through. Equations arrive as their TeX, such as `$k_1$`. The export has been tried in Word on macOS only.
+- **Export to Word leaves out images.** Insert them in Word. Headings, text formatting, links, lists, quotes, code and tables come through. Equations arrive as their TeX, such as `$k_1$`. Merged cells in an HTML table come apart, and a table wider than Word's 63 columns arrives as plain paragraphs.
+- **Footnote styles need one more step in Word.** With a style such as Chicago notes, Export to Word puts each citation in the text. After Zotero → Refresh, choose Zotero → Document Preferences and click OK, and Zotero moves them into footnotes. The export has been tried in Word on macOS only.
 
 ## Highlights
 

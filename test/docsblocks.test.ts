@@ -145,3 +145,20 @@ test("superscripts, subscripts and highlights are marked", () => {
     { text: "10" }, { text: "6", vertical: "superscript" }, { text: " H" }, { text: "2", vertical: "subscript" }, { text: "O " }, { text: "hi", highlight: true },
   ]);
 });
+
+test("a second numbered list in one item starts over", () => {
+  const blocks = noteBlocks(
+    el("ul", null, el("li", null, "a", el("ol", null, el("li", null, "x")), el("p", null, "mid"), el("ol", null, el("li", null, "z"))), el("li", null, "b", el("ol", null, el("li", null, "w")))),
+    [],
+  );
+  assert.deepEqual(blocks.map((b) => b.list?.group), [0, 0, undefined, 1, 0, 0]);
+});
+
+test("an empty item stays in its table cell and quote", () => {
+  const blocks = noteBlocks(
+    el("blockquote", null, el("table", null, el("tr", null, el("td", null, el("ul", null, el("li", null, "one"), el("li", null)))))),
+    [],
+  );
+  assert.equal(blocks.length, 2);
+  assert.ok(blocks[1].quote && blocks[1].cell === blocks[0].cell);
+});
