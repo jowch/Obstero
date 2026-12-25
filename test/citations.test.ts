@@ -78,6 +78,48 @@ test("an unclosed fence runs to the end of the note", () => {
   assert.deepEqual(indexCitations("```\none\ntwo " + A + "\n").items, []);
 });
 
+// What Obsidian 1.16.2 draws as links in each: "yes" marks a citation it links, "no" one in code.
+const FENCES: [string, string][] = [
+  ["on a numbered item's own line", "1. ```python\n   no\n   ```\n2. yes\n\nyes"],
+  ["on a bullet's own line, indented with tabs", "- ```\n\tno\n\t```\n\tyes\n\nyes"],
+  ["on a task's own line", "- [ ] ```\n  no\n  ```\n\nyes"],
+  ["on a nested item's own line", "- a\n\t- ~~~\n\t\tno\n\t\t~~~\n\t- yes\n\nyes"],
+  ["on the line of two items at once", "- 1. ```\n     no\n     ```\n\nyes"],
+  ["in a later paragraph of an item", "10. a\n\n    ```\n    no\n    ```\n    yes\n\nyes"],
+  ["in a quote", "> ```\n> no\n> ```\n> yes\n\nyes"],
+  ["in a list in a callout", "> [!note] T\n> 1. ```\n> \tno\n> \t```\n> 2. yes\n\nyes"],
+  ["in a quote in a list", "- > ```\n  > no\n  > ```\n  > yes\n\nyes"],
+  ["unclosed in an item, which ends it", "- ```\n  no\n- yes\n\nyes"],
+  ["unclosed in a quote, which ends it", "> ```\n> no\n\nyes"],
+  ["over blank lines and less indented ones", "- ```\n  no\n\n  no\nno\n  ```\n  yes"],
+  ["with list and quote marks in it", "```\n- ```\n> ```\nno\n```\nyes"],
+  ["closed outside its item, which opens another", "- ```\nno\n```\nno\n\nno"],
+  ["after a number that can't start a list mid-paragraph", "a\n2. ```\n   yes\n   ```\nno"],
+  ["after two such numbers", "a\n2. b\n3. ```\n   yes\n   ```\nno"],
+  ["on a list's first line after a rule", "---\n2. ```\n   no\n   ```\nyes"],
+  ["on a list's first line after an underlined heading", "T\n===\n2. ```\n   no\n   ```\nyes"],
+  ["on a list's first line after a table", "| a |\n|---|\n| b |\n2. ```\n   no\n   ```\nyes"],
+  ["indented after a rule", "* * *\n\n  ```\n  no\n\nno\n  ```\nyes"],
+  ["unclosed in an item, before a rule", "- ```\n  no\n---\nyes"],
+  ["unclosed in a quote, with a line that lacks its mark", "> ```\n> no\nno\n\nyes"],
+  ["right after a paragraph that has a lone backtick", "a ` b\n```\nno\n```\nyes"],
+  ["holding a comment mark", "```\n%%\n```\nyes\n\n%% no %%\nyes"],
+  ["that is really inline code", "```a``` yes\n\nyes"],
+];
+for (const [name, note] of FENCES) {
+  test(`a fence ${name}`, () => {
+    let n = 0;
+    const linked: string[] = [];
+    const text = note.replace(/\b(yes|no)\b/g, (word) => {
+      const key = `ITEM${String(++n).padStart(4, "0")}`;
+      if (word === "yes") linked.push(key);
+      return `[${word}](zotero://select/library/items/${key})`;
+    });
+    assert.deepEqual(indexCitations(text).items.map((i) => i.key), linked);
+    assert.deepEqual(indexCitations(text.replace(/\n/g, "\r\n")).items.map((i) => i.key), linked);
+  });
+}
+
 test("a lone backtick does not pair across paragraphs", () => {
   const text = "Press the ` key.\n\nAs shown " + A + ".\n\nUse `foo`.\n";
   assert.deepEqual(indexCitations(text).items.map((i) => i.key), ["UJJS8NPL"]);
