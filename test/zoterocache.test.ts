@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import { ZoteroError } from "../src/csl.ts";
 import { LocalTimeout } from "../src/router.ts";
 import {
+  type Edited,
   CACHE_FORMAT,
   type CacheServer,
   type CacheStore,
@@ -381,7 +382,10 @@ describe("ZoteroCache", () => {
     const item = server.libraries.get("")!.find((i) => i.key === "HL000002")!;
     item.data = { ...item.data, annotationComment: "renamed note", dateModified: "2024-04-01T00:00:00Z" };
     server.log = [];
+    const edited: Edited[] = [];
+    cache.onSync((e) => edited.push(e));
     await cache.refresh();
+    assert.deepEqual(edited, [{ papers: [], highlights: [{ groupId: null, key: "HL000002" }] }], "notes hear of it too");
     assert.equal(server.log[1], "versions  papers -");
     assert.equal(cache.searchHighlights("renamed", 10).length, 1);
   });

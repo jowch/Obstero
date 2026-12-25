@@ -35,6 +35,7 @@ export class ItemCache<T = ZoteroItem> {
   private outcomeListeners = new Set<(error: unknown) => void>();
   /** Bumped by clear(), so answers to requests made before it are dropped */
   private generation = 0;
+  private destroyed = false;
   version = 0;
 
   /**
@@ -142,6 +143,7 @@ export class ItemCache<T = ZoteroItem> {
     if (!need.length) return;
     const generation = this.generation;
     const errors = await this.fetchAll(need);
+    if (this.destroyed) throw new Error("Zite was turned off.");
     // clear() meanwhile (a new style, say) dropped what came: load it again.
     if (generation !== this.generation) return this.load(refs);
     for (const error of errors) if (!libraryRefused(error)) throw error;
@@ -156,7 +158,13 @@ export class ItemCache<T = ZoteroItem> {
       ...edited.filter((r) => this.items.has(itemId(r))),
       ...[...this.missing.values()].filter(held),
     ];
-    for (const ref of refs) this.stale.add(itemId(ref));
+    for (const ref of refs) {
+      const id = itemId(ref);
+      this.stale.add(id);
+      // An earlier recheck that Zotero refused doesn't hold back this one: there's something new to get.
+      this.failed.delete(id);
+      this.retriedRefused.delete(id);
+    }
     this.request(refs);
   }
 
@@ -206,6 +214,7 @@ export class ItemCache<T = ZoteroItem> {
   }
 
   destroy(): void {
+    this.destroyed = true;
     this.clear();
     this.listeners.clear();
     this.outcomeListeners.clear();

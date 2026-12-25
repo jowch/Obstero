@@ -308,6 +308,42 @@ test("a recheck that fails keeps the loaded item, and is tried again once Zotero
   assert.equal(cache.get(a)?.bibHtml, "new:AAAAAAAA");
 });
 
+test("a recheck Zotero refused twice doesn't hold back the next edit's", async () => {
+  let refuse = false;
+  const src = autoSource(() => (refuse ? new ZoteroError("Zotero returned 500", "http", 500) : null));
+  const cache = new ItemCache(src, 30);
+  const a = ref("AAAAAAAA");
+  const settle = async () => {
+    mock.timers.tick(30);
+    await flushMicrotasks();
+  };
+  cache.request([a]);
+  await settle();
+  refuse = true;
+  cache.recheck([a], () => false);
+  await settle();
+  cache.retryFailed();
+  await settle();
+  cache.retryFailed();
+  await settle();
+  assert.equal(src.calls.length, 3, "the refused recheck is retried once");
+  refuse = false;
+  cache.recheck([a], () => false);
+  await settle();
+  assert.equal(src.calls.length, 4);
+  assert.equal(cache.error(a), undefined);
+});
+
+test("load() fails, and asks nothing more, once the plugin is turned off", async () => {
+  const src = new FakeSource();
+  const cache = new ItemCache(src, 30);
+  const loading = cache.load([ref("AAAAAAAA")]);
+  cache.destroy();
+  src.calls[0].resolve(answer(["AAAAAAAA"], "old"));
+  await assert.rejects(loading, /turned off/);
+  assert.equal(src.calls.length, 1);
+});
+
 test("refreshFailed(true) redraws only failed items whose saved reference changed", async () => {
   const src = autoSource(() => new ZoteroError("Zotero returned 404", "http", 404));
   const cache = new ItemCache(src, 30);
