@@ -13,7 +13,7 @@ Each pull request that changes what users see or do adds a line under **Unreleas
 
 ### Changed
 
-- The **Copy key** button in **References** is now called **Item key** and has a copy icon, like the **Reference** button. Both look like the **Article** and **Zotero** links beside them. It still copies the Zotero item key. ([#56])
+- The **Copy key** button in **References** is now called **Item key** and has a copy icon, like the **Reference** button, and still copies the Zotero item key. Both look like the **Article** and **Zotero** links beside them. ([#56])
 - When Zotero can't be reached (offline on your phone, say), **References** shows a short reference for each paper from the copy of your library kept on this device, such as "Watson, Crick. Molecular Structure of Nucleic Acids. Nature (1953).", instead of "could not load from Zotero". One quiet line under the heading says Zotero isn't answering and these are saved references, in place of a red error (an error you need to fix, such as a refused API key, stays red, even when the Zotero app is closed; [#51]), a citation's tooltip says so too, and the entries switch to your citation style once Zotero answers. The same short references stand in for a moment while entries load. Papers the copy doesn't hold still show their link text. ([#49])
 
 ### Fixed
