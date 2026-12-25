@@ -17,8 +17,8 @@ Each pull request that changes what users see or do adds a line under **Unreleas
 ### Fixed
 
 - Opening a note with no network no longer flashes a red "Could not reach Zotero" error before the saved short references appear. While Zite is still reading its saved copy at startup, entries show as loading, for up to 10 seconds. ([#53])
-- One citation from a group library your Zotero can't read no longer stops **Copy with citations** and the Google Docs export for the whole note. The rest is copied, and the notice names what was left out. In a long note, references that did load now show even when others fail. ([#56])
-- A paper or highlight that reaches Zotero after you open a note no longer stays "(not found in Zotero)", and edits made in Zotero, such as a corrected title, now reach your notes. Zite looks for changes when you return to Obsidian or open a note. Before, both needed **Reload citations from Zotero**. ([#56])
+- One citation from a group library your Zotero can't read no longer stops **Copy with citations** and the Google Docs export for the whole note. The rest is copied, and the notice names what was left out. In a long note, references that did load now show even when others fail. ([#57])
+- A paper or highlight that reaches Zotero after you open a note no longer stays "(not found in Zotero)", and edits made in Zotero, such as a corrected title, now reach your notes. Zite looks for changes when you return to Obsidian or open a note. Before, both needed **Reload citations from Zotero**. ([#57])
 - When Zotero comes back, **References** stops saying Zotero can't be reached as soon as the status bar clears, and shows its entries loading. Before, the old error stayed up until the entries arrived, which can take half a minute just after Zotero starts. ([#50])
 - On a Mac, **Copy with citations** no longer sometimes warns that citations won't link in Safari and Firefox. Zite could look at the clipboard before the copy had reached it, most often on the first copy after opening Obsidian, and then leave out what those browsers need. ([#55])
 - With Zotero 11, papers dated BCE no longer get link text with a negative year, such as "Plato, -399"; it reads "Plato, 399 BCE". ([#54])
@@ -137,5 +137,5 @@ These matter only if you installed a development build.
 [#51]: https://github.com/jowch/Zite/pull/51
 [#55]: https://github.com/jowch/Zite/pull/55
 [#53]: https://github.com/jowch/Zite/pull/53
-[#56]: https://github.com/jowch/Zite/pull/56
+[#57]: https://github.com/jowch/Zite/pull/57
 [#54]: https://github.com/jowch/Zite/pull/54
