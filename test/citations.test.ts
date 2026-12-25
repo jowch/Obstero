@@ -104,6 +104,8 @@ const FENCES: [string, string][] = [
   ["unclosed in a quote, with a line that lacks its mark", "> ```\n> no\nno\n\nyes"],
   ["right after a paragraph that has a lone backtick", "a ` b\n```\nno\n```\nyes"],
   ["holding a comment mark", "```\n%%\n```\nyes\n\n%% no %%\nyes"],
+  ["left open in a comment", "%%\n- ```\n  no\n%%\n\nyes\n\n<!-- ```\nno\n-->\n\nyes"],
+  ["under a callout's title, in a list that starts at 2", "> [!note] T\n> 2. ```\n>    no\n>    ```\n> 3. yes\n\nyes"],
   ["that is really inline code", "```a``` yes\n\nyes"],
 ];
 for (const [name, note] of FENCES) {

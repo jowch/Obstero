@@ -97,8 +97,8 @@ export function groupCitationLinks(links: CitationLink[], text: string): Citatio
 
 /** Starts of blocks. Obsidian takes any other line as more of the quote or list item above it, even without its `>` or indent. */
 const BLOCK_START = /^ {0,3}(?:>|(?:#{1,6}|[-+*]|\d{1,9}[.)])(?:[ \t]|$)|`{3}|~{3}|([-*_])(?:[ \t]*\1){2,}[ \t]*$)/;
-/** Headings (and the line under one), rules and table rows: text, but no paragraph for the next line to continue */
-const NOT_PARAGRAPH = /^ {0,3}(?:#{1,6}(?:[ \t]|$)|\||[-=*_ \t]+$)/;
+/** Headings (and the line under one), rules, table rows and callout titles: text, but no paragraph for the next line to continue */
+const NOT_PARAGRAPH = /^ {0,3}(?:#{1,6}(?:[ \t]|$)|\||\[![^\]]+\]|[-=*_ \t]+$)/;
 /** The start of a quote or list item, with the number of a numbered one; a rule ("* * *") isn't one */
 const CONTAINER_START = /^ {0,3}(?!([-*])(?:[ \t]*\1){2,}[ \t]*$)(?:>[ \t]?|(?:[-+*]|(\d{1,9})[.)])(?: {1,4}(?! )|[ \t]|$))/;
 
@@ -113,11 +113,19 @@ function fencedCode(text: string, start: number): [number, number][] {
   // The quotes (0) and list items (how far their text is indented) the line is in, outermost first
   let open: number[] = [];
   let fence: { from: number; marker: string } | null = null;
+  /** The mark that ends the comment the line is in; a comment that starts a line can hold unclosed fences */
+  let comment: string | null = null;
   let afterText = false;
   let afterParagraph = false;
   let from = start;
   for (const raw of text.slice(start).split("\n")) {
     const end = from + raw.length;
+    if (comment) {
+      if (raw.includes(comment)) comment = null;
+      afterText = afterParagraph = false;
+      from = end + 1;
+      continue;
+    }
     let line = raw.replace(/\r$/, "");
     let depth = 0;
     for (; depth < open.length; depth++) {
@@ -151,6 +159,9 @@ function fencedCode(text: string, start: number): [number, number][] {
       // Backticks after a ``` fence make it inline code.
       const opening = /^ {0,3}(`{3,}(?=[^`]*$)|~{3,})/.exec(line);
       if (opening) fence = { from, marker: opening[1] };
+      const [, mark, rest] = /^ {0,3}(%%|<!--)(.*)/.exec(line) ?? [];
+      const closes = mark === "%%" ? mark : "-->";
+      if (mark && !rest.includes(closes)) comment = closes;
       afterParagraph = !opening && !!line.trim() && !NOT_PARAGRAPH.test(line);
     }
     afterText = !blank;
