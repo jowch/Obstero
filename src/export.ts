@@ -33,8 +33,10 @@ function simplify(root: HTMLElement): void {
     const mark = el.classList.contains("math-block") ? "$$" : "$";
     if (!tex) return;
     // Its lines stay apart: joined, a TeX comment would swallow what comes after it.
-    const commentLast = /(^|[^\\])%.*$/.test(tex);
-    const lines = `${mark}${tex}${commentLast ? "\n" : ""}${mark}`.split("\n");
+    const lines = `${mark}${tex}`.split("\n");
+    // An inline equation can't end in a comment, which would hide its closing $.
+    if (mark === "$$" && lines[lines.length - 1].includes("%")) lines.push(mark);
+    else lines[lines.length - 1] += mark;
     el.replaceChildren(...lines.flatMap((line, i) => (i ? [root.ownerDocument.createElement("br"), line] : [line])));
   });
   root.querySelectorAll("a.internal-link").forEach((a) => a.replaceWith(root.ownerDocument.createTextNode(a.textContent ?? "")));
