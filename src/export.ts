@@ -31,7 +31,10 @@ function simplify(root: HTMLElement): void {
   root.querySelectorAll(".math").forEach((el) => {
     const tex = el.querySelector("mjx-math")?.getAttribute("data-latex");
     const mark = el.classList.contains("math-block") ? "$$" : "$";
-    if (tex) el.textContent = `${mark}${tex}${mark}`;
+    if (!tex) return;
+    // Its lines stay apart: joined, a TeX comment would swallow the lines after it.
+    const lines = `${mark}${tex}${mark}`.split("\n");
+    el.replaceChildren(...lines.flatMap((line, i) => (i ? [root.ownerDocument.createElement("br"), line] : [line])));
   });
   root.querySelectorAll("a.internal-link").forEach((a) => a.replaceWith(root.ownerDocument.createTextNode(a.textContent ?? "")));
   root.querySelectorAll("*").forEach((el) => {
