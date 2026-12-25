@@ -4,7 +4,7 @@
  * (zotero-word-for-mac-integration, document.m and field.m), so one Zotero → Refresh formats
  * everything. Pure functions, so they can be tested without Obsidian.
  */
-import { type ClipBlock, type ClipInline, isCitation, keepsTogether } from "./docsclip.ts";
+import { type ClipBlock, type ClipInline, type ClipList, isCitation, keepsTogether } from "./docsclip.ts";
 import { escapeHtml } from "./transfer.ts";
 import { zipText } from "./zip.ts";
 
@@ -18,6 +18,8 @@ const WORD_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingm
 const INDENT = 720;
 /** Text width of a Letter page with one-inch margins */
 const TEXT_WIDTH = 9360;
+/** Word's largest number for the first item of a list */
+const MAX_START = 32767;
 /** Word's limit; it refuses a file with a wider table. */
 const MAX_COLUMNS = 63;
 /** Word's longest text property; Zotero splits its data into pieces of this size. */
@@ -70,12 +72,12 @@ function inline(run: ClipInline, bold: boolean): string {
 }
 
 /** Word's list definition for one list: bullets or numbers at each level, as in the note. */
-function listDefinition(id: number, { list }: ClipBlock): string {
-  const kinds = list!.kinds ?? [];
+function listDefinition(id: number, list: ClipList): string {
+  const kinds = list.kinds ?? [];
   const levels = Array.from({ length: 9 }, (_, n) => {
-    const ordered = kinds[n] ?? kinds[0] ?? list!.ordered;
+    const ordered = kinds[n] ?? kinds[0] ?? list.ordered;
     return (
-      `<w:lvl w:ilvl="${n}"><w:start w:val="${n === list!.nest ? (list!.start ?? 1) : 1}"/>` +
+      `<w:lvl w:ilvl="${n}"><w:start w:val="${n === list.nest ? (list.start ?? 1) : 1}"/>` +
       `<w:numFmt w:val="${ordered ? "decimal" : "bullet"}"/><w:lvlText w:val="${ordered ? `%${n + 1}.` : "•"}"/><w:lvlJc w:val="left"/>` +
       `<w:pPr><w:ind w:left="${INDENT * (n + 1)}" w:hanging="${INDENT / 2}"/></w:pPr></w:lvl>`
     );
@@ -103,25 +105,36 @@ export function buildDocx(blocks: ClipBlock[], preferences: string): ArrayBuffer
   /** Each list's id in Word, by its group, and its definition */
   const listIds = new Map<number, number>();
   const definitions: string[] = [];
+  /** By group, the list in it that has a start; at most one does */
+  const starting = new Map<number, ClipList>();
+  for (const { list } of blocks) if (list?.start !== undefined && list.start <= MAX_START) starting.set(list.group, list);
+  /** Items so far in lists that start past what Word can count, such as "20241225. Met the lab" */
+  const written = new Map<ClipList, number>();
 
   const paragraph = (block: ClipBlock, next: ClipBlock | undefined): string => {
     const { list, cell } = block;
     let style = block.heading ? `<w:pStyle w:val="Heading${block.heading}"/>` : "";
     let indent = (block.quote && !cell ? INDENT : 0) + INDENT * (block.indent ?? 0);
-    if (list) {
+    let number = "";
+    if (list?.start && list.start > MAX_START) {
+      const count = written.get(list) ?? 0;
+      written.set(list, count + 1);
+      number = textRun(`${list.start + count}. `);
+      indent += INDENT * list.nest;
+    } else if (list) {
       let id = listIds.get(list.group);
       if (!id) {
         id = listIds.size + 1;
         listIds.set(list.group, id);
-        definitions.push(listDefinition(id, block));
+        definitions.push(listDefinition(id, starting.get(list.group) ?? list));
       }
       const level = Math.min(list.nest, 8);
       style += `<w:numPr><w:ilvl w:val="${level}"/><w:numId w:val="${id}"/></w:numPr>`;
       if (indent) indent += INDENT * (level + 1);
     }
     if (cell || keepsTogether(block, next)) style += '<w:spacing w:after="0"/>';
-    if (indent) style += `<w:ind w:left="${indent}"${list ? ` w:hanging="${INDENT / 2}"` : ""}/>`;
-    return `<w:p>${style && `<w:pPr>${style}</w:pPr>`}${block.runs.map((run) => inline(run, !!cell?.header)).join("")}</w:p>`;
+    if (indent) style += `<w:ind w:left="${indent}"${list && !number ? ` w:hanging="${INDENT / 2}"` : ""}/>`;
+    return `<w:p>${style && `<w:pPr>${style}</w:pPr>`}${number}${block.runs.map((run) => inline(run, !!cell?.header)).join("")}</w:p>`;
   };
 
   /** One table, from the blocks in its cells. */
