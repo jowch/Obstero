@@ -50,8 +50,9 @@ describe("Rendering citations", function () {
   it("numbers citations in callouts in live preview, and keeps them up to date", async function () {
     await openNote("Callouts and tables.md", "live");
     expect(await citations("live")).toEqual(["[1]", "[2, 3]", "[2]"]);
-    const inCallout = $(`${VIEW.live} .cm-callout .zite-cite`);
-    expect(await inCallout.getAttribute("aria-label")).toContain("[2] Shannon, C. E. A Mathematical Theory of Communication");
+    // Read inside the page, because Zite replaces the element when the numbers change.
+    const tooltip = () => browser.execute((sel) => document.querySelector(`${sel} .cm-callout .zite-cite`)?.getAttribute("aria-label"), VIEW.live);
+    expect(await tooltip()).toContain("[2] Shannon, C. E. A Mathematical Theory of Communication");
     // A new first citation changes the numbers, though the callout stays as it is.
     await browser.executeObsidian(({ app, obsidian }) => {
       const { editor } = app.workspace.getActiveViewOfType(obsidian.MarkdownView)!;
@@ -59,7 +60,7 @@ describe("Rendering citations", function () {
     });
     const renumbered = async () => (await citations("live")).join() === "[1],[2],[3, 4],[3]";
     await browser.waitUntil(renumbered, { timeoutMsg: "the numbers in the callout never changed" });
-    expect(await inCallout.getAttribute("aria-label")).toContain("[3] Shannon, C. E.");
+    expect(await tooltip()).toContain("[3] Shannon, C. E.");
 
     // Turning Zite off leaves the links Obsidian drew, and turning it on again numbers them.
     await withPlugin("unload");
