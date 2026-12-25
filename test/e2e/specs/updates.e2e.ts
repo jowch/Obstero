@@ -7,12 +7,12 @@ const WATSON = "[Watson, Nature, 1953](zotero://select/library/items/WATSON53)";
 
 const firstEntry = async () => (await bibliographies("live"))[0]?.entries[0]?.text ?? "";
 
-/** Comes back to Obsidian from another window, with the last sync long enough ago to look again. */
-async function refocus(): Promise<void> {
-  await browser.executeObsidian(({ app }) => {
-    (app as any).plugins.plugins.zite.library.syncedAt = -Infinity;
+/** Comes back to Obsidian from another window, with the last sync that long ago (by default, long enough to look again). */
+async function refocus(sinceSync = 3_600_000): Promise<void> {
+  await browser.executeObsidian(({ app }, sinceSync) => {
+    (app as any).plugins.plugins.zite.library.syncedAt = Date.now() - sinceSync;
     window.dispatchEvent(new Event("focus"));
-  });
+  }, sinceSync);
 }
 
 describe("Changes in Zotero", function () {
@@ -37,6 +37,21 @@ describe("Changes in Zotero", function () {
     await waitForBibliography("live");
     const formatted = fakeZotero().requests.filter((r) => r.params.include?.includes("bib"));
     expect(formatted.map((r) => r.params.itemKey)).toEqual(["WATSON53"]);
+  });
+
+  it("looks for changes less often with Zotero 9, where every sync reads whole lists", async function () {
+    const syncs = () => fakeZotero().requests.filter((r) => r.params.format === "versions").length;
+    fakeZotero().version = "9.0.0";
+    await refocus(10_000);
+    await browser.pause(1000);
+    expect(syncs()).toBe(0);
+    await refocus(61_000);
+    await browser.waitUntil(() => syncs() > 0, { timeoutMsg: "Zotero 9 was never asked" });
+    fakeZotero().version = "10.0.11";
+    await browser.waitUntil(() => browser.executeObsidian(({ app }) => !(app as any).plugins.plugins.zite.library.running));
+    fakeZotero().requests = [];
+    await refocus(10_000);
+    await browser.waitUntil(() => syncs() > 0, { timeoutMsg: "Zotero 10 was never asked" });
   });
 
   it("copies the rest of a note that cites a group this Zotero doesn't have", async function () {

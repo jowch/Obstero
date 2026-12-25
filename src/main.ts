@@ -82,9 +82,11 @@ const LOCAL_PROBE_MS = 15 * 1000;
 
 /**
  * How old the search copy may get before focusing Obsidian or opening a note syncs it. An unchanged
- * sync takes the app some 30 ms; zotero.org gets a few requests over the network.
+ * sync is one quick answer per library from Zotero 10 or later. zotero.org is asked over the network,
+ * and an older Zotero is read for its version lists and recent edits every time, so those wait longer.
  */
-const SYNC_AGE_MS = { local: 5_000, web: 60_000 };
+const SYNC_AGE_MS = 5_000;
+const SLOW_SYNC_AGE_MS = 60_000;
 
 /** How long entries Zotero didn't answer for wait on the saved copy before showing the error */
 const SAVED_WAIT_MS = 10_000;
@@ -477,7 +479,10 @@ export default class ZitePlugin extends Plugin {
       this.cache.retryFailed();
       this.annotations.retryFailed();
     }
-    if (ok) this.library.refreshIfOlder(SYNC_AGE_MS[this.client.target()]).catch(() => {});
+    if (ok) {
+      const quick = this.client.target() === "local" && this.client.cacheServer().localVersions();
+      this.library.refreshIfOlder(quick ? SYNC_AGE_MS : SLOW_SYNC_AGE_MS).catch(() => {});
+    }
     return ok;
   }
 
