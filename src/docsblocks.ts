@@ -103,7 +103,7 @@ export function noteBlocks(root: DomNode, citations: (ClipCitation | undefined)[
     else if (tag === "MARK") f.highlight = true;
     else if (tag === "A") {
       const href = node.getAttribute?.("href") ?? "";
-      if (/^https?:\/\//i.test(href)) f.link = href;
+      if (/^(https?:\/\/|mailto:)/i.test(href)) f.link = href;
     }
     children(node, f, ctx);
   };

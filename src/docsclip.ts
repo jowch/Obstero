@@ -30,7 +30,7 @@ export interface ClipRun {
   strike?: boolean;
   /** Inline code, set in Courier New */
   mono?: boolean;
-  /** http(s) URL */
+  /** http(s) or mailto URL */
   link?: string;
   /** Raised or lowered */
   vertical?: "superscript" | "subscript";

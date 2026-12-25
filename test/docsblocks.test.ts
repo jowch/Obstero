@@ -180,3 +180,8 @@ test("superscripts and subscripts stay raised and lowered, apart from the text b
     { text: "a", italic: true, vertical: "superscript" }, cite,
   ]);
 });
+
+test("email links are kept, and other addresses are not", () => {
+  const blocks = noteBlocks(el("p", null, el("a", { href: "mailto:lab@example.org" }, "mail"), el("a", { href: "obsidian://open" }, "note")), []);
+  assert.deepEqual(blocks[0].runs, [{ text: "mail", link: "mailto:lab@example.org" }, { text: "note" }]);
+});

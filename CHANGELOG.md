@@ -24,7 +24,7 @@ Each pull request that changes what users see or do adds a line under **Unreleas
 
 ### Fixed
 
-- **Copy with citations** and **Copy for a new Google Doc** copy an equation as its TeX, such as `$\frac{a}{b}$`, instead of its loose symbols (`ab`). A list item with no text, or one that starts with code, now counts in a numbered list. Tasks keep their checkboxes (☑ or ☐), and footnotes no longer end in a stray arrow. ([#60])
+- **Copy with citations** and **Copy for a new Google Doc** copy an equation as its TeX, such as `$\frac{a}{b}$`, instead of its loose symbols (`ab`). A list item with no text, or one that starts with code, now counts in a numbered list. Tasks keep their checkboxes (☑ or ☐), footnotes no longer end in a stray arrow, and email links stay links in Google Docs. ([#60])
 - Opening a note with no network no longer flashes a red "Could not reach Zotero" error before the saved short references appear. While Zite is still reading its saved copy at startup, entries show as loading, for up to 10 seconds. ([#53])
 - One citation from a group library your Zotero can't read no longer stops **Copy with citations** for the whole note. The rest is copied, and the notice names what was left out. In a long note, references that did load now show even when others fail. ([#57])
 - A paper or highlight that reaches Zotero after you open a note no longer stays "(not found in Zotero)", and edits made in Zotero, such as a corrected title, now reach your notes. Zite looks for changes when you return to Obsidian or open a note. Before, both needed **Reload citations from Zotero**. ([#57])
