@@ -13,6 +13,7 @@
  */
 import type { AnnotationData, AnnotationInfo } from "./annotations.ts";
 import type { CslItem, CslName } from "./csl.ts";
+import type { ItemRef } from "./citations.ts";
 import { ZoteroError, isUnavailable } from "./csl.ts";
 import { type PickerEntry, fold, search, toEntry, tokens } from "./search.ts";
 
@@ -141,6 +142,12 @@ export interface CacheServer {
   account?(): Promise<string | null | undefined>;
 }
 
+/** Papers and highlights already in the copy whose content a sync replaced with another edit. */
+export interface Edited {
+  papers: ItemRef[];
+  highlights: ItemRef[];
+}
+
 /** A highlight found by a search, with the paper it cites. */
 export interface HighlightHit {
   annotation: AnnotationInfo;
@@ -188,6 +195,11 @@ export class ZoteroCache {
   /** Bumped by forgetWeb() and destroy(), so a sync started before stops applying what it reads */
   private generation = 0;
   private listeners = new Set<() => void>();
+  private syncListeners = new Set<(edited: Edited) => void>();
+  /** Edits applied since syncListeners last heard */
+  private edited: Edited = { papers: [], highlights: [] };
+  /** When a sync last reached Zotero and finished */
+  private syncedAt = -Infinity;
   private flat: PickerEntry[] | null = null;
   /** A first fill under way: items fetched and to fetch */
   private filling: { done: number; total: number } | null = null;
@@ -207,6 +219,12 @@ export class ZoteroCache {
   onChange(listener: () => void): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
+  }
+
+  /** Hears after each sync that reached Zotero, changes or not, with what was edited there. */
+  onSync(listener: (edited: Edited) => void): () => void {
+    this.syncListeners.add(listener);
+    return () => this.syncListeners.delete(listener);
   }
 
   /** Papers matching every word of the query, best first. */
@@ -264,6 +282,11 @@ export class ZoteroCache {
     return this.libraries.get(ref.groupId ?? "")?.record.papers.records.get(ref.key)?.csl;
   }
 
+  /** Whether the copy holds this paper or highlight. */
+  holds(kind: keyof Edited, ref: ItemRef): boolean {
+    return this.libraries.get(ref.groupId ?? "")?.record[kind].records.has(ref.key) ?? false;
+  }
+
   get size(): number {
     let n = 0;
     for (const lib of this.libraries.values()) n += lib.entries.size;
@@ -282,6 +305,11 @@ export class ZoteroCache {
   refresh(): Promise<void> {
     this.running ??= this.run().finally(() => (this.running = null));
     return this.running;
+  }
+
+  /** Syncs unless one finished less than `ms` ago; a failed one doesn't count. */
+  async refreshIfOlder(ms: number): Promise<void> {
+    if (Date.now() - this.syncedAt >= ms) await this.refresh();
   }
 
   /** The source moved (the app came back, say): sync again after any sync under way. */
@@ -327,6 +355,7 @@ export class ZoteroCache {
     this.destroyed = true;
     this.generation++;
     this.listeners.clear();
+    this.syncListeners.clear();
     this.libraries.clear();
     this.flat = null;
   }
@@ -503,6 +532,10 @@ export class ZoteroCache {
     }
     this.ready = this.libraries.size > 0 || this.ready;
     this.changed();
+    this.syncedAt = Date.now();
+    const edited = this.edited;
+    this.edited = { papers: [], highlights: [] };
+    this.syncListeners.forEach((l) => l(edited));
   }
 
   private async syncLibrary(
@@ -839,6 +872,9 @@ export class ZoteroCache {
     // as a tag rename doesn't move dateModified, and still counts as the app's: it's the same edit.
     const fromApp = (held: { dateModified: string; web?: true } | undefined) => side === "web" && !!held && !held.web;
     const older = (held: { dateModified: string; web?: true } | undefined) => fromApp(held) && held!.dateModified > dateModified;
+    const noteEdit = (list: ItemRef[], held: { dateModified: string } | undefined) => {
+      if (held && held.dateModified !== dateModified) list.push({ groupId: record.id || null, key: item.key });
+    };
     const flag = (held: { dateModified: string; web?: true } | undefined) =>
       side === "web" && !(fromApp(held) && held!.dateModified === dateModified) ? { web: true as const } : {};
     // In the trash: no longer searched (zotero.org's by-key answers leave these out, but don't rely on it).
@@ -860,6 +896,7 @@ export class ZoteroCache {
       }
       const held = record.papers.records.get(item.key);
       if (older(held)) return;
+      noteEdit(this.edited.papers, held);
       const paper: CachedPaper = { csl: compactCsl(item.csljson), dateModified, ...flag(held) };
       record.papers.records.set(item.key, paper);
       lib.entries.set(item.key, paperEntry(record, item.key, paper));
@@ -870,6 +907,7 @@ export class ZoteroCache {
       }
       const held = record.highlights.records.get(item.key);
       if (older(held)) return;
+      noteEdit(this.edited.highlights, held);
       const h: CachedHighlight = {
         type: data.annotationType ?? "",
         text: (data.annotationText ?? "").trim(),

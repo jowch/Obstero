@@ -258,3 +258,52 @@ test("load() overtaken by clear() loads again rather than coming back empty", as
   await loading;
   assert.equal(cache.get(ref("AAAAAAAA"))?.bibHtml, "new:AAAAAAAA");
 });
+
+test("recheck() refetches edited items and missing ones Zotero now has, and redraws only what differs", async () => {
+  const src = new FakeSource();
+  const cache = new ItemCache(src, 30);
+  const [a, b, c] = [ref("AAAAAAAA"), ref("BBBBBBBB"), ref("CCCCCCCC")];
+  cache.request([a, b, c]);
+  mock.timers.tick(30);
+  src.calls[0].resolve(answer(["AAAAAAAA"], "old"));
+  await flushMicrotasks();
+  const redrawn: string[][] = [];
+  cache.onUpdate((ids) => redrawn.push([...ids]));
+
+  // DDDDDDDD was edited too, but no note cites it. BBBBBBBB and CCCCCCCC are now in the search copy.
+  cache.recheck([a, ref("DDDDDDDD")], (r) => r.key !== "DDDDDDDD");
+  mock.timers.tick(30);
+  assert.deepEqual(src.calls[1].refs, [a, b, c]);
+  assert.equal(cache.get(a)?.bibHtml, "old:AAAAAAAA", "the old entry shows until the answer arrives");
+  assert.equal(cache.state(b), "missing");
+  src.calls[1].resolve(answer(["AAAAAAAA", "BBBBBBBB"], "new"));
+  await flushMicrotasks();
+  assert.equal(cache.get(a)?.bibHtml, "new:AAAAAAAA");
+  assert.equal(cache.state(b), "loaded");
+  assert.equal(cache.state(c), "missing");
+  assert.deepEqual(redrawn, [["user/AAAAAAAA", "user/BBBBBBBB"]]);
+
+  cache.recheck([], () => false);
+  mock.timers.tick(30);
+  assert.equal(src.calls.length, 2, "nothing edited or found, nothing asked");
+});
+
+test("a recheck that fails keeps the loaded item, and is tried again once Zotero is back", async () => {
+  const src = new FakeSource();
+  const cache = new ItemCache(src, 30);
+  const a = ref("AAAAAAAA");
+  cache.request([a]);
+  mock.timers.tick(30);
+  src.calls[0].resolve(answer(["AAAAAAAA"], "old"));
+  await flushMicrotasks();
+  cache.recheck([a], () => false);
+  mock.timers.tick(30);
+  src.calls[1].reject(new ZoteroError("Could not reach Zotero.", "unreachable"));
+  await flushMicrotasks();
+  assert.equal(cache.state(a), "loaded");
+  cache.retryFailed();
+  mock.timers.tick(30);
+  src.calls[2].resolve(answer(["AAAAAAAA"], "new"));
+  await flushMicrotasks();
+  assert.equal(cache.get(a)?.bibHtml, "new:AAAAAAAA");
+});

@@ -18,7 +18,9 @@ export type ItemState = "loaded" | "loading" | "missing" | "failed";
 export class ItemCache<T = ZoteroItem> {
   private items = new Map<string, T>();
   /** Items Zotero answered for but did not return */
-  private missing = new Set<string>();
+  private missing = new Map<string, ItemRef>();
+  /** Loaded and missing items to ask for again (see recheck); they stay as they are until the answer */
+  private stale = new Set<string>();
   /** Items whose fetch failed, with the error, held until retryFailed() or clear() */
   private failed = new Map<string, { ref: ItemRef; error: string; unavailable: boolean; unreachable: boolean }>();
   /** Refused items (not Zotero being away) already retried once; they wait for clear() now */
@@ -108,7 +110,8 @@ export class ItemCache<T = ZoteroItem> {
   request(refs: ItemRef[]): void {
     for (const ref of refs) {
       const id = itemId(ref);
-      if (this.items.has(id) || this.missing.has(id) || this.failed.has(id) || this.pending.has(id)) continue;
+      if (this.failed.has(id) || this.pending.has(id)) continue;
+      if ((this.items.has(id) || this.missing.has(id)) && !this.stale.has(id)) continue;
       this.pending.add(id);
       this.queue.push(ref);
     }
@@ -129,8 +132,20 @@ export class ItemCache<T = ZoteroItem> {
     const errors = await this.fetchAll(need);
     // clear() meanwhile (a new style, say) dropped what came: load it again.
     if (generation !== this.generation) return this.load(refs);
-    const error = errors.find((e) => !libraryRefused(e));
-    if (error !== undefined) throw error;
+    for (const error of errors) if (!libraryRefused(error)) throw error;
+  }
+
+  /**
+   * Asks again for loaded items that were edited in Zotero, and for missing ones it now has. Views
+   * keep what they show until the answer arrives, and redraw only if it differs.
+   */
+  recheck(edited: ItemRef[], held: (ref: ItemRef) => boolean): void {
+    const refs = [
+      ...edited.filter((r) => this.items.has(itemId(r))),
+      ...[...this.missing.values()].filter(held),
+    ];
+    for (const ref of refs) this.stale.add(itemId(ref));
+    this.request(refs);
   }
 
   /** Forgets every entry, for example after the citation style changes. */
@@ -138,6 +153,7 @@ export class ItemCache<T = ZoteroItem> {
     this.generation++;
     this.items.clear();
     this.missing.clear();
+    this.stale.clear();
     this.failed.clear();
     this.retriedRefused.clear();
     this.pending.clear();
@@ -197,15 +213,23 @@ export class ItemCache<T = ZoteroItem> {
     const ids = new Set<string>();
     for (const ref of refs) {
       const id = itemId(ref);
-      ids.add(id);
       this.pending.delete(id);
       this.failed.delete(id);
       this.retriedRefused.delete(id);
+      this.stale.delete(id);
       const item = got.get(id);
-      if (item) this.items.set(id, item);
-      else this.missing.add(id);
+      // Still missing: nothing to redraw.
+      if (!item && this.missing.has(id)) continue;
+      ids.add(id);
+      if (item) {
+        this.items.set(id, item);
+        this.missing.delete(id);
+      } else {
+        this.items.delete(id);
+        this.missing.set(id, ref);
+      }
     }
-    this.notify(ids);
+    if (ids.size) this.notify(ids);
   }
 
   private async flush(): Promise<void> {
@@ -219,9 +243,9 @@ export class ItemCache<T = ZoteroItem> {
    * Fetches refs in batches, each recorded as it arrives, so one that fails doesn't cost the others.
    * Batches hold one library each, as Zotero may refuse a single library. Returns the errors.
    */
-  private async fetchAll(refs: ItemRef[]): Promise<unknown[]> {
+  private async fetchAll(refs: ItemRef[]): Promise<Error[]> {
     const generation = this.generation;
-    const errors: unknown[] = [];
+    const errors: Error[] = [];
     const queue = batches(refs);
     for (let batch = queue.shift(); batch; batch = queue.shift()) {
       const error = await this.fetchBatch(batch);
@@ -241,14 +265,15 @@ export class ItemCache<T = ZoteroItem> {
   }
 
   /** Fetches and records one batch; returns the error, or null. */
-  private async fetchBatch(batch: ItemRef[]): Promise<unknown> {
+  private async fetchBatch(batch: ItemRef[]): Promise<Error | null> {
     const generation = this.generation;
     let got: Map<string, T>;
     try {
       got = await this.client.fetch(batch);
     } catch (e) {
-      if (generation === this.generation) this.markFailed(batch, e);
-      return e;
+      const error = e instanceof Error ? e : new Error(String(e));
+      if (generation === this.generation) this.markFailed(batch, error);
+      return error;
     }
     if (generation === this.generation) this.store(batch, got);
     return null;

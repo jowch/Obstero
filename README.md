@@ -77,7 +77,7 @@ If you sync your library with zotero.org, Zite can read it through Zotero's web 
 | **Copy for a new Google Doc (Zotero transfer format)** | If Copy with citations doesn't paste correctly: paste this into a new, empty Google Doc, then choose Zotero → Refresh. |
 | **Export to Google Docs (file for a new Doc)** | Another fallback: saves `<note> (Google Docs).html` next to the note. Upload it to Google Drive, open it with Google Docs, then choose Zotero → Refresh. |
 | **Copy Zotero item key** | Copy the key of the citation at the cursor, to paste into Zotero → Add/Edit Citation in a document that already uses Zotero. |
-| **Reload citations from Zotero** | Fetch citations again, for example after editing an item in Zotero. |
+| **Reload citations from Zotero** | Clear the search copy and every reference, and fetch them again. Edits made in Zotero normally arrive on their own; use this if something looks out of date. |
 
 Links separated only by spaces form one citation, such as `[1, 2]`. Right-click a citation number for its item key and, for highlights, each highlight it cites.
 
@@ -105,8 +105,9 @@ Links separated only by spaces form one citation, such as `[1, 2]`. Right-click 
 
 ## Limitations
 
-- Zotero needs to be open, unless you add a Zotero API key so Zite can read your synced library from zotero.org. Without either, citations still show their numbers, but hover cards and the bibliography show plain link text until Zotero is back.
+- Zotero needs to be open, unless you add a Zotero API key so Zite can read your synced library from zotero.org. Without either, citations still show their numbers, and hover cards and the bibliography show short references saved on this device until Zotero is back.
 - On a phone or tablet, Zite reads only from zotero.org. Image highlights show only on desktop. Tried on iPhone; not yet on Android, and Copy with citations hasn't been tried on mobile.
+- Obsidian's **Export to PDF** prints citations as their link text, with no numbers or bibliography. Copy with citations into a document instead.
 - So far tested only on macOS. See Known limitations for what should work elsewhere.
 
 See [Known limitations](https://github.com/jowch/Zite/blob/main/docs/known-limitations.md) for more, mostly about highlights and pasting into Google Docs.

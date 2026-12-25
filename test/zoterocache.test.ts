@@ -296,6 +296,37 @@ describe("ZoteroCache", () => {
     assert.deepEqual(cache.search("attention"), []);
   });
 
+  it("tells listeners after each sync which papers and highlights were edited, not which are new", async () => {
+    const server = library();
+    const { cache } = make(server);
+    const heard: string[][] = [];
+    cache.onSync(({ papers, highlights }) => heard.push([...papers, ...highlights].map((r) => r.key)));
+    await cache.refresh();
+    assert.deepEqual(heard, [[]], "a first fill edits nothing");
+    server.edit("JUMPER21", (i) => (i.data.dateModified = "2025-01-01T00:00:00Z"));
+    server.edit("HL000001", (i) => (i.data.dateModified = "2025-01-01T00:00:00Z"));
+    server.add(paper("NEWPAPER", "Just added", "Lee", ++server.libraryVersion));
+    await cache.refresh();
+    assert.deepEqual(heard[1], ["JUMPER21", "HL000001"]);
+    assert.equal(cache.holds("papers", { groupId: null, key: "NEWPAPER" }), true);
+    assert.equal(cache.holds("papers", { groupId: null, key: "HL000001" }), false);
+    await cache.refresh();
+    assert.deepEqual(heard[2], [], "heard once");
+  });
+
+  it("refreshIfOlder() skips a sync soon after one that worked, not after one that failed", async () => {
+    const server = library();
+    const { cache } = make(server);
+    server.fail = new ZoteroError("Could not reach Zotero.", "unreachable");
+    await assert.rejects(cache.refreshIfOlder(60_000));
+    server.fail = null;
+    await cache.refreshIfOlder(60_000);
+    assert.equal(cache.ready, true);
+    server.log = [];
+    await cache.refreshIfOlder(60_000);
+    assert.deepEqual(server.log, []);
+  });
+
   it("searches a saved copy at once after a restart, before Zotero answers", async () => {
     const server = library();
     const store = new MemoryStore();

@@ -80,6 +80,12 @@ const SIGN_IN_SECRET = "zite-zotero-key";
 /** How often auto mode looks for the Zotero app while it reads from the web, or retries warming it up */
 const LOCAL_PROBE_MS = 15 * 1000;
 
+/**
+ * How old the search copy may get before focusing Obsidian or opening a note syncs it. An unchanged
+ * sync takes the app some 30 ms; zotero.org gets a few requests over the network.
+ */
+const SYNC_AGE_MS = { local: 5_000, web: 60_000 };
+
 /** How long entries Zotero didn't answer for wait on the saved copy before showing the error */
 const SAVED_WAIT_MS = 10_000;
 
@@ -173,6 +179,13 @@ export default class ZitePlugin extends Plugin {
           opened = true;
           this.cache.refreshFailed();
         } else redrawLater();
+      }),
+    );
+    // What a sync finds edited or newly arrived in Zotero reaches the notes that cite it.
+    this.register(
+      this.library.onSync((edited) => {
+        this.cache.recheck(edited.papers, (ref) => this.library.holds("papers", ref));
+        this.annotations.recheck(edited.highlights, (ref) => this.library.holds("highlights", ref));
       }),
     );
     // Read the saved copy and bring it up to date once Obsidian has started, off its startup path.
@@ -454,15 +467,17 @@ export default class ZitePlugin extends Plugin {
     this.app.workspace.onLayoutReady(() => void this.checkZotero());
   }
 
-  /** Pings Zotero now and, if it is usable, retries failed items (see ItemCache.retryFailed). */
+  /**
+   * Pings Zotero now and, if it is usable, retries failed items (see ItemCache.retryFailed) and
+   * syncs the search copy, so edits made in Zotero reach notes and the picker.
+   */
   private async checkZotero(): Promise<boolean> {
     const ok = await this.status.check();
     if (ok) {
       this.cache.retryFailed();
       this.annotations.retryFailed();
     }
-    // Zotero came up after Obsidian: load the picker's index now rather than on the first search.
-    if (ok && !this.library.ready) this.library.refresh().catch(() => {});
+    if (ok) this.library.refreshIfOlder(SYNC_AGE_MS[this.client.target()]).catch(() => {});
     return ok;
   }
 

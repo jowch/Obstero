@@ -74,6 +74,17 @@ export class FakeZotero {
     item.dateModified = new Date().toISOString().replace(/\.\d+Z$/, "Z");
   }
 
+  /** Takes an item away, as if it hadn't synced to this Zotero yet; the returned function adds it. */
+  holdBack(key: string): () => void {
+    const item = this.items.find((i) => i.key === key);
+    if (!item) throw new Error(`No item ${key}`);
+    this.items = this.items.filter((i) => i !== item);
+    this.libraryVersion++;
+    return () => {
+      this.items.push({ ...item, version: ++this.libraryVersion });
+    };
+  }
+
   /** How many logged requests pass filter (all of them by default). */
   count(filter: (r: LoggedRequest) => boolean = () => true): number {
     return this.requests.filter(filter).length;
