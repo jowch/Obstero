@@ -32,6 +32,9 @@ $$
 d
 $$
 
+- [x] Done
+- [ ] To do
+
 Noted.[^1]
 
 [^1]: A remark.

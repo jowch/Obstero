@@ -167,3 +167,8 @@ test("a citation in indented code comes back", () => {
   const blocks = noteBlocks(el("pre", null, "  see ZITECITE0X"), [cite]);
   assert.deepEqual(blocks, [{ runs: [{ text: "  see ", mono: true }, cite], codeLine: true }]);
 });
+
+test("a table with only empty cells is still a table", () => {
+  const blocks = noteBlocks(el("table", null, el("tr", null, el("td", null), el("td", null)), el("tr", null, el("td", null))), []);
+  assert.deepEqual(blocks, [{ runs: [], cell: { table: { rows: 2, cols: 2 }, row: 0, col: 0, header: false } }]);
+});

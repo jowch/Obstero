@@ -53,6 +53,7 @@ describe("Export to Word", function () {
     expect(text).toContain("Résumé ● 日本語");
     expect(text).toContain("References");
     expect(text).toContain("10|6| cells, $k_1$ is |high|:|$$\\frac{a}{b}$$");
+    expect(text).toContain("☑ Done|☐ To do");
     expect(text).toContain("A remark.");
     expect(text).not.toContain("↩");
     expect(text).not.toContain("draft");

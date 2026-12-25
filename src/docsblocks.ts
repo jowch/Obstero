@@ -184,6 +184,10 @@ export function noteBlocks(root: DomNode, citations: (ClipCitation | undefined)[
     const at = out.length;
     children(node, {}, ctx);
     flush(ctx);
+    // A table with no text at all still has its rows and columns.
+    if (tag === "TABLE" && ctx.table?.cols && out.length === at && !ctx.cell) {
+      out.push({ runs: [], cell: { table: ctx.table, row: 0, col: 0, header: false } });
+    }
     // An item with no text of its own (just an image, say) still counts in its list.
     if (tag === "LI" && !ctx.item!.started) {
       const empty: ClipBlock = { runs: [], list: ctx.list };

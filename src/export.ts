@@ -26,6 +26,7 @@ function simplify(root: HTMLElement): void {
   root
     .querySelectorAll("button, .copy-code-button, .frontmatter, .metadata-container, .collapse-indicator, .list-collapse-indicator, .footnote-backref")
     .forEach((el) => el.remove());
+  root.querySelectorAll<HTMLInputElement>("input[type=checkbox]").forEach((box) => box.replaceWith(root.ownerDocument.createTextNode(box.checked ? "☑ " : "☐ ")));
   // Obsidian draws equations as positioned glyphs, which lose fractions and powers as text. Keep their TeX.
   root.querySelectorAll(".math").forEach((el) => {
     const tex = el.querySelector("mjx-math")?.getAttribute("data-latex");
