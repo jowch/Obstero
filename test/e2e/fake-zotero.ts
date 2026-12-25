@@ -25,6 +25,7 @@ export class FakeZotero {
   private libraryVersion = Math.max(...this.items.map((i) => i.version));
   /** Every request answered or dropped, in order. */
   requests: LoggedRequest[] = [];
+  version = "10.0.11";
   /** While false, connections are dropped, as when Zotero is closed. */
   online = true;
   /** Added to every answer, to hold states such as "loading" long enough to see. */
@@ -59,6 +60,7 @@ export class FakeZotero {
     this.items = buildLibrary();
     this.libraryVersion = Math.max(...this.items.map((i) => i.version));
     this.requests = [];
+    this.version = "10.0.11";
     this.online = true;
     this.delayMs = 0;
     this.bibDelayMs = 0;
@@ -72,6 +74,17 @@ export class FakeZotero {
     item.csl = { ...item.csl, title };
     item.version = ++this.libraryVersion;
     item.dateModified = new Date().toISOString().replace(/\.\d+Z$/, "Z");
+  }
+
+  /** Takes an item away, as if it hadn't synced to this Zotero yet; the returned function adds it. */
+  holdBack(key: string): () => void {
+    const item = this.items.find((i) => i.key === key);
+    if (!item) throw new Error(`No item ${key}`);
+    this.items = this.items.filter((i) => i !== item);
+    this.libraryVersion++;
+    return () => {
+      this.items.push({ ...item, version: ++this.libraryVersion });
+    };
   }
 
   /** How many logged requests pass filter (all of them by default). */
@@ -100,7 +113,7 @@ export class FakeZotero {
     entry.status = answer.status;
     res.writeHead(answer.status, {
       "Content-Type": "application/json",
-      "X-Zotero-Version": "10.0.11",
+      "X-Zotero-Version": this.version,
       "Zotero-Server-ID": "fake-zotero",
       "Zotero-API-Version": "3",
       "Last-Modified-Version": String(this.libraryVersion),

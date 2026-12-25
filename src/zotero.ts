@@ -504,25 +504,20 @@ export class ZoteroClient {
   }
 
   /**
-   * Annotations by key, with the item each one's file belongs to. Keys Zotero does not return
-   * (deleted, trashed, or not annotations) are left out.
+   * Annotations by key, with the item each one's file belongs to: one library's, at most 50 (see
+   * ItemSource). Keys Zotero does not return (deleted, trashed, or not annotations) are left out.
    */
   async annotations(refs: ItemRef[]): Promise<Map<string, AnnotationInfo>> {
-    const out = new Map<string, AnnotationInfo>();
-    for (const [groupId, keys] of byLibrary(refs)) {
-      for (let i = 0; i < keys.length; i += 50) {
-        const chunk = keys.slice(i, i + 50);
-        const api = await this.get(`${this.libraryPath(groupId)}/items`, {
-          itemKey: chunk.join(","),
-          // By type, so only annotations come back and nothing else can crowd one out of the limit.
-          itemType: "annotation",
-          include: "data",
-          limit: String(chunk.length),
-        });
-        for (const a of await this.withParents(groupId, api)) out.set(itemId(a.ref), a);
-      }
-    }
-    return out;
+    if (!refs.length) return new Map();
+    const { groupId } = refs[0];
+    const api = await this.get(`${this.libraryPath(groupId)}/items`, {
+      itemKey: refs.map((r) => r.key).join(","),
+      // By type, so only annotations come back and nothing else can crowd one out of the limit.
+      itemType: "annotation",
+      include: "data",
+      limit: String(refs.length),
+    });
+    return new Map((await this.withParents(groupId, api)).map((a) => [itemId(a.ref), a]));
   }
 
   /** Drops listeners, when the plugin unloads. */
@@ -535,15 +530,14 @@ export class ZoteroClient {
     const annotations = api.filter((a) => a.data.itemType === "annotation" && a.data.parentItem);
     const parents = new Map<string, string | null>();
     const files = [...new Set(annotations.map((a) => a.data.parentItem!))];
-    for (let i = 0; i < files.length; i += 50) {
-      const chunk = files.slice(i, i + 50);
+    if (files.length) {
       const res = await this.get(`${this.libraryPath(groupId)}/items`, {
-        itemKey: chunk.join(","),
+        itemKey: files.join(","),
         // By type, so only attachments come back (items also returns each key's attachments and notes),
         // and nothing else can crowd one out of the limit.
         itemType: "attachment",
         include: "data",
-        limit: String(chunk.length),
+        limit: String(files.length),
       });
       for (const f of res) parents.set(f.key, f.data.parentItem ?? null);
     }
@@ -566,45 +560,36 @@ export class ZoteroClient {
     return answer;
   }
 
-  /** Fetches items with CSL-JSON and a formatted entry, batched by library. */
+  /** Fetches items with CSL-JSON and a formatted entry: one library's, at most 50 (see ItemSource). */
   async fetch(refs: ItemRef[]): Promise<Map<string, ZoteroItem>> {
     const out = new Map<string, ZoteroItem>();
-    const byLibrary = new Map<string | null, string[]>();
-    for (const ref of refs) {
-      const keys = byLibrary.get(ref.groupId) ?? [];
-      keys.push(ref.key);
-      byLibrary.set(ref.groupId, keys);
-    }
-    for (const [groupId, keys] of byLibrary) {
-      for (let i = 0; i < keys.length; i += 50) {
-        const chunk = keys.slice(i, i + 50);
-        const style = this.getStyle();
-        const res = await this.request(
-          // items/top: the app's items endpoint also returns each key's attachments and notes, in no
-          // set order, so they could crowd an item out of the limit. Cited items are never children.
-          `${this.libraryPath(groupId)}/items/top`,
-          {
-            itemKey: chunk.join(","),
-            // The in-text citation comes along so switching citation display needs no refetch.
-            include: "data,csljson,bib,citation",
-            style,
-            // The web API returns 25 items unless asked for more.
-            limit: String(chunk.length),
-          },
-          {},
-          true,
-        );
-        // The web API doesn't mark note-style citations as the app does, so ask the style itself.
-        const note = this.webResponses.has(res) ? await this.styleIsNote(style) : null;
-        const wanted = new Set(chunk);
-        for (const api of res.json as ApiItem[]) {
-          if (!wanted.has(api.key)) continue;
-          const item = this.convert(api, groupId);
-          if (!item) continue;
-          if (note !== null && item.citation) item.citation = { ...item.citation, note };
-          out.set(itemId(item.ref), item);
-        }
-      }
+    if (!refs.length) return out;
+    const { groupId } = refs[0];
+    const style = this.getStyle();
+    const res = await this.request(
+      // items/top: the app's items endpoint also returns each key's attachments and notes, in no
+      // set order, so they could crowd an item out of the limit. Cited items are never children.
+      `${this.libraryPath(groupId)}/items/top`,
+      {
+        itemKey: refs.map((r) => r.key).join(","),
+        // The in-text citation comes along so switching citation display needs no refetch.
+        include: "data,csljson,bib,citation",
+        style,
+        // The web API returns 25 items unless asked for more.
+        limit: String(refs.length),
+      },
+      {},
+      true,
+    );
+    // The web API doesn't mark note-style citations as the app does, so ask the style itself.
+    const note = this.webResponses.has(res) ? await this.styleIsNote(style) : null;
+    const wanted = new Set(refs.map((r) => r.key));
+    for (const api of res.json as ApiItem[]) {
+      if (!wanted.has(api.key)) continue;
+      const item = this.convert(api, groupId);
+      if (!item) continue;
+      if (note !== null && item.citation) item.citation = { ...item.citation, note };
+      out.set(itemId(item.ref), item);
     }
     return out;
   }
@@ -628,16 +613,6 @@ function rawItem(api: ApiItem): RawItem {
 function withoutVersion(headers: Record<string, string>): Record<string, string> {
   const { "If-Modified-Since-Version": _since, ...rest } = headers;
   return rest;
-}
-
-function byLibrary(refs: ItemRef[]): Map<string | null, string[]> {
-  const out = new Map<string | null, string[]>();
-  for (const ref of refs) {
-    const keys = out.get(ref.groupId) ?? [];
-    keys.push(ref.key);
-    out.set(ref.groupId, keys);
-  }
-  return out;
 }
 
 function header(res: RequestUrlResponse, name: string): string | undefined {

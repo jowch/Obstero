@@ -80,6 +80,14 @@ const SIGN_IN_SECRET = "zite-zotero-key";
 /** How often auto mode looks for the Zotero app while it reads from the web, or retries warming it up */
 const LOCAL_PROBE_MS = 15 * 1000;
 
+/**
+ * How old the search copy may get before focusing Obsidian or opening a note syncs it. An unchanged
+ * sync is one quick answer per library from Zotero 10 or later. zotero.org is asked over the network,
+ * and an older Zotero is read for its version lists and recent edits every time, so those wait longer.
+ */
+const SYNC_AGE_MS = 5_000;
+const SLOW_SYNC_AGE_MS = 60_000;
+
 /** How long entries Zotero didn't answer for wait on the saved copy before showing the error */
 const SAVED_WAIT_MS = 10_000;
 
@@ -165,7 +173,7 @@ export default class ZitePlugin extends Plugin {
     this.cache.savedPending = () => !this.library.opened && !this.savedWaitOver;
     // The saved copy loads after notes first draw: redraw the notes whose entries failed meanwhile,
     // and only those: at once when it's read, else after a pause, as a fill changes it many times.
-    const redrawLater = debounce(() => this.cache.refreshFailed(), 500, true);
+    const redrawLater = debounce(() => this.cache.refreshFailed(true), 500, true);
     let opened = false;
     this.register(
       this.library.onChange(() => {
@@ -173,6 +181,13 @@ export default class ZitePlugin extends Plugin {
           opened = true;
           this.cache.refreshFailed();
         } else redrawLater();
+      }),
+    );
+    // What a sync finds edited or newly arrived in Zotero reaches the notes that cite it.
+    this.register(
+      this.library.onSync((edited) => {
+        this.cache.recheck(edited.papers, (ref) => this.library.holds("papers", ref));
+        this.annotations.recheck(edited.highlights, (ref) => this.library.holds("highlights", ref));
       }),
     );
     // Read the saved copy and bring it up to date once Obsidian has started, off its startup path.
@@ -454,15 +469,20 @@ export default class ZitePlugin extends Plugin {
     this.app.workspace.onLayoutReady(() => void this.checkZotero());
   }
 
-  /** Pings Zotero now and, if it is usable, retries failed items (see ItemCache.retryFailed). */
+  /**
+   * Pings Zotero now and, if it is usable, retries failed items (see ItemCache.retryFailed) and
+   * syncs the search copy, so edits made in Zotero reach notes and the picker.
+   */
   private async checkZotero(): Promise<boolean> {
     const ok = await this.status.check();
     if (ok) {
       this.cache.retryFailed();
       this.annotations.retryFailed();
     }
-    // Zotero came up after Obsidian: load the picker's index now rather than on the first search.
-    if (ok && !this.library.ready) this.library.refresh().catch(() => {});
+    if (ok) {
+      const quick = this.client.target() === "local" && this.client.cacheServer().localVersions();
+      this.library.refreshIfOlder(quick ? SYNC_AGE_MS : SLOW_SYNC_AGE_MS).catch(() => {});
+    }
     return ok;
   }
 
@@ -585,7 +605,7 @@ export default class ZitePlugin extends Plugin {
       let msg =
         `Saved ${result.path}. Upload it to Google Drive, open it with Google Docs, ` +
         `then choose Zotero → Refresh.`;
-      if (result.missing.length) msg += `\n\nNot found in Zotero, left out: ${result.missing.join("; ")}`;
+      msg += leftOutNote(result.missing);
       msg += withoutPageNote(result.withoutPage);
       new Notice(msg, 15000);
       const showInFolder = (this.app as unknown as { showInFolder?: (p: string) => void }).showInFolder;
@@ -616,7 +636,7 @@ export default class ZitePlugin extends Plugin {
       let msg =
         `Copied. Paste it into a new, empty Google Doc, then choose Zotero → Refresh. ` +
         `To use it in another Doc, copy the converted text from there; Zotero keeps the citations live.`;
-      if (result.missing.length) msg += `\n\nNot found in Zotero, left out: ${result.missing.join("; ")}`;
+      msg += leftOutNote(result.missing);
       msg += withoutPageNote(result.withoutPage);
       new Notice(msg, 15000);
     } catch (e) {
@@ -644,7 +664,7 @@ export default class ZitePlugin extends Plugin {
     let msg =
       `Copied. Paste it anywhere in a Google Doc or Word document, ` +
       `then choose Zotero → Refresh to format and number the citations.`;
-    if (result.missing.length) msg += `\n\nNot found in Zotero, left out: ${result.missing.join("; ")}`;
+    msg += leftOutNote(result.missing);
     msg += withoutPageNote(result.withoutPage);
     // Safari and Firefox can't read Docs' slice from Chromium's copy, so on macOS add the entries they read. The
     // clipboard is rewritten while that runs, so say "Copied" only once it's done.
@@ -746,6 +766,12 @@ export default class ZitePlugin extends Plugin {
     await this.saveData(this.settings);
     this.cache.refresh();
   }
+}
+
+/** Names the citations that a copy or export left out, if any. */
+function leftOutNote(missing: string[]): string {
+  if (!missing.length) return "";
+  return `\n\nLeft out (not in Zotero, or in a group library Zite can't read): ${missing.join("; ")}`;
 }
 
 /** Says how many citations of highlights went out without their page, if any. */

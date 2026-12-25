@@ -101,7 +101,7 @@ export function webPath(path: string, userId: number): string {
 export function webError(status: number, body: string, path: string): ZoteroError {
   if (status === 403 || status === 401) {
     if (path.startsWith("/groups/")) {
-      return new ZoteroError("Your Zotero API key can't read this group library. Give it group access at zotero.org/settings/keys.");
+      return new ZoteroError("Your Zotero API key can't read this group library. Give it group access at zotero.org/settings/keys.", "http", status);
     }
     return new ZoteroError(
       "Zotero's web API refused the API key. Check the key in Zite's settings, or create one with library access at zotero.org/settings/keys.",
@@ -114,5 +114,5 @@ export function webError(status: number, body: string, path: string): ZoteroErro
   if (status >= 500) {
     return new ZoteroError(`Zotero's web API had a problem (${status}). Zite will try again shortly.`, "unreachable");
   }
-  return new ZoteroError(`Zotero's web API returned ${status}: ${body.slice(0, 200)}. Run “Reload citations from Zotero” to try again.`);
+  return new ZoteroError(`Zotero's web API returned ${status}: ${body.slice(0, 200)}. Run “Reload citations from Zotero” to try again.`, "http", status);
 }
