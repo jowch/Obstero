@@ -76,8 +76,9 @@ test("a list's start counts even when a nested item comes first", () => {
 
 test("a number too big for a Word list is written as text", () => {
   const list = { group: 0, ordered: true, nest: 0, start: 20241225, kinds: [true] };
-  const xml = documentXml([{ list, runs: ["Met"] }, { list, runs: ["Left"] }]);
-  assert.doesNotMatch(xml, /<w:numPr>/);
+  const nested = { group: 0, ordered: true, nest: 1, kinds: [true, true] };
+  const xml = documentXml([{ list, runs: ["Met"] }, { list: nested, runs: ["x"] }, { list, runs: ["Left"] }, { list: nested, runs: ["y"] }]);
+  assert.deepEqual([...xml.matchAll(/<w:numId w:val="(\d+)"/g)].map((m) => m[1]), ["1", "2"]);
   assert.match(xml, />20241225\. <.*>Met<.*>20241226\. <.*>Left</);
 });
 

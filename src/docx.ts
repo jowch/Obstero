@@ -121,10 +121,12 @@ export function buildDocx(blocks: ClipBlock[], preferences: string): ArrayBuffer
       written.set(list, count + 1);
       number = textRun(`${list.start + count}. `);
       indent += INDENT * list.nest;
+      // Word restarts a sub-list after a numbered item, which this isn't, so the next needs a new list.
+      listIds.delete(list.group);
     } else if (list) {
       let id = listIds.get(list.group);
       if (!id) {
-        id = listIds.size + 1;
+        id = definitions.length + 1;
         listIds.set(list.group, id);
         definitions.push(listDefinition(id, starting.get(list.group) ?? list));
       }
