@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { bibliographyMarker, displayCitation, joinStyleCitations, numericWrapper } from "../src/display.ts";
+import { bibliographyMarker, displayCitation, joinStyleCitations, leadingNumber, numericWrapper } from "../src/display.ts";
 
 const plain = (text: string) => ({ text, superscript: false });
 const sup = (text: string) => ({ text, superscript: true });
@@ -70,20 +70,67 @@ test("numeric styles that name the author number each item", () => {
     text: "Lee [1]; Kim [2]",
     superscript: false,
   });
-  assert.equal(bibliographyMarker("style", [plain("Lee [1]")])?.(2), "[2]");
+  assert.equal(bibliographyMarker("style", [{ ...plain("Lee [1]"), listNumber: "[1]" }])?.(2), "[2]");
   assert.equal(bibliographyMarker("style", [plain("(Lee, 2011)")]), null);
 });
 
-test("bibliography markers follow the display, and author styles are unnumbered", () => {
-  assert.equal(bibliographyMarker("brackets", [])?.(2), "[2]");
-  assert.equal(bibliographyMarker("parentheses", [])?.(2), "(2)");
+test("bibliography entries read 1. whatever the citations look like", () => {
+  assert.equal(bibliographyMarker("brackets", [])?.(2), "2.");
+  assert.equal(bibliographyMarker("parentheses", [])?.(2), "2.");
   assert.equal(bibliographyMarker("superscript", [])?.(2), "2.");
-  assert.equal(bibliographyMarker("style", [])?.(2), "[2]");
-  assert.equal(bibliographyMarker("style", [sup("1")])?.(2), "2.");
-  assert.equal(bibliographyMarker("style", [plain("[1]")])?.(2), "[2]");
-  assert.equal(bibliographyMarker("style", [plain("(1)")])?.(2), "(2)");
+  // The style's own list number is only for "Match citation style".
+  assert.equal(bibliographyMarker("brackets", [{ ...plain("[1]"), listNumber: "[1]" }])?.(2), "2.");
+});
+
+test("matching the citation style uses its list's number, not its citations'", () => {
+  const listed = (citation: ReturnType<typeof plain>, listNumber?: string) =>
+    bibliographyMarker("style", [{ ...citation, listNumber }])?.(12);
+  // As zotero.org formats them: IEEE, Vancouver, PLOS, ACS and The Lancet.
+  assert.equal(listed(plain("[1]"), "[1]"), "[12]");
+  assert.equal(listed(plain("(1)"), "1."), "12.");
+  assert.equal(listed(plain("[1]"), "1."), "12.");
+  assert.equal(listed(sup("1"), "(1)"), "(12)");
+  assert.equal(listed(sup("1"), "1"), "12");
+  // The style sets no number, or Zotero hasn't answered yet.
+  assert.equal(listed(plain("[1]")), "12.");
+  assert.equal(bibliographyMarker("style", [])?.(12), "12.");
   assert.equal(bibliographyMarker("style", [{ text: "Lee, Title, 1.", superscript: false, note: true }])?.(2), "2.");
+  // Author styles stay unnumbered, even one that labels its entries.
   assert.equal(bibliographyMarker("style", [plain("(Lee, 2019)")]), null);
+  assert.equal(bibliographyMarker("style", [{ ...plain("[Kim11]"), listNumber: "[Kim11]" }]), null);
+});
+
+test("a number at the start of the entry's text is the list's number", () => {
+  const split = (entry: string, citation: Parameters<typeof leadingNumber>[1] = sup("1"), own: string[] = ["Kim"]) => {
+    const found = leadingNumber(entry, citation, own);
+    return found && [found.number, entry.slice(found.length)];
+  };
+  // AIP, Nucleic Acids Research, Biochemistry, Taylor & Francis AIP and Revue de Médecine Vétérinaire.
+  assert.deepEqual(split("1 T. Kim, “Building”"), ["1", "T. Kim, “Building”"]);
+  assert.deepEqual(split("1. Kim,T. (2011)"), ["1.", "Kim,T. (2011)"]);
+  assert.deepEqual(split("(1) Kim, T."), ["(1)", "Kim, T."]);
+  assert.deepEqual(split("[1]T. Kim"), ["[1]", "T. Kim"]);
+  assert.deepEqual(split("1. - KIM T."), ["1.", "KIM T."]);
+  assert.deepEqual(split("1. 1,000 Genomes Project"), ["1.", "1,000 Genomes Project"]);
+  // Not the list's number.
+  assert.equal(split("1,000 Genomes Project"), null);
+  assert.equal(split("1.5 million genomes"), null);
+  assert.equal(split("1984"), null);
+  // The entry's own 1, in a style that writes no number; with one, the first 1 is the style's.
+  const women = "1 Million Women Study Collaborators";
+  assert.equal(split(`${women}. Breast cancer`, sup("1"), [women, "Breast cancer"]), null);
+  assert.deepEqual(split(`1. ${women}.`, sup("1"), [women]), ["1.", `${women}.`]);
+  assert.equal(split("1 in 5 Adults. Lancet", sup("1"), ["1 in 5 adults"]), null);
+  assert.equal(split("1 in 5. Lancet", sup("1"), ["1 in 5"]), null);
+  assert.deepEqual(split("1. Kim T", sup("1"), ["", "1"]), ["1.", "Kim T"]);
+  assert.equal(split("1 patient’s story", sup("1"), ["1 patient's story"]), null);
+  assert.deepEqual(split("1. Kim T. 1 in 5 adults", sup("1"), ["Kim", "1 in 5 adults"]), ["1.", "Kim T. 1 in 5 adults"]);
+  assert.deepEqual(split("1. Anon. 1 in 5 adults", sup("1"), ["1 in 5 adults"]), ["1.", "Anon. 1 in 5 adults"]);
+  assert.deepEqual(split("1 “1 in 5 adults,” Lancet", sup("1"), ["1 in 5 adults"]), ["1", "“1 in 5 adults,” Lancet"]);
+  assert.equal(split("(1) Things", sup("1"), ["(1) Things"]), null);
+  assert.equal(split("1) Things", sup("1"), ["1) Things"]), null);
+  assert.equal(split("1 Corinthians", plain("(1 Corinthians, 2001)")), null);
+  assert.equal(split("1 Corinthians", { text: "1 Corinthians.", superscript: false, note: true }), null);
 });
 
 test("pages from highlights join each number, and author-date citations take them inside", () => {

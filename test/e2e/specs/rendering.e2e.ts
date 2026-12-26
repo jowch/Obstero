@@ -25,7 +25,7 @@ describe("Rendering citations", function () {
         const bibs = await bibliographies(mode);
         expect(bibs).toHaveLength(1);
         expect(bibs[0].heading).toBe("References");
-        expect(bibs[0].entries.map((e) => e.number)).toEqual(["[1]", "[2]", "[3]", "[4]"]);
+        expect(bibs[0].entries.map((e) => e.number)).toEqual(["1.", "2.", "3.", "4."]);
         expect(bibs[0].entries[0].text).toContain(WATSON);
         expect(bibs[0].entries[3].text).toContain("Attention is All you Need");
         // An item with a DOI links to the article; one without (Vaswani) only to Zotero.
@@ -52,7 +52,7 @@ describe("Rendering citations", function () {
     expect(await citations("live")).toEqual(["[1]", "[2, 3]", "[2]"]);
     // Read inside the page, because Zite replaces the element when the numbers change.
     const tooltip = () => browser.execute((sel) => document.querySelector(`${sel} .cm-callout .zite-cite`)?.getAttribute("aria-label"), VIEW.live);
-    expect(await tooltip()).toContain("[2] Shannon, C. E. A Mathematical Theory of Communication");
+    expect(await tooltip()).toContain("2. Shannon, C. E. A Mathematical Theory of Communication");
     // A new first citation changes the numbers, though the callout stays as it is.
     await browser.executeObsidian(({ app, obsidian }) => {
       const { editor } = app.workspace.getActiveViewOfType(obsidian.MarkdownView)!;
@@ -60,7 +60,7 @@ describe("Rendering citations", function () {
     });
     const renumbered = async () => (await citations("live")).join() === "[1],[2],[3, 4],[3]";
     await browser.waitUntil(renumbered, { timeoutMsg: "the numbers in the callout never changed" });
-    expect(await tooltip()).toContain("[3] Shannon, C. E.");
+    expect(await tooltip()).toContain("3. Shannon, C. E.");
 
     // Turning Zite off leaves the links Obsidian drew, and turning it on again numbers them.
     await withPlugin("unload");
@@ -206,10 +206,10 @@ describe("Rendering citations", function () {
     await openNote("Citations.md", "live");
     // Obsidian draws the tooltip from aria-label; whether its own hover code shows it is Obsidian's job.
     const labels = await browser.execute((sel) => [...document.querySelectorAll(`${sel} .zite-cite`)].map((el) => el.getAttribute("aria-label")), VIEW.live);
-    expect(labels[0]).toContain(`[1] ${WATSON}`);
+    expect(labels[0]).toContain(`1. ${WATSON}`);
     // A group lists every item it cites.
-    expect(labels[1]).toContain("[2] Shannon, C. E. A Mathematical Theory of Communication");
-    expect(labels[1]).toContain("[3] Jumper, John");
+    expect(labels[1]).toContain("2. Shannon, C. E. A Mathematical Theory of Communication");
+    expect(labels[1]).toContain("3. Jumper, John");
   });
 
   it("shows the highlighted text when hovering a citation of a highlight", async function () {
@@ -242,6 +242,24 @@ describe("Rendering citations", function () {
     await browser.waitUntil(async () => (await citations("live"))[0] === "(1)");
     expect(await citations("live")).toEqual(["(1)", "(2, 3)", "(1)", "(4)", "(3)"]);
     expect(fakeZotero().requests.length).toBe(before);
+  });
+
+  it("numbers References as the citation style's list does, not as its citations do", async function () {
+    await openNote("Citations.md", "live");
+    await withPlugin("setStyle", "american-chemical-society");
+    await withPlugin("setCitationFormat", "style");
+    const numbers = async () => (await bibliographies("live"))[0]?.entries.map((e) => e.number).join();
+    await browser.waitUntil(async () => (await numbers()) === "(1),(2),(3),(4)", { timeoutMsg: "References never took the style's numbers" });
+    expect((await citations("live"))[0]).toBe("1");
+  });
+
+  it("shows the number once when the style writes it in the entry's text", async function () {
+    await openNote("Citations.md", "live");
+    await withPlugin("setStyle", "american-institute-of-physics");
+    await withPlugin("setCitationFormat", "style");
+    const entries = async () => (await bibliographies("live"))[0]?.entries ?? [];
+    await browser.waitUntil(async () => (await entries()).map((e) => e.number).join() === "1,2,3,4", { timeoutMsg: "References never took the style's numbers" });
+    expect((await entries())[1].text).toMatch(/^Shannon, C\. E\./);
   });
 
   it("refetches in the new style and shows author-date citations", async function () {
