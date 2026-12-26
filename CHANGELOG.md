@@ -10,6 +10,7 @@ Each pull request that changes what users see or do adds a line under **Unreleas
 
 - On macOS, **Copy with citations** now pastes into Google Docs in Firefox with live Zotero citations, as it already did in Chrome and Safari. Firefox on Windows and Linux still gets only the text and formatting. ([#48])
 - Each entry in **References** has a **Reference** button that copies the formatted reference in your citation style, italics and bold included, without its number. It appears once Zotero has formatted the entry. ([#56])
+- **Export to Word (.docx)** command: saves the note as a Word document next to it, tables included, with live Zotero citations and a bibliography. Open it in Word and choose Zotero → Refresh to format them in your citation style. Exporting again never replaces an earlier file. Images are left out. ([#60])
 
 ### Changed
 
@@ -17,10 +18,15 @@ Each pull request that changes what users see or do adds a line under **Unreleas
 - The **Citation display** option that follows your citation style is now called **Match citation style**. It used to show `(Lee et al., 2019)` as its example whatever the style, even for numbered ones such as Nature. ([#59])
 - When Zotero can't be reached (offline on your phone, say), **References** shows a short reference for each paper from the copy of your library kept on this device, such as "Watson, Crick. Molecular Structure of Nucleic Acids. Nature (1953).", instead of "could not load from Zotero". One quiet line under the heading says Zotero isn't answering and these are saved references, in place of a red error (an error you need to fix, such as a refused API key, stays red, even when the Zotero app is closed; [#51]), a citation's tooltip says so too, and the entries switch to your citation style once Zotero answers. The same short references stand in for a moment while entries load. Papers the copy doesn't hold still show their link text. ([#49])
 
+### Removed
+
+- **Export to Google Docs (file for a new Doc)**. To get a note into Google Docs, use **Copy with citations**, or **Copy for a new Google Doc (Zotero transfer format)** if that doesn't paste correctly. ([#60])
+
 ### Fixed
 
+- **Copy with citations** and **Copy for a new Google Doc** copy an equation as its TeX, such as `$\frac{a}{b}$`, instead of its loose symbols (`ab`). A list item with no text, or one that starts with code, now counts in a numbered list. Tasks keep their checkboxes (☑ or ☐), footnotes no longer end in a stray arrow, and email links stay links in Google Docs. ([#60])
 - Opening a note with no network no longer flashes a red "Could not reach Zotero" error before the saved short references appear. While Zite is still reading its saved copy at startup, entries show as loading, for up to 10 seconds. ([#53])
-- One citation from a group library your Zotero can't read no longer stops **Copy with citations** and the Google Docs export for the whole note. The rest is copied, and the notice names what was left out. In a long note, references that did load now show even when others fail. ([#57])
+- One citation from a group library your Zotero can't read no longer stops **Copy with citations** for the whole note. The rest is copied, and the notice names what was left out. In a long note, references that did load now show even when others fail. ([#57])
 - A paper or highlight that reaches Zotero after you open a note no longer stays "(not found in Zotero)", and edits made in Zotero, such as a corrected title, now reach your notes. Zite looks for changes when you return to Obsidian or open a note. Before, both needed **Reload citations from Zotero**. ([#57])
 - When Zotero comes back, **References** stops saying Zotero can't be reached as soon as the status bar clears, and shows its entries loading. Before, the old error stayed up until the entries arrived, which can take half a minute just after Zotero starts. ([#50])
 - On a Mac, **Copy with citations** no longer sometimes warns that citations won't link in Safari and Firefox. Zite could look at the clipboard before the copy had reached it, most often on the first copy after opening Obsidian, and then leave out what those browsers need. ([#55])
@@ -150,3 +156,4 @@ These matter only if you installed a development build.
 [#57]: https://github.com/jowch/Zite/pull/57
 [#56]: https://github.com/jowch/Zite/pull/56
 [#54]: https://github.com/jowch/Zite/pull/54
+[#60]: https://github.com/jowch/Zite/pull/60

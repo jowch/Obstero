@@ -22,7 +22,7 @@ import { copyItemKey } from "./copy.ts";
 import { CITATION_FORMATS, type CitationFormat, isCitationFormat } from "./display.ts";
 import { CopyRefusedError, copyTypes, writeHtml } from "./clipboard.ts";
 import { SLICE_MIME } from "./docsclip.ts";
-import { type DocsClipResult, EXPORT_CLASS, type ExportOptions, buildDocsClip, buildTransferDocument, exportToGoogleDocs } from "./export.ts";
+import { type DocsClipResult, EXPORT_CLASS, type ExportOptions, buildDocsClip, buildTransferDocument, exportToWord } from "./export.ts";
 import { ZoteroCache } from "./zoterocache.ts";
 import { shortReference } from "./csl.ts";
 import { idbStore } from "./idbstore.ts";
@@ -45,7 +45,7 @@ interface ZiteSettings {
   style: string;
   bibliographyHeading: string;
   citationFormat: CitationFormat;
-  /** Whether Export to Google Docs adds the bibliography */
+  /** Whether Export to Word and Copy for a new Google Doc add the bibliography */
   exportBibliography: boolean;
   /** Whether citations of annotations show and export the annotation's page */
   annotationPages: boolean;
@@ -236,12 +236,12 @@ export default class ZitePlugin extends Plugin {
       },
     });
     this.addCommand({
-      id: "export-google-docs",
-      name: "Export to Google Docs (file for a new Doc)",
+      id: "export-word",
+      name: "Export to Word (.docx)",
       checkCallback: (checking) => {
         const file = this.app.workspace.getActiveFile();
         if (!file || file.extension !== "md") return false;
-        if (!checking) void this.exportGoogleDocs(file);
+        if (!checking) void this.exportWord(file);
         return true;
       },
     });
@@ -613,16 +613,17 @@ export default class ZitePlugin extends Plugin {
     });
   }
 
-  private async exportGoogleDocs(file: TFile): Promise<void> {
-    const notice = new Notice("Exporting for Google Docs…", 0);
+  private async exportWord(file: TFile): Promise<void> {
+    const notice = new Notice("Exporting to Word…", 0);
     try {
-      const result = await exportToGoogleDocs(this.app, file, this.cache, this.exportOptions());
+      const result = await exportToWord(this.app, file, this.cache, this.exportOptions());
       notice.hide();
       let msg =
-        `Saved ${result.path}. Upload it to Google Drive, open it with Google Docs, ` +
-        `then choose Zotero → Refresh.`;
+        `Saved ${result.path}. Open it in Word, then choose Zotero → Refresh ` +
+        `to format the citations${this.settings.exportBibliography ? " and add the bibliography" : ""}.`;
       msg += leftOutNote(result.missing);
       msg += withoutPageNote(result.withoutPage);
+      msg += imagesNote(result.images);
       new Notice(msg, 15000);
       const showInFolder = (this.app as unknown as { showInFolder?: (p: string) => void }).showInFolder;
       showInFolder?.call(this.app, result.path);
@@ -798,6 +799,12 @@ function withoutPageNote(n: number): string {
     : `\n\n${n} citations of highlights went out without their page (highlight not found in Zotero, or it has no page).`;
 }
 
+/** Says how many images an export to Word left out, if any. */
+function imagesNote(n: number): string {
+  if (!n) return "";
+  return n === 1 ? "\n\n1 image left out: insert it in Word." : `\n\n${n} images left out: insert them in Word.`;
+}
+
 function isLastSection(info: { text: string; lineEnd: number }): boolean {
   const lines = info.text.split("\n");
   return lines.slice(info.lineEnd + 1).every((l) => l.trim() === "");
@@ -879,12 +886,12 @@ class ZiteSettingTab extends PluginSettingTab {
         items: [
           {
             name: "Citation display",
-            desc: "How citations appear in reading view and live preview. Export to Google Docs uses the citation style.",
+            desc: "How citations appear in reading view and live preview. Export to Word uses the citation style.",
             control: { type: "dropdown", key: "citationFormat", options: CITATION_FORMATS },
           },
           {
             name: "Citation style",
-            desc: "Used for the bibliography, the “Match citation style” display and Google Docs export.",
+            desc: "Used for the bibliography, the “Match citation style” display, Export to Word and Copy for a new Google Doc.",
             aliases: ["CSL"],
             control: { type: "dropdown", key: "style", options: { ...COMMON_STYLES, [CUSTOM_STYLE]: "Custom…" } },
           },
@@ -901,7 +908,7 @@ class ZiteSettingTab extends PluginSettingTab {
           },
           {
             name: "Include bibliography in export",
-            desc: "When off, Export to Google Docs leaves out the bibliography and its heading, so Zotero → Refresh adds none.",
+            desc: "When off, Export to Word and Copy for a new Google Doc leave out the bibliography and its heading, so Zotero → Refresh adds none.",
             control: { type: "toggle", key: "exportBibliography" },
           },
         ],
