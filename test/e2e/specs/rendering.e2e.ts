@@ -70,6 +70,33 @@ describe("Rendering citations", function () {
     await browser.waitUntil(renumbered, { timeoutMsg: "the callout wasn't numbered again" });
   });
 
+  it("leaves tables and embedded notes inside a callout safe", async function () {
+    await openNote("Callouts.md", "live");
+    const shannon = "[Shannon, 1948](zotero://select/library/items/SHANNON4)";
+    const note = `Start.\n\n> [!note] Table\n> | Paper | Year |\n> | --- | --- |\n> | ${shannon} | 1948 |\n\n> [!note] Embed\n> ![[Citations]]\n>\n> And ${shannon}\n\nEnd.\n`;
+    const editor = <T>(fn: string, arg?: string) =>
+      browser.executeObsidian(({ app, obsidian }, fn, arg) => (app.workspace.getActiveViewOfType(obsidian.MarkdownView)!.editor as any)[fn](arg), fn, arg) as Promise<T>;
+    await editor("setValue", note);
+    const drawn = () =>
+      browser.execute((sel) => {
+        const callouts = [...document.querySelectorAll(`${sel} .cm-callout`)];
+        return {
+          numbers: callouts.map((c) => [...c.querySelectorAll(".zite-cite")].map((el) => el.textContent).join()),
+          embedded: callouts.flatMap((c) => [...c.querySelectorAll('.markdown-embed a[href^="zotero:"]')]).length,
+          editable: callouts.flatMap((c) => [...c.querySelectorAll(".cm-table-widget")]).length,
+        };
+      }, VIEW.live);
+    await browser.waitUntil(async () => (await drawn()).embedded > 0, { timeoutMsg: "the embedded note never showed its links" });
+    // Obsidian can't edit this table in place, so nothing in it is written back. If that changes, its links must stay.
+    expect(await drawn()).toMatchObject({ numbers: ["[1]", "[1]"], editable: 0 });
+
+    // Editing the row in the callout's source keeps the link.
+    await browser.executeObsidian(({ app, obsidian }) => app.workspace.getActiveViewOfType(obsidian.MarkdownView)!.editor.setCursor({ line: 5, ch: 4 }));
+    await browser.keys(["x"]);
+    await browser.waitUntil(async () => (await editor<string>("getValue")) !== note, { timeoutMsg: "nothing was typed" });
+    expect(await editor<string>("getValue")).toBe(note.replace(`> | ${shannon}`, `> | x${shannon}`));
+  });
+
   it("numbers a callout again that was off screen while Zite was reloaded", async function () {
     await openNote("Callouts.md", "live");
     const insert = (text: string, line: number) =>

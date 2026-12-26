@@ -424,10 +424,11 @@ export function processReadingSection(
   format: CitationFormat,
   annotations: AnnotationView,
 ): void {
-  // A note embedded in this one keeps its readable links: its numbers would clash.
+  // A note embedded in this one keeps its readable links: its numbers would clash. So does a table
+  // that can be edited in place: see LIVE_CALLOUT.
   const anchors = Array.from(el.querySelectorAll("a")).filter(citationAnchor).filter((a) => {
-    const embed = a.closest(".markdown-embed");
-    return !embed || !el.contains(embed);
+    const leave = a.closest(".markdown-embed, .cm-table-widget");
+    return !leave || !el.contains(leave);
   });
   const done = new Set<HTMLAnchorElement>();
   for (const first of anchors) {
@@ -495,7 +496,7 @@ function restoreLinks(el: HTMLElement): void {
  * but must be left alone: when a cell is edited, Obsidian writes the table back from what its cells
  * show, so a number drawn there would replace the citation in the note.
  */
-export const LIVE_CALLOUT = ".cm-callout";
+const LIVE_CALLOUT = ".cm-callout";
 
 export const refreshCitations = StateEffect.define<null>();
 
@@ -591,8 +592,8 @@ export function livePreviewExtension(
   const indexFor = (state: EditorState): CitationIndex | null =>
     state.field(editorLivePreviewField, false) ? indexCitations(state.doc.toString()) : null;
 
-  // The post-processor draws the citations in callouts once, and nothing calls it again
-  // when something elsewhere changes what they show. So this keeps them current.
+  // Obsidian draws a callout as one block, so the decorations above can't reach the links in it.
+  // It draws it once, too, so this also keeps the numbers current when something elsewhere changes them.
   const inCallouts = ViewPlugin.define((view) => {
     const drawnWith = new WeakMap<HTMLElement, string>();
     const callouts = () => Array.from(view.contentDOM.querySelectorAll<HTMLElement>(LIVE_CALLOUT));
