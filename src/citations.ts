@@ -184,19 +184,21 @@ function dedent(line: string, indent: number): string | null {
 
 /**
  * Ranges that never hold citations: frontmatter, fenced and inline code, and Obsidian (%% %%) and
- * HTML comments. Export strips the same frontmatter, so numbering matches the views.
+ * HTML comments. Frontmatter with nothing in it still ends at its own "---", not at a later rule.
  */
 export function excludedRanges(text: string): [number, number][] {
-  const front = /^---\r?\n[\s\S]*?\r?\n---[ \t]*(?=\r?\n|$)/.exec(text);
+  const front = /^---\r?\n(?:[\s\S]*?\r?\n)??---[ \t]*(?=\r?\n|$)/.exec(text);
   const body = front ? front[0].length : 0;
   const ranges: [number, number][] = [[0, body], ...fencedCode(text, body)];
   // Blank lines stand in for these, so that nothing in them pairs up with marks outside.
   let rest = "";
   for (const [from, to] of ranges) rest += text.slice(rest.length, from) + "\n".repeat(to - from);
   rest += text.slice(rest.length);
-  // Inline code cannot cross a blank line, so a lone backtick stays literal.
-  const other = /(`+)(?!`)(?:(?!\n[ \t]*\n)[\s\S])*?[^`]\1(?!`)|%%[\s\S]*?(?:%%|$)|<!--[\s\S]*?(?:-->|$)/g;
-  for (const m of rest.matchAll(other)) ranges.push([m.index, m.index + m[0].length]);
+  // Inline code cannot cross a blank line or run into another list item, heading or table row, so a
+  // lone backtick ("5` end") stays literal, as does an escaped one.
+  const other =
+    /\\[\\`]|(`+)(?!`)(?:(?!\n[ \t>]*(?:\n|\||(?:#{1,6}|[-+*]|\d{1,9}[.)])[ \t]))[\s\S])*?[^`]\1(?!`)|%%[\s\S]*?(?:%%|$)|<!--[\s\S]*?(?:-->|$)/g;
+  for (const m of rest.matchAll(other)) if (!m[0].startsWith("\\")) ranges.push([m.index, m.index + m[0].length]);
   return ranges;
 }
 

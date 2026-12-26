@@ -55,6 +55,18 @@ test("article link strips a doi: or resolver prefix that was stored in the DOI f
   }
 });
 
+test("article link keeps every character of the DOI, encoded once", () => {
+  const DOI = "10.1002/(SICI)1521-3773(19980420)37:7<988::AID-ANIE988>3.0.CO;2-#";
+  const link = {
+    href: "https://doi.org/10.1002/(SICI)1521-3773(19980420)37:7%3C988::AID-ANIE988%3E3.0.CO;2-%23",
+    title: `doi:${DOI}`,
+  };
+  assert.deepEqual(articleLink({ id: "x", DOI }), link);
+  assert.deepEqual(articleLink({ id: "x", DOI: `https://doi.org/${encodeURIComponent(DOI)}` }), link);
+  // Not valid percent-encoding: taken as it is.
+  assert.equal(articleLink({ id: "x", DOI: "https://doi.org/10.1/50%?a" })?.href, "https://doi.org/10.1/50%25%3Fa");
+});
+
 test("article link falls back to an http(s) URL, and is absent otherwise", () => {
   assert.deepEqual(articleLink({ id: "x", DOI: " ", URL: "https://example.org/paper" }), {
     href: "https://example.org/paper",

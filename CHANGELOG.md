@@ -38,6 +38,12 @@ Each pull request that changes what users see or do adds a line under **Unreleas
 - A code block in a list no longer throws off the numbering when you paste **Copy with citations** into Word. Its lines got numbers of their own, or it left an empty item, so later items were numbered too high. ([#67])
 - Citations in callouts show their numbers in live preview too, not their link text. ([#63])
 - Editing a table cell that holds a citation no longer opens a small **References** list inside the cell, or numbers the citation as if the cell were a note of its own. ([#65])
+- On iPhones and iPads with iOS 16.3 or older, the **Cite** picker finds your papers. Zite used something those versions can't read, so its copy of your library stayed empty. ([#73])
+- **Copy with citations** and **Export to Word** no longer drop the start of a note whose properties are empty, or that has a line (`---`) right below its properties, when another `---` comes later. ([#73])
+- **Copy with citations** and **Export to Word** keep the list item or heading that starts with a citation Zotero doesn't have. Before, the item could lose its bullet, or the line above it could turn into a heading. ([#73])
+- A stray backtick, such as "5` end", no longer hides citations up to the next one in another list item or table row, and neither does an escaped one (``\` ``). Those citations showed as plain links and went out unlinked. ([#73])
+- The **Article** link works for DOIs that contain `#` or `?`, as some older Wiley ones do, and for DOIs saved as an already encoded web address. ([#73])
+- With page numbers from highlights on, choosing **Reload citations from Zotero** during a copy or export no longer leaves its citations out. A paper you edit twice in quick succession in Zotero no longer keeps showing the first edit. ([#73])
 - When Zotero can't load your citation style, the error says what to do. In Zotero 11 this can happen offline with a style you haven't installed in Zotero, such as Science or Cell, because Zotero 11 no longer installs the styles Zite asks for. ([#54])
 
 ## [0.2.0] - 2026-12-21
@@ -166,3 +172,4 @@ These matter only if you installed a development build.
 [#60]: https://github.com/jowch/Zite/pull/60
 [#69]: https://github.com/jowch/Zite/pull/69
 [#72]: https://github.com/jowch/Zite/pull/72
+[#73]: https://github.com/jowch/Zite/pull/73

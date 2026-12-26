@@ -20,6 +20,12 @@ async function readDocx(path: string): Promise<Record<string, string>> {
   return unzipText(new Uint8Array(Buffer.from(base64, "base64")).buffer);
 }
 
+/** Exports the open note and returns its text up to the bibliography, a "|" between runs. */
+async function noteText(path: string): Promise<string> {
+  const xml = (await exportTo(path))["word/document.xml"];
+  return [...xml.matchAll(/<w:t [^>]*>(.*?)<\/w:t>/g)].map((m) => m[1]).join("|").replace(/\|References\|.*/, "");
+}
+
 const unescape = (s: string) => s.replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 
 /** Word's field codes, in order. */
@@ -84,6 +90,34 @@ describe("Export to Word", function () {
     const xml = (await exportTo("Gone.docx"))["word/document.xml"];
     expect(codes(xml)).toEqual([]);
     expect(xml).not.toContain("References");
+  });
+
+  it("keeps the text after empty properties, and after a rule right below the properties", async function () {
+    const cite = "[Watson, Nature, 1953](zotero://select/library/items/WATSON53)";
+    for (const [name, top, text] of [
+      ["Empty properties", "---\n---\n", "Start |(Watson, Nature, 1953)|End"],
+      ["Rule below", "---\ntitle: hidden\n---\n---\n", "Start |(Watson, Nature, 1953)|End"],
+    ]) {
+      await browser.executeObsidian(async ({ app }, path, note) => void (await app.vault.create(path, note)), `${name}.md`, `${top}Start ${cite}\n\n---\n\nEnd\n`);
+      await obsidianPage.openFile(`${name}.md`);
+      expect(await noteText(`${name}.docx`)).toBe(text);
+    }
+  });
+
+  it("keeps lists and headings that start with a citation Zotero doesn't have", async function () {
+    const gone = "[Gone, 1900](zotero://select/library/items/GONE2222)";
+    await browser.executeObsidian(
+      async ({ app }, note) => void (await app.vault.create("Gone in lists.md", note)),
+      `## ${gone}: heading\n\nBefore\n- ${gone}\n- ${gone}: colon\n- last ${gone}.\n`,
+    );
+    await obsidianPage.openFile("Gone in lists.md");
+    const xml = (await exportTo("Gone in lists.docx"))["word/document.xml"];
+    expect(await notices()).toContain("Gone, 1900");
+    const paragraphs = [...xml.matchAll(/<w:p>(.*?)<\/w:p>/g)].map(([, p]) => [
+      /<w:pStyle w:val="Heading/.test(p) ? "heading" : p.includes("<w:numPr>") ? "item" : "text",
+      [...p.matchAll(/<w:t [^>]*>(.*?)<\/w:t>/g)].map((m) => m[1]).join(""),
+    ]);
+    expect(paragraphs).toEqual([["heading", ": heading"], ["text", "Before"], ["item", ""], ["item", ": colon"], ["item", "last."]]);
   });
 
   it("says which images and embeds it left out", async function () {

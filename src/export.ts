@@ -11,9 +11,9 @@ import {
   TOKEN_RE,
   type Tokenized,
   documentPreferences,
+  dropEmptyTokens,
   escapeHtml,
   wordField,
-  stripFrontmatter,
   tokenizeCitations,
 } from "./fieldcodes.ts";
 
@@ -98,6 +98,20 @@ function simplify(root: HTMLElement): void {
   });
 }
 
+/** Takes out the citations Zotero can't supply, and the paragraphs that held nothing else. */
+function removeEmptyTokens(root: HTMLElement, codes: string[]): void {
+  const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const texts: Text[] = [];
+  while (walker.nextNode()) texts.push(walker.currentNode as Text);
+  for (const text of texts) {
+    const kept = dropEmptyTokens(text.data, codes);
+    if (kept === text.data) continue;
+    text.data = kept;
+    const parent = text.parentElement;
+    if (parent?.tagName === "P" && !parent.childElementCount && !parent.textContent.trim()) parent.remove();
+  }
+}
+
 export interface ExportOptions {
   /** Set when page numbers from annotations are on */
   annotations: ItemCache<AnnotationInfo> | null;
@@ -136,9 +150,8 @@ async function renderNote(
   cache: ItemCache,
   annotations: ItemCache<AnnotationInfo> | null,
 ): Promise<RenderedNote> {
-  const text = stripFrontmatter(await app.vault.read(file));
+  const text = await app.vault.read(file);
   const index = indexCitations(text);
-  await cache.load(index.items);
   if (annotations) {
     // Annotations Zotero already said are gone are not asked for again on every copy.
     const refs = index.groups
@@ -147,6 +160,8 @@ async function renderNote(
     // Pages are extra: without the annotations, the citations still go out, just without pages.
     await annotations.load(refs).catch(() => {});
   }
+  // Last, with nothing to wait for before they're used: a Reload meanwhile would empty the cache.
+  await cache.load(index.items);
   // Highlights whose page is unknown (not found in Zotero, moved, or no page label) are counted,
   // so the copy can say so rather than drop the page unnoticed.
   let withoutPage = 0;
@@ -172,7 +187,9 @@ async function renderNote(
     component.unload();
   }
   const leftOut = removeMedia(container);
+  // Also takes out the note's properties, which Obsidian draws too.
   simplify(container);
+  removeEmptyTokens(container, tokens.codes);
   return {
     container,
     tokens,

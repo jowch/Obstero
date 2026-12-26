@@ -5,7 +5,7 @@ import type { ZoteroItem } from "../src/csl.ts";
 import {
   citationCode,
   documentPreferences,
-  stripFrontmatter,
+  dropEmptyTokens,
   tokenizeCitations,
   wordField,
 } from "../src/fieldcodes.ts";
@@ -46,19 +46,15 @@ test("citation code carries zotero.org URIs and CSL data", () => {
   assert.equal(json.citationItems[0].itemData.title, 'Title <AAAAAAAA> & "q"');
 });
 
-test("groups become one code each; unknown items drop with the space before them", () => {
+test("groups become one code each; unknown items get a token without one, dropped with the space before it", () => {
   const text = `One ${A} ${B}. Two ${X}. Three ${A}, ${X} ${B}.`;
   const { markdown, codes, missing } = tokenizeCitations(text, indexCitations(text), lookup);
-  assert.equal(markdown, "One ZITECITE0X. Two. Three ZITECITE2X, ZITECITE3X.");
+  assert.equal(markdown, "One ZITECITE0X. Two ZITECITE1X. Three ZITECITE2X, ZITECITE3X.");
+  assert.equal(dropEmptyTokens(markdown, codes), "One ZITECITE0X. Two. Three ZITECITE2X, ZITECITE3X.");
   assert.equal(codes[1], "");
   assert.deepEqual(decode(codes[0]).citationItems.map((c: { id: string }) => c.id), ["AAAAAAAA", "BBBBBBBB"]);
   assert.deepEqual(decode(codes[3]).citationItems.map((c: { id: string }) => c.id), ["BBBBBBBB"]);
   assert.deepEqual(missing, ["Nobody, X, 2000"]);
-});
-
-test("strips frontmatter only at the start", () => {
-  assert.equal(stripFrontmatter("---\na: 1\n---\nBody\n---\nmore"), "Body\n---\nmore");
-  assert.equal(stripFrontmatter("Body\n---\na\n---\n"), "Body\n---\na\n---\n");
 });
 
 test("document preferences name the style, by short ID or URL, and Zotero's version", () => {

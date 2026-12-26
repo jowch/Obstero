@@ -122,6 +122,31 @@ for (const [name, note] of FENCES) {
   });
 }
 
+test("a lone or escaped backtick does not pair with one in another list item, heading or table row", () => {
+  const keys = (text: string) => indexCitations(text).items.map((i) => i.key);
+  const a = "[A](zotero://select/library/items/AAAAAAAA)";
+  const b = "[B](zotero://select/library/items/BBBBBBBB)";
+  for (const text of [
+    `- 5\` end ${a}\n- 3\` end ${b}`,
+    `- 5\` end ${a}\n  1. 3\` end ${b}`,
+    `> - 5\` end ${a}\n> - 3\` end ${b}`,
+    `5\` end ${a}\n## 3\` end ${b}`,
+    `| 5\` | ${a} |\n| 3\` | ${b} |`,
+    `an escaped \\\` ${a} then \`code\` ${b}`,
+  ]) {
+    assert.deepEqual(keys(text), ["AAAAAAAA", "BBBBBBBB"], text);
+  }
+  // Still code: a line break within one paragraph or quote, and a backslash before the closing mark.
+  for (const text of [`\`x\n${a}\` ${b}`, `> \`x\n> ${a}\` ${b}`, `\`${a} \\\` ${b}`]) assert.deepEqual(keys(text), ["BBBBBBBB"], text);
+});
+
+test("frontmatter with nothing in it ends at its own mark, not at a later rule", () => {
+  const a = "[A](zotero://select/library/items/AAAAAAAA)";
+  assert.equal(indexCitations(`---\n---\n${a}\n\n---\n\nmore`).items.length, 1);
+  assert.equal(indexCitations(`---\r\n---\r\n${a}\r\n\r\n---\r\n`).items.length, 1);
+  assert.equal(indexCitations(`---\nx: ${a}\n---\nmore`).items.length, 0);
+});
+
 test("a lone backtick does not pair across paragraphs", () => {
   const text = "Press the ` key.\n\nAs shown " + A + ".\n\nUse `foo`.\n";
   assert.deepEqual(indexCitations(text).items.map((i) => i.key), ["UJJS8NPL"]);
