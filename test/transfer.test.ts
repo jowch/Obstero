@@ -68,7 +68,6 @@ test("strips frontmatter only at the start", () => {
 
 test("document has the four-paragraph header, bibliography and preferences", () => {
   const html = transferDocument({
-    title: "N <1>",
     bodyHtml: "<p>Body</p>",
     hasCitations: true,
     includeBibliography: true,
@@ -82,7 +81,7 @@ test("document has the four-paragraph header, bibliography and preferences", () 
   assert.match(paras[2], /Zotero → Refresh/);
   assert.equal(paras[3], " ");
   assert.equal(paras[4], "Body");
-  assert.match(html, /<title>N &lt;1&gt;<\/title>/);
+  assert.doesNotMatch(html, /<title/);
   assert.match(html, /<h2>Works cited<\/h2><p><a href="https:\/\/www\.zotero\.org\/google-docs\/\?">BIBL \{&quot;uncited&quot;:\[\],&quot;omitted&quot;:\[\],&quot;custom&quot;:\[\]\} CSL_BIBLIOGRAPHY<\/a><\/p>/);
   assert.match(html, /DOCUMENT_PREFERENCES &lt;data data-version=&quot;3&quot; zotero-version=&quot;10\.0\.11&quot;&gt;/);
   assert.match(html, /style id=&quot;http:\/\/www\.zotero\.org\/styles\/apa&quot; hasBibliography=&quot;1&quot;/);
@@ -91,7 +90,6 @@ test("document has the four-paragraph header, bibliography and preferences", () 
 
 test("no bibliography without citations", () => {
   const html = transferDocument({
-    title: "N",
     bodyHtml: "",
     hasCitations: false,
     includeBibliography: true,
@@ -107,7 +105,6 @@ test("no bibliography without citations", () => {
 test("bibliography setting off leaves out the heading and field but keeps citations and preferences", () => {
   const field = citationField([item("AAAAAAAA")], "abcdefgh");
   const html = transferDocument({
-    title: "N",
     bodyHtml: `<p>Body ${field}</p>`,
     hasCitations: true,
     includeBibliography: false,
@@ -119,7 +116,7 @@ test("bibliography setting off leaves out the heading and field but keeps citati
   assert.ok(!html.includes("Works cited"));
   assert.ok(html.includes(field));
   assert.match(html, /<p><a href="https:\/\/www\.zotero\.org\/google-docs\/\?">DOCUMENT_PREFERENCES /);
-  assert.ok(html.startsWith('<!DOCTYPE html><html><head><meta charset="utf-8"><title>N</title></head><body><p>ZOTERO_TRANSFER_DOCUMENT</p>'));
+  assert.ok(html.startsWith('<!DOCTYPE html><html><head><meta charset="utf-8"></head><body><p>ZOTERO_TRANSFER_DOCUMENT</p>'));
 });
 
 function unescapeHtml(s: string): string {

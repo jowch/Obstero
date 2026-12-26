@@ -10,7 +10,7 @@ Each pull request that changes what users see or do adds a line under **Unreleas
 
 - On macOS, **Copy with citations** now pastes into Google Docs in Firefox with live Zotero citations, as it already did in Chrome and Safari. Firefox on Windows and Linux still gets only the text and formatting. ([#48])
 - Each entry in **References** has a **Reference** button that copies the formatted reference in your citation style, italics and bold included, without its number. It appears once Zotero has formatted the entry. ([#56])
-- **Export to Word (.docx)** command: saves the note as a Word document next to it, tables included, with live Zotero citations and a bibliography. Open it in Word and choose Zotero → Refresh to format them in your citation style. Exporting again never replaces an earlier file. Images and other embeds are left out, and the message afterwards counts them. ([#60])
+- **Export to Word (.docx)** command: saves the note as a Word document next to it, tables included, with live Zotero citations and a bibliography. Open it in Word and choose Zotero → Refresh to format them in your citation style. Exporting again never replaces an earlier file. Images, PDFs, audio, video and web pages are left out, and the message afterwards counts them. ([#60])
 
 ### Changed
 
@@ -24,6 +24,7 @@ Each pull request that changes what users see or do adds a line under **Unreleas
 
 ### Fixed
 
+- **Copy for a new Google Doc** no longer pastes the note's name as an extra first line, which kept Zotero from recognizing the document. ([#64])
 - **Copy with citations** and **Copy for a new Google Doc** say how many images, PDFs, audio files, videos and web pages they left out. Before, these went missing without a word, and an embedded PDF left the text "of 0" in the copy. ([#64])
 - **Copy with citations** and **Copy for a new Google Doc** copy an equation as its TeX, such as `$\frac{a}{b}$`, instead of its loose symbols (`ab`). A list item with no text, or one that starts with code, now counts in a numbered list. Tasks keep their checkboxes (☑ or ☐), footnotes no longer end in a stray arrow, and email links stay links in Google Docs. ([#60])
 - Opening a note with no network no longer flashes a red "Could not reach Zotero" error before the saved short references appear. While Zite is still reading its saved copy at startup, entries show as loading, for up to 10 seconds. ([#53])

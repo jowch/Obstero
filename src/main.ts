@@ -669,6 +669,7 @@ export default class ZitePlugin extends Plugin {
     msg += leftOutNote(result.missing);
     msg += withoutPageNote(result.withoutPage);
     msg += mediaNote(result.leftOut, "after pasting");
+    if (result.webImages) msg += `\n\nImages from the web paste into Word, but not into Google Docs (${result.webImages} in this note).`;
     // Safari and Firefox can't read Docs' slice from Chromium's copy, so on macOS add the entries they read. The
     // clipboard is rewritten while that runs, so say "Copied" only once it's done.
     const addForOtherBrowsers = async (): Promise<boolean> => {

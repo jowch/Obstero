@@ -48,12 +48,6 @@ function removeMedia(root: HTMLElement): LeftOut {
   return leftOut;
 }
 
-/** What stays behind where no image goes along, not even one from the web. */
-function withAllImages({ container, leftOut }: RenderedNote): LeftOut {
-  const kept = container.querySelectorAll("img").length;
-  return kept ? { ...leftOut, image: (leftOut.image ?? 0) + kept } : leftOut;
-}
-
 /** Leaves plain HTML that Google Docs and Word import cleanly. */
 function simplify(root: HTMLElement): void {
   root
@@ -195,7 +189,6 @@ export async function buildTransferDocument(
 ): Promise<TransferResult> {
   const note = await renderNote(app, file, cache, options.annotations);
   const html = transferDocument({
-    title: file.basename,
     bodyHtml: replaceTokens(note.container.innerHTML, note.tokens.fields),
     hasCitations: note.hasItems,
     includeBibliography: options.includeBibliography,
@@ -218,6 +211,8 @@ export interface DocsClipResult {
   /** With page numbers on: citations of highlights that went out without their page */
   withoutPage: number;
   leftOut: LeftOut;
+  /** Images from the web, which are in the HTML but not in the slice */
+  webImages: number;
 }
 
 /** Builds Docs' own clipboard format, so the note pastes anywhere with citations the Zotero Connector relinks. */
@@ -242,7 +237,8 @@ export async function buildDocsClip(
     citations: note.citations,
     missing: note.tokens.missing,
     withoutPage: note.withoutPage,
-    leftOut: withAllImages(note),
+    leftOut: note.leftOut,
+    webImages: note.container.querySelectorAll("img").length,
   };
 }
 
@@ -260,11 +256,14 @@ export async function exportToWord(
     if (options.bibliographyHeading) blocks.push({ heading: 2, runs: [options.bibliographyHeading] });
     blocks.push({ runs: [{ code: BIBLIOGRAPHY_CODE, label: "Choose Zotero → Refresh to add the bibliography." }] });
   }
+  // No image goes into the document, not even one from the web.
+  const image = (note.leftOut.image ?? 0) + note.container.querySelectorAll("img").length;
+  const leftOut = image ? { ...note.leftOut, image } : note.leftOut;
   const data = buildDocx(blocks, documentPreferences(options.styleId, options.zoteroVersion(), "Field"));
 
   const base = file.path.slice(0, -(file.extension.length + 1));
   let path = `${base}.docx`;
   for (let n = 1; await app.vault.adapter.exists(path); n++) path = `${base} ${n}.docx`;
   await app.vault.createBinary(path, data);
-  return { path, citations: note.citations, missing, withoutPage: note.withoutPage, leftOut: withAllImages(note) };
+  return { path, citations: note.citations, missing, withoutPage: note.withoutPage, leftOut };
 }
