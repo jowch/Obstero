@@ -153,6 +153,17 @@ describe("Copy with citations", function () {
     await expectPaste("chromium", { slice: true });
   });
 
+  it("keeps a code block in a list to one item in Word", async function () {
+    await obsidianPage.openFile("Code in lists.md");
+    await copy();
+    const pasted = await pasteInto("chromium");
+    // Word numbers what follows each newline in a list's code, even the last.
+    expect(pasted["text/html"]).toContain("<pre><code>if a:<br><br>  b</code></pre>");
+    expect(pasted["text/html"]).toContain("<pre><code>top one\ntop two\n</code></pre>");
+    expect(wordCitations(pasted["text/html"])).toEqual([["http://zotero.org/users/0/items/SHANNON4"]]);
+    expect(pasted["text/plain"].replace(/\r\n/g, "\n")).toContain("First\nif a:\n\n  b\nThird");
+  });
+
   it("says which images and embeds stay behind", async function () {
     await addEmbeds();
     const readHtml = async () => (await pasteInto("chromium"))["text/html"];
