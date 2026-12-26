@@ -101,8 +101,8 @@ test("matching the citation style uses its list's number, not its citations'", (
 });
 
 test("a number at the start of the entry's text is the list's number", () => {
-  const split = (entry: string, citation: Parameters<typeof leadingNumber>[1] = sup("1")) => {
-    const found = leadingNumber(entry, citation);
+  const split = (entry: string, citation: Parameters<typeof leadingNumber>[1] = sup("1"), own: string[] = ["Kim"]) => {
+    const found = leadingNumber(entry, citation, own);
     return found && [found.number, entry.slice(found.length)];
   };
   // AIP, Nucleic Acids Research, Biochemistry, Taylor & Francis AIP and Revue de Médecine Vétérinaire.
@@ -116,6 +116,14 @@ test("a number at the start of the entry's text is the list's number", () => {
   assert.equal(split("1,000 Genomes Project"), null);
   assert.equal(split("1.5 million genomes"), null);
   assert.equal(split("1984"), null);
+  // The entry's own 1, in a style that writes no number; with one, the first 1 is the style's.
+  const women = "1 Million Women Study Collaborators";
+  assert.equal(split(`${women}. Breast cancer`, sup("1"), [women, "Breast cancer"]), null);
+  assert.deepEqual(split(`1. ${women}.`, sup("1"), [women]), ["1.", `${women}.`]);
+  assert.equal(split("1 in 5 adults. Lancet", sup("1"), ["1 in 5 adults"]), null);
+  assert.deepEqual(split("1 “1 in 5 adults,” Lancet", sup("1"), ["1 in 5 adults"]), ["1", "“1 in 5 adults,” Lancet"]);
+  assert.equal(split("(1) Things", sup("1"), ["(1) Things"]), null);
+  assert.equal(split("1) Things", sup("1"), ["1) Things"]), null);
   assert.equal(split("1 Corinthians", plain("(1 Corinthians, 2001)")), null);
   assert.equal(split("1 Corinthians", { text: "1 Corinthians.", superscript: false, note: true }), null);
 });

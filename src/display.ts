@@ -77,12 +77,23 @@ function namedNumber(c: StyleCitation): { before: string; after: string } | null
  * its number ("1. Kim T") instead of setting it in a margin. Returns that number and the length of
  * text it takes up, or null. Only for a style that cites by number: elsewhere a leading 1 belongs to
  * the entry, as in "1 Corinthians". A space or bracket must end it, so "1,000 Genomes" stays whole.
+ * own holds the names and title the entry may start with. A few numeric styles write no number at
+ * all, so if one of these starts with a 1 itself ("1 Million Women Study"), a second 1 must follow.
  */
-export function leadingNumber(entry: string, citation: StyleCitation): { number: string; length: number } | null {
+export function leadingNumber(
+  entry: string,
+  citation: StyleCitation,
+  own: string[],
+): { number: string; length: number } | null {
   if (citation.note || !(numericWrapper(citation) || namedNumber(citation))) return null;
-  const m = /^\s*([[(]?1(?:[.)\]]*(?=\s)|[)\]]))\s*(?:[-–]\s+)?/.exec(entry);
-  return m && { number: m[1], length: m[0].length };
+  const m = LEADING_NUMBER.exec(entry);
+  if (!m) return null;
+  const length = m[0].length;
+  if (own.some((text) => LEADING_NUMBER.test(text)) && !/^[^\p{L}\p{N}]*1/u.test(entry.slice(length))) return null;
+  return { number: m[1], length };
 }
+
+const LEADING_NUMBER = /^\s*([[(]?1(?:[.)\]]*(?=\s)|[)\]]))\s*(?:[-–]\s+)?/;
 
 /** "(Lee et al., 2019)" with "p. 12" becomes "(Lee et al., 2019, p. 12)". */
 function addPages(text: string, pages: string): string {

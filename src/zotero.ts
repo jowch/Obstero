@@ -327,7 +327,7 @@ export class ZoteroClient {
     if (Array.isArray(csl)) csl = csl[0];
     if (!csl) return null;
     const citation = cleanCitation(api.citation ?? "");
-    const { html, number } = cleanBib(api.bib ?? "", citation);
+    const { html, number } = cleanBib(api.bib ?? "", csl, citation);
     return {
       ref: { groupId, key: api.key },
       libraryPath: `${api.library.type === "group" ? "groups" : "users"}/${api.library.id}`,
@@ -624,13 +624,14 @@ function header(res: RequestUrlResponse, name: string): string | undefined {
 }
 
 /** Splits the entry's text from the style's own number, which assumes a one-item bibliography. */
-function cleanBib(html: string, citation?: StyleCitation): { html: string; number?: string } {
+function cleanBib(html: string, csl: CslItem, citation?: StyleCitation): { html: string; number?: string } {
   const doc = new DOMParser().parseFromString(html, "text/html");
   let number = doc.querySelector(".csl-left-margin")?.textContent?.trim();
   doc.querySelectorAll(".csl-left-margin, .Z3988").forEach((el) => el.remove());
   const entry = doc.querySelector(".csl-right-inline") ?? doc.querySelector(".csl-entry");
   if (entry && citation && !number) {
-    const leading = leadingNumber(entry.textContent ?? "", citation);
+    const names = [...(csl.author ?? []), ...(csl.editor ?? [])].map((n) => n.literal ?? n.family ?? "");
+    const leading = leadingNumber(entry.textContent ?? "", citation, [...names, csl.title ?? ""]);
     if (leading) {
       number = leading.number;
       dropText(entry, leading.length);
