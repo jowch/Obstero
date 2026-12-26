@@ -122,7 +122,7 @@ for (const [name, note] of FENCES) {
   });
 }
 
-test("a lone or escaped backtick does not pair with one past a bullet, "1." or heading", () => {
+test('a lone or escaped backtick does not pair with one past a bullet, "1." or heading', () => {
   const keys = (text: string) => indexCitations(text).items.map((i) => i.key);
   const a = "[A](zotero://select/library/items/AAAAAAAA)";
   const b = "[B](zotero://select/library/items/BBBBBBBB)";

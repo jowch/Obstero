@@ -154,14 +154,15 @@ async function renderNote(
   const index = indexCitations(text);
   await cache.load(index.items);
   if (annotations) {
+    const loaded = index.items.filter((ref) => cache.get(ref));
     // Annotations Zotero already said are gone are not asked for again on every copy.
     const refs = index.groups
       .flatMap((g) => g.links.map(annotationRef))
       .filter((r): r is ItemRef => r !== null && annotations.state(r) !== "missing");
     // Pages are extra: without the annotations, the citations still go out, just without pages.
     await annotations.load(refs).catch(() => {});
-    // A Reload during that wait emptied the cache; otherwise there's nothing to load again.
-    await cache.load(index.items.filter((ref) => cache.state(ref) === "loading"));
+    // Asks again only if a Reload emptied the cache during that wait.
+    await cache.load(loaded);
   }
   // Highlights whose page is unknown (not found in Zotero, moved, or no page label) are counted,
   // so the copy can say so rather than drop the page unnoticed.
