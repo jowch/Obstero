@@ -152,6 +152,7 @@ async function renderNote(
 ): Promise<RenderedNote> {
   const text = await app.vault.read(file);
   const index = indexCitations(text);
+  await cache.load(index.items);
   if (annotations) {
     // Annotations Zotero already said are gone are not asked for again on every copy.
     const refs = index.groups
@@ -159,9 +160,9 @@ async function renderNote(
       .filter((r): r is ItemRef => r !== null && annotations.state(r) !== "missing");
     // Pages are extra: without the annotations, the citations still go out, just without pages.
     await annotations.load(refs).catch(() => {});
+    // A Reload during that wait emptied the cache; otherwise this asks for nothing.
+    await cache.load(index.items);
   }
-  // Last, with nothing to wait for before they're used: a Reload meanwhile would empty the cache.
-  await cache.load(index.items);
   // Highlights whose page is unknown (not found in Zotero, moved, or no page label) are counted,
   // so the copy can say so rather than drop the page unnoticed.
   let withoutPage = 0;
