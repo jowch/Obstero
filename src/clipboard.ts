@@ -19,6 +19,8 @@ export function copyTypes(data: Record<string, string>, doc: Document = activeDo
     if (!e.clipboardData) return;
     for (const [type, value] of Object.entries(data)) e.clipboardData.setData(type, value);
     e.preventDefault();
+    // Some of Obsidian's own copy listeners, such as a selected tag's, would replace the data.
+    e.stopPropagation();
     written = true;
   };
   doc.addEventListener("copy", onCopy, true);

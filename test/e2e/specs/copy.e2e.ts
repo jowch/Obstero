@@ -162,6 +162,31 @@ describe("Copy with citations", function () {
     expect(pasted["text/html"].match(/>ITEM CSL_CITATION /g)).toHaveLength(CITED.length);
   });
 
+  it("isn't replaced by the copy of something else selected in Obsidian", async function () {
+    // Like a tag in a note's properties, whose own listener copies the tag.
+    await browser.execute(() => {
+      const pill = document.body.createDiv({ cls: "test-pill", text: "tag", attr: { tabindex: "0", style: "user-select: text" } });
+      pill.addEventListener("copy", (e) => {
+        e.clipboardData!.setData("text/plain", "just the tag");
+        e.preventDefault();
+      });
+    });
+    try {
+      await $(".workspace-leaf.mod-active .cm-content").click();
+      await browser.execute(() => {
+        const pill = document.querySelector<HTMLElement>(".test-pill")!;
+        pill.focus();
+        // Chromium sends the copy event to where the selection is, not to the focus.
+        window.getSelection()!.selectAllChildren(pill);
+      });
+      await browser.executeObsidianCommand("zite:copy-google-docs");
+      await waitForCopied();
+      await expectPaste("chromium", { slice: true });
+    } finally {
+      await browser.execute(() => document.querySelector(".test-pill")!.remove());
+    }
+  });
+
   it("keeps a code block in a list to one item in Word", async function () {
     await obsidianPage.openFile("Code in lists.md");
     await copy();

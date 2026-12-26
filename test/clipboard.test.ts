@@ -9,7 +9,7 @@ test("copyTypes sets every type in the copy event", () => {
     addEventListener: (_: string, l: (e: unknown) => void) => (listener = l),
     removeEventListener: () => (listener = undefined),
     execCommand: () => {
-      listener?.({ clipboardData: { setData: (t: string, v: string) => (set[t] = v) }, preventDefault() {} });
+      listener?.({ clipboardData: { setData: (t: string, v: string) => (set[t] = v) }, preventDefault() {}, stopPropagation() {} });
       return true;
     },
   };
