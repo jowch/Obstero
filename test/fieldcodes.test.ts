@@ -3,13 +3,12 @@ import assert from "node:assert/strict";
 import { indexCitations, itemId, type ItemRef } from "../src/citations.ts";
 import type { ZoteroItem } from "../src/csl.ts";
 import {
-  citationField,
-  replaceTokens,
+  citationCode,
+  documentPreferences,
   stripFrontmatter,
   tokenizeCitations,
-  transferDocument,
   wordField,
-} from "../src/transfer.ts";
+} from "../src/fieldcodes.ts";
 
 function item(key: string, groupId: string | null = null): ZoteroItem {
   return {
@@ -27,17 +26,14 @@ const X = "[Nobody, X, 2000](zotero://select/library/items/ZZZZZZZZ)";
 const known = new Map([item("AAAAAAAA"), item("BBBBBBBB", "7")].map((i) => [itemId(i.ref), i]));
 const lookup = (ref: ItemRef) => known.get(itemId(ref));
 
-function decode(field: string) {
-  const m = /^<a href="https:\/\/www\.zotero\.org\/google-docs\/\?">ITEM CSL_CITATION (.*)<\/a>$/.exec(field);
-  assert.ok(m, field);
-  const json = m[1].replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
-  return JSON.parse(json);
+function decode(code: string) {
+  const m = /^ITEM CSL_CITATION (.*)$/.exec(code);
+  assert.ok(m, code);
+  return JSON.parse(m[1]);
 }
 
-test("citation field carries zotero.org URIs and CSL data, HTML-escaped", () => {
-  const field = citationField([item("AAAAAAAA"), item("BBBBBBBB", "7")], "abcdefgh");
-  assert.ok(!field.slice(field.indexOf(">") + 1, -4).includes("<"), "no raw < inside the link text");
-  const json = decode(field);
+test("citation code carries zotero.org URIs and CSL data", () => {
+  const json = decode(citationCode([item("AAAAAAAA"), item("BBBBBBBB", "7")], "abcdefgh"));
   assert.equal(json.citationID, "abcdefgh");
   assert.deepEqual(json.properties, { formattedCitation: "", plainCitation: "", noteIndex: 0 });
   assert.deepEqual(
@@ -50,15 +46,14 @@ test("citation field carries zotero.org URIs and CSL data, HTML-escaped", () => 
   assert.equal(json.citationItems[0].itemData.title, 'Title <AAAAAAAA> & "q"');
 });
 
-test("groups become one field each; unknown items drop with the space before them", () => {
+test("groups become one code each; unknown items drop with the space before them", () => {
   const text = `One ${A} ${B}. Two ${X}. Three ${A}, ${X} ${B}.`;
-  const { markdown, fields, missing } = tokenizeCitations(text, indexCitations(text), lookup);
+  const { markdown, codes, missing } = tokenizeCitations(text, indexCitations(text), lookup);
   assert.equal(markdown, "One ZITECITE0X. Two. Three ZITECITE2X, ZITECITE3X.");
-  assert.equal(fields[1], "");
-  assert.deepEqual(decode(fields[0]).citationItems.map((c: { id: string }) => c.id), ["AAAAAAAA", "BBBBBBBB"]);
-  assert.deepEqual(decode(fields[3]).citationItems.map((c: { id: string }) => c.id), ["BBBBBBBB"]);
+  assert.equal(codes[1], "");
+  assert.deepEqual(decode(codes[0]).citationItems.map((c: { id: string }) => c.id), ["AAAAAAAA", "BBBBBBBB"]);
+  assert.deepEqual(decode(codes[3]).citationItems.map((c: { id: string }) => c.id), ["BBBBBBBB"]);
   assert.deepEqual(missing, ["Nobody, X, 2000"]);
-  assert.equal(replaceTokens("<p>x ZITECITE2X y</p>", fields), `<p>x ${fields[2]} y</p>`);
 });
 
 test("strips frontmatter only at the start", () => {
@@ -66,57 +61,14 @@ test("strips frontmatter only at the start", () => {
   assert.equal(stripFrontmatter("Body\n---\na\n---\n"), "Body\n---\na\n---\n");
 });
 
-test("document has the four-paragraph header, bibliography and preferences", () => {
-  const html = transferDocument({
-    bodyHtml: "<p>Body</p>",
-    hasCitations: true,
-    includeBibliography: true,
-    bibliographyHeading: "Works cited",
-    styleId: "apa",
-    zoteroVersion: "10.0.11",
-  });
-  const paras = [...html.matchAll(/<p>(.*?)<\/p>/g)].map((m) => m[1]);
-  assert.equal(paras[0], "ZOTERO_TRANSFER_DOCUMENT");
-  assert.equal(paras[1], "&nbsp;");
-  assert.match(paras[2], /Zotero → Refresh/);
-  assert.equal(paras[3], "&nbsp;");
-  assert.equal(paras[4], "Body");
-  assert.doesNotMatch(html, /<title/);
-  assert.match(html, /<h2>Works cited<\/h2><p><a href="https:\/\/www\.zotero\.org\/google-docs\/\?">BIBL \{&quot;uncited&quot;:\[\],&quot;omitted&quot;:\[\],&quot;custom&quot;:\[\]\} CSL_BIBLIOGRAPHY<\/a><\/p>/);
-  assert.match(html, /DOCUMENT_PREFERENCES &lt;data data-version=&quot;3&quot; zotero-version=&quot;10\.0\.11&quot;&gt;/);
-  assert.match(html, /style id=&quot;http:\/\/www\.zotero\.org\/styles\/apa&quot; hasBibliography=&quot;1&quot;/);
-  assert.ok(html.endsWith("</a></p></body></html>"));
-});
-
-test("no bibliography without citations", () => {
-  const html = transferDocument({
-    bodyHtml: "",
-    hasCitations: false,
-    includeBibliography: true,
-    bibliographyHeading: "References",
-    styleId: "http://www.zotero.org/styles/nature",
-    zoteroVersion: "",
-  });
-  assert.ok(!html.includes("CSL_BIBLIOGRAPHY"));
-  assert.match(html, /zotero-version=&quot;7\.0&quot;/);
-  assert.match(html, /styles\/nature&quot;/);
-});
-
-test("bibliography setting off leaves out the heading and field but keeps citations and preferences", () => {
-  const field = citationField([item("AAAAAAAA")], "abcdefgh");
-  const html = transferDocument({
-    bodyHtml: `<p>Body ${field}</p>`,
-    hasCitations: true,
-    includeBibliography: false,
-    bibliographyHeading: "Works cited",
-    styleId: "apa",
-    zoteroVersion: "10.0.11",
-  });
-  assert.ok(!html.includes("CSL_BIBLIOGRAPHY"));
-  assert.ok(!html.includes("Works cited"));
-  assert.ok(html.includes(field));
-  assert.match(html, /<p><a href="https:\/\/www\.zotero\.org\/google-docs\/\?">DOCUMENT_PREFERENCES /);
-  assert.ok(html.startsWith('<!DOCTYPE html><html><head><meta charset="utf-8"></head><body><p>ZOTERO_TRANSFER_DOCUMENT</p>'));
+test("document preferences name the style, by short ID or URL, and Zotero's version", () => {
+  const prefs = documentPreferences("apa", "10.0.11");
+  assert.match(prefs, /^<data data-version="3" zotero-version="10\.0\.11">/);
+  assert.match(prefs, /<style id="http:\/\/www\.zotero\.org\/styles\/apa" hasBibliography="1"/);
+  assert.match(prefs, /<pref name="fieldType" value="Field"\/>/);
+  const byUrl = documentPreferences("http://www.zotero.org/styles/nature", "");
+  assert.match(byUrl, /zotero-version="7\.0"/);
+  assert.match(byUrl, /<style id="http:\/\/www\.zotero\.org\/styles\/nature"/);
 });
 
 function unescapeHtml(s: string): string {
@@ -152,8 +104,8 @@ test("highlights cite their item, with the page as a locator when given", () => 
   const H2 = "[Lee, Nat Commun, 2019](zotero://select/library/items/AAAAAAAA?annotation=HHHHHHH2)";
   const text = `One ${H1} ${H2}. Two ${A} ${H1}. Three ${H1} ${B}.`;
   const pages: Record<string, string> = { HHHHHHH1: "3", HHHHHHH2: "7" };
-  const entries = (field: string) =>
-    decode(field).citationItems.map((c: { id: string; locator?: string; label?: string; uris: string[] }) => [
+  const entries = (code: string) =>
+    decode(code).citationItems.map((c: { id: string; locator?: string; label?: string; uris: string[] }) => [
       c.id,
       c.locator,
       c.label,
@@ -162,13 +114,13 @@ test("highlights cite their item, with the page as a locator when given", () => 
   const uri = "http://zotero.org/users/42/items/AAAAAAAA";
   // Without pages, an item cites once per citation, and always as the item, never the annotation.
   const plain = tokenizeCitations(text, indexCitations(text), lookup);
-  assert.deepEqual(entries(plain.fields[0]), [["AAAAAAAA", undefined, undefined, uri]]);
+  assert.deepEqual(entries(plain.codes[0]), [["AAAAAAAA", undefined, undefined, uri]]);
   assert.equal(plain.labels[0], "(Lee, Nat Commun, 2019)");
   const withPages = tokenizeCitations(text, indexCitations(text), lookup, (l) => (l.annotation ? pages[l.annotation] : undefined));
-  assert.deepEqual(entries(withPages.fields[0]), [["AAAAAAAA", "3, 7", "page", uri]]);
+  assert.deepEqual(entries(withPages.codes[0]), [["AAAAAAAA", "3, 7", "page", uri]]);
   // A plain citation beside a highlight of the same item: just the page.
-  assert.deepEqual(entries(withPages.fields[1]), [["AAAAAAAA", "3", "page", uri]]);
-  assert.deepEqual(entries(withPages.fields[2]).map((e: string[]) => [e[0], e[1]]), [
+  assert.deepEqual(entries(withPages.codes[1]), [["AAAAAAAA", "3", "page", uri]]);
+  assert.deepEqual(entries(withPages.codes[2]).map((e: string[]) => [e[0], e[1]]), [
     ["AAAAAAAA", "3"],
     ["BBBBBBBB", undefined],
   ]);
