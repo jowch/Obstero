@@ -120,7 +120,10 @@ test("a number at the start of the entry's text is the list's number", () => {
   const women = "1 Million Women Study Collaborators";
   assert.equal(split(`${women}. Breast cancer`, sup("1"), [women, "Breast cancer"]), null);
   assert.deepEqual(split(`1. ${women}.`, sup("1"), [women]), ["1.", `${women}.`]);
-  assert.equal(split("1 in 5 adults. Lancet", sup("1"), ["1 in 5 adults"]), null);
+  assert.equal(split("1 in 5 Adults. Lancet", sup("1"), ["1 in 5 adults"]), null);
+  assert.equal(split("1 patient’s story", sup("1"), ["1 patient's story"]), null);
+  assert.deepEqual(split("1. Kim T. 1 in 5 adults", sup("1"), ["Kim", "1 in 5 adults"]), ["1.", "Kim T. 1 in 5 adults"]);
+  assert.deepEqual(split("1. Anon. 1 in 5 adults", sup("1"), ["1 in 5 adults"]), ["1.", "Anon. 1 in 5 adults"]);
   assert.deepEqual(split("1 “1 in 5 adults,” Lancet", sup("1"), ["1 in 5 adults"]), ["1", "“1 in 5 adults,” Lancet"]);
   assert.equal(split("(1) Things", sup("1"), ["(1) Things"]), null);
   assert.equal(split("1) Things", sup("1"), ["1) Things"]), null);

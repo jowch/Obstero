@@ -78,7 +78,7 @@ function namedNumber(c: StyleCitation): { before: string; after: string } | null
  * text it takes up, or null. Only for a style that cites by number: elsewhere a leading 1 belongs to
  * the entry, as in "1 Corinthians". A space or bracket must end it, so "1,000 Genomes" stays whole.
  * own holds the names and title the entry may start with. A few numeric styles write no number at
- * all, so if one of these starts with a 1 itself ("1 Million Women Study"), a second 1 must follow.
+ * all, so an entry that opens with one of these ("1 Million Women Study") keeps its 1.
  */
 export function leadingNumber(
   entry: string,
@@ -86,14 +86,12 @@ export function leadingNumber(
   own: string[],
 ): { number: string; length: number } | null {
   if (citation.note || !(numericWrapper(citation) || namedNumber(citation))) return null;
-  const m = LEADING_NUMBER.exec(entry);
-  if (!m) return null;
-  const length = m[0].length;
-  if (own.some((text) => LEADING_NUMBER.test(text)) && !/^[^\p{L}\p{N}]*1/u.test(entry.slice(length))) return null;
-  return { number: m[1], length };
+  const m = /^\s*([[(]?1(?:[.)\]]*(?=\s)|[)\]]))\s*(?:[-–]\s+)?/.exec(entry);
+  // The style may change case and punctuation or shorten a title, so compare a few letters and digits.
+  const opening = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "").slice(0, 5);
+  if (!m || own.some((text) => text && opening(text) === opening(entry))) return null;
+  return { number: m[1], length: m[0].length };
 }
-
-const LEADING_NUMBER = /^\s*([[(]?1(?:[.)\]]*(?=\s)|[)\]]))\s*(?:[-–]\s+)?/;
 
 /** "(Lee et al., 2019)" with "p. 12" becomes "(Lee et al., 2019, p. 12)". */
 function addPages(text: string, pages: string): string {
