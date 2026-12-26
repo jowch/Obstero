@@ -37,6 +37,7 @@ Each pull request that changes what users see or do adds a line under **Unreleas
 - With Zotero 11, papers dated BCE no longer get link text with a negative year, such as "Plato, -399"; it reads "Plato, 399 BCE". ([#54])
 - Citations after a code block in a list, callout or quote are no longer lost. When the block opened on the item's own line ("1. ```"), Zite took the rest of the note for code: later citations showed as plain link text, and **Copy with citations** left them unlinked without a warning. A line starting with inline code in three backticks no longer does this either. ([#61])
 - **Copy with citations** keeps superscripts and subscripts when you paste into Google Docs. Before, `10<sup>6</sup>` arrived as 106. ([#62])
+- A code block in a list no longer throws off the numbering when you paste **Copy with citations** into Word. Its lines got numbers of their own, or it left an empty item, so later items were numbered too high. ([#67])
 - Citations in callouts show their numbers in live preview too, not their link text. ([#63])
 - Editing a table cell that holds a citation no longer opens a small **References** list inside the cell, or numbers the citation as if the cell were a note of its own. ([#65])
 - When Zotero can't load your citation style, the error says what to do. In Zotero 11 this can happen offline with a style you haven't installed in Zotero, such as Science or Cell, because Zotero 11 no longer installs the styles Zite asks for. ([#54])
@@ -161,6 +162,7 @@ These matter only if you installed a development build.
 [#63]: https://github.com/jowch/Zite/pull/63
 [#64]: https://github.com/jowch/Zite/pull/64
 [#65]: https://github.com/jowch/Zite/pull/65
+[#67]: https://github.com/jowch/Zite/pull/67
 [#57]: https://github.com/jowch/Zite/pull/57
 [#56]: https://github.com/jowch/Zite/pull/56
 [#54]: https://github.com/jowch/Zite/pull/54

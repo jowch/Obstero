@@ -53,6 +53,19 @@ function removeMedia(root: HTMLElement): LeftOut {
   return leftOut;
 }
 
+/** The lines, with a line break between them. */
+const withBreaks = (lines: string[], doc: Document) => lines.flatMap((line, i) => (i ? [doc.createElement("br"), line] : [line]));
+
+/**
+ * In a list, Word takes each newline in code for a new item, even the last, so they become line breaks.
+ * Neither Word nor a browser shows a single one at the end, and two show as a blank line, as the newlines did.
+ */
+function keepCodeInItems(root: HTMLElement): void {
+  root.querySelectorAll("li pre > code").forEach((code) => {
+    code.replaceChildren(...withBreaks(code.textContent.split("\n"), root.ownerDocument));
+  });
+}
+
 /** Leaves plain HTML that Google Docs and Word import cleanly. */
 function simplify(root: HTMLElement): void {
   root
@@ -69,7 +82,7 @@ function simplify(root: HTMLElement): void {
     // An inline equation can't end in a comment, which would hide its closing $.
     if (mark === "$$" && lines[lines.length - 1].includes("%")) lines.push(mark);
     else lines[lines.length - 1] += mark;
-    el.replaceChildren(...lines.flatMap((line, i) => (i ? [root.ownerDocument.createElement("br"), line] : [line])));
+    el.replaceChildren(...withBreaks(lines, root.ownerDocument));
   });
   root.querySelectorAll("a.internal-link").forEach((a) => a.replaceWith(...Array.from(a.childNodes)));
   root.querySelectorAll("*").forEach((el) => {
@@ -231,6 +244,7 @@ export async function buildDocsClip(
   const { codes, labels } = note.tokens;
   const cites = codes.map((code, i) => (code ? { code, label: labels[i] } : undefined));
   const slice = buildSlice(noteBlocks(note.container, cites));
+  keepCodeInItems(note.container);
   const html = note.container.innerHTML.replace(TOKEN_RE, (_, n) => {
     const i = Number(n);
     return codes[i] ? wordField(codes[i], labels[i] ?? "") : escapeHtml(labels[i] ?? "");
