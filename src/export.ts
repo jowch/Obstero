@@ -28,6 +28,7 @@ const EMBEDS = {
   PDF: ".pdf-embed",
   "audio file": "audio",
   video: "video",
+  // Obsidian 1.16 on desktop turns iframes into its own .webview-frame.
   "web page": "iframe, .webview-frame",
 };
 
@@ -41,7 +42,11 @@ function removeMedia(root: HTMLElement): LeftOut {
     els.forEach((el) => el.remove());
     if (els.length) leftOut[kind] = els.length;
   };
-  for (const [kind, selector] of Object.entries(EMBEDS)) remove(kind as keyof LeftOut, Array.from(root.querySelectorAll(selector)));
+  for (const [kind, selector] of Object.entries(EMBEDS)) {
+    // Only the outermost, so an embed drawn with one element inside another counts once.
+    const els = Array.from(root.querySelectorAll(selector)).filter((el) => !el.parentElement?.closest(selector));
+    remove(kind as keyof LeftOut, els);
+  }
   // On Android the vault's own files have http addresses too, at localhost.
   const fromWeb = (src: string) => /^(https?:(?!\/\/localhost[:/])|data:)/i.test(src);
   remove("image", Array.from(root.querySelectorAll("img")).filter((img) => !fromWeb(img.src)));
