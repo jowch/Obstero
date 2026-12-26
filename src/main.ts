@@ -617,7 +617,11 @@ export default class ZitePlugin extends Plugin {
       msg += mediaNote(result.leftOut, "in Word");
       new Notice(msg, 15000);
       if (share) {
-        await share(result.path).catch((e) => new Notice(`Couldn't open the share sheet: ${e instanceof Error ? e.message : String(e)}`, 10000));
+        try {
+          await share(result.path);
+        } catch (e) {
+          new Notice(`Couldn't open the share sheet: ${e instanceof Error ? e.message : String(e)}`, 10000);
+        }
       } else (this.app as unknown as { showInFolder?: (path: string) => void }).showInFolder?.(result.path);
     } catch (e) {
       notice.hide();
@@ -754,8 +758,8 @@ export default class ZitePlugin extends Plugin {
 }
 
 /** Opens the share sheet for a file, as Obsidian's own Share menu item does. Not part of its public API. */
-function shareMethod(app: App): ((path: string) => Promise<void>) | undefined {
-  const api = app as unknown as Record<string, ((path: string) => Promise<void>) | undefined>;
+function shareMethod(app: App): ((path: string) => unknown) | undefined {
+  const api = app as unknown as Record<string, ((path: string) => unknown) | undefined>;
   // Before Obsidian 1.16 there was no shareOrOpenFile, and Share called openWithDefaultApp. On Android that
   // may let another app edit the file itself, which Zite would later delete.
   return (api.shareOrOpenFile ?? (Platform.isIosApp ? api.openWithDefaultApp : undefined))?.bind(app);

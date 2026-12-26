@@ -102,7 +102,7 @@ describe("Export to Word", function () {
       w.shared = [];
       Object.assign(obsidian.Platform, { isMobileApp: true, isIosApp: ios });
       for (const name of ["shareOrOpenFile", "openWithDefaultApp"]) {
-        (app as any)[name] = name === method ? async (path: string) => {
+        (app as any)[name] = name === method ? (path: string) => {
           w.shared.push(path);
           if (w.shareError) throw new Error(w.shareError);
         } : undefined;
