@@ -263,7 +263,9 @@ export async function buildDocsClip(
 
 /**
  * Saves the note as a Word document beside it, never over an earlier one, which may have been edited
- * since. With a shareFolder, saves it there instead, for the share sheet to copy.
+ * since. With a shareFolder, saves it there instead, for the share sheet to copy: each export in a
+ * folder of its own, named by the time, because another app may still be reading an earlier one.
+ * Those over a day old are deleted.
  */
 export async function exportToWord(
   app: App,
@@ -287,8 +289,14 @@ export async function exportToWord(
   const { adapter } = app.vault;
   let path: string;
   if (shareFolder) {
-    if (!(await adapter.exists(shareFolder))) await adapter.mkdir(shareFolder);
-    path = `${shareFolder}/${file.basename}.docx`;
+    const now = Date.now();
+    if (await adapter.exists(shareFolder)) {
+      for (const old of (await adapter.list(shareFolder)).folders) {
+        if (Number(old.split("/").pop()) < now - 24 * 60 * 60 * 1000) await adapter.rmdir(old, true);
+      }
+    }
+    await adapter.mkdir(`${shareFolder}/${now}`);
+    path = `${shareFolder}/${now}/${file.basename}.docx`;
     await adapter.writeBinary(path, data);
   } else {
     const base = file.path.slice(0, -(file.extension.length + 1));

@@ -106,33 +106,30 @@ describe("Export to Word", function () {
       }
     }, method);
     const folder = ".obsidian/plugins/zite/export";
-    const exportAndShare = async (name: string) => {
+    const exportAndShare = async (name: string): Promise<string> => {
       await browser.executeObsidianCommand("zite:export-word");
       await browser.waitUntil(() => browser.execute(() => (window as any).shared.length > 0));
-      expect(await browser.execute(() => (window as any).shared)).toEqual([`${folder}/${name}`]);
+const [path] = await browser.execute(() => (window as any).shared as string[]);
+      expect(path).toMatch(new RegExp(`^${folder}/\\d+/${name}$`));
       expect(await notices()).toContain(`Save or send ${name} from the share sheet.`);
       expect(await notices()).toContain("In Word on a computer, choose Zotero → Refresh");
       expect(await browser.executeObsidian(({ app }) => app.vault.getFiles().filter((f) => f.extension === "docx").length)).toBe(0);
+      return path;
     };
     try {
       await share("shareOrOpenFile");
-      await exportAndShare("Exporting.docx");
-      expect(Object.keys(await readDocx(`${folder}/Exporting.docx`))).toContain("word/document.xml");
+      const first = await exportAndShare("Exporting.docx");
+      expect(Object.keys(await readDocx(first))).toContain("word/document.xml");
       // Obsidian 1.15's name for it.
       await share("openWithDefaultApp");
-      await obsidianPage.openFile("Copying.md");
-      await exportAndShare("Copying.docx");
-      // The next start deletes what was shared.
-      expect(await browser.executeObsidian(async ({ app }, folder) => {
-        const { plugins } = app as any;
-        await plugins.disablePlugin("zite");
-        await plugins.enablePlugin("zite");
-        for (let i = 0; i < 50 && (await app.vault.adapter.exists(folder)); i++) await sleep(100);
-        return app.vault.adapter.exists(folder);
-      }, folder)).toBe(false);
+      await browser.executeObsidian(({ app }, folder) => app.vault.adapter.mkdir(`${folder}/1`), folder);
+      const second = await exportAndShare("Exporting.docx");
+      // The first may still be being read; the one from 1970 goes.
+      const kept = await browser.executeObsidian(async ({ app }, folder) => (await app.vault.adapter.list(folder)).folders, folder);
+      expect(kept.map((f) => `${f}/Exporting.docx`).sort()).toEqual([first, second].sort());
       // With neither, the file goes beside the note as on a computer.
       await share("");
-      expect(Object.keys(await exportTo("Copying.docx"))).toContain("word/document.xml");
+      expect(Object.keys(await exportTo("Exporting.docx"))).toContain("word/document.xml");
     } finally {
       await browser.executeObsidian(({ app, obsidian }) => {
         (obsidian.Platform as any).isMobileApp = false;
