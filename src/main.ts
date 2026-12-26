@@ -21,7 +21,7 @@ import type { AnnotationInfo } from "./annotations.ts";
 import { copyItemKey, copyNote } from "./copy.ts";
 import { CITATION_FORMATS, type CitationFormat, isCitationFormat } from "./display.ts";
 import { SLICE_MIME } from "./docsclip.ts";
-import { type DocsClipResult, EXPORT_CLASS, type ExportOptions, type LeftOut, buildDocsClip, buildTransferDocument, exportToWord } from "./export.ts";
+import { type DocsClipResult, EXPORT_CLASS, type ExportOptions, type LeftOut, buildDocsClip, exportToWord } from "./export.ts";
 import { deleteOldShares } from "./shares.ts";
 import { ZoteroCache } from "./zoterocache.ts";
 import { shortReference } from "./csl.ts";
@@ -44,7 +44,7 @@ interface ZiteSettings {
   style: string;
   bibliographyHeading: string;
   citationFormat: CitationFormat;
-  /** Whether Export to Word and Copy for a new Google Doc add the bibliography */
+  /** Whether Export to Word adds the bibliography */
   exportBibliography: boolean;
   /** Whether citations of annotations show and export the annotation's page */
   annotationPages: boolean;
@@ -241,16 +241,6 @@ export default class ZitePlugin extends Plugin {
         const file = this.app.workspace.getActiveFile();
         if (!file || file.extension !== "md") return false;
         if (!checking) void this.exportWord(file);
-        return true;
-      },
-    });
-    this.addCommand({
-      id: "copy-google-docs-new-doc",
-      name: "Copy for a new Google Doc (Zotero transfer format)",
-      checkCallback: (checking) => {
-        const file = this.app.workspace.getActiveFile();
-        if (!file || file.extension !== "md") return false;
-        if (!checking) void this.copyGoogleDocs(file);
         return true;
       },
     });
@@ -639,25 +629,6 @@ export default class ZitePlugin extends Plugin {
     };
   }
 
-  private async copyGoogleDocs(file: TFile): Promise<void> {
-    const notice = new Notice("Copying for Google Docs…", 0);
-    try {
-      const result = await buildTransferDocument(this.app, file, this.cache, this.exportOptions());
-      notice.hide();
-      // Zotero converts the transfer format only when it opens the Doc: anywhere else it stays raw text.
-      let msg =
-        `Copied. Paste it into a new, empty Google Doc, then choose Zotero → Refresh. ` +
-        `To use it in another Doc, copy the converted text from there; Zotero keeps the citations live.`;
-      msg += leftOutNote(result.missing);
-      msg += withoutPageNote(result.withoutPage);
-      msg += mediaNote(result.leftOut, "after pasting");
-      copyNote({ "text/plain": result.text, "text/html": result.html }, () => new Notice(msg, 15000));
-    } catch (e) {
-      notice.hide();
-      new Notice(`Copy failed: ${e instanceof Error ? e.message : String(e)}`, 10000);
-    }
-  }
-
   private async copyDocsClip(file: TFile): Promise<void> {
     let result: DocsClipResult;
     try {
@@ -872,7 +843,7 @@ class ZiteSettingTab extends PluginSettingTab {
           },
           {
             name: "Citation style",
-            desc: "Used for the bibliography, the “Match citation style” display, Export to Word and Copy for a new Google Doc.",
+            desc: "Used for the bibliography, the “Match citation style” display and Export to Word.",
             aliases: ["CSL"],
             control: { type: "dropdown", key: "style", options: { ...COMMON_STYLES, [CUSTOM_STYLE]: "Custom…" } },
           },
@@ -889,7 +860,7 @@ class ZiteSettingTab extends PluginSettingTab {
           },
           {
             name: "Include bibliography in export",
-            desc: "When off, Export to Word and Copy for a new Google Doc leave out the bibliography and its heading, so Zotero → Refresh adds none.",
+            desc: "When off, Export to Word leaves out the bibliography and its heading, so Zotero → Refresh adds none.",
             control: { type: "toggle", key: "exportBibliography" },
           },
         ],

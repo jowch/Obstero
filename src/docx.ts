@@ -5,7 +5,7 @@
  * everything. Pure functions, so they can be tested without Obsidian.
  */
 import { type ClipBlock, type ClipInline, type ClipList, isCitation, keepsTogether } from "./docsclip.ts";
-import { escapeHtml } from "./transfer.ts";
+import { escapeHtml } from "./fieldcodes.ts";
 import { zipText } from "./zip.ts";
 
 const XML = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
