@@ -56,11 +56,13 @@ function removeMedia(root: HTMLElement): LeftOut {
 /** The lines, with a line break between them. */
 const withBreaks = (lines: string[], doc: Document) => lines.flatMap((line, i) => (i ? [doc.createElement("br"), line] : [line]));
 
-/** In a list, Word takes each newline in code for a new item, even the last, so those lines get line breaks instead. */
+/**
+ * In a list, Word takes each newline in code for a new item, even the last, so they become line breaks.
+ * Neither Word nor a browser shows a single one at the end, and two show as a blank line, as the newlines did.
+ */
 function keepCodeInItems(root: HTMLElement): void {
   root.querySelectorAll("li pre > code").forEach((code) => {
-    const lines = code.textContent.replace(/\n$/, "").split("\n");
-    code.replaceChildren(...withBreaks(lines, root.ownerDocument));
+    code.replaceChildren(...withBreaks(code.textContent.split("\n"), root.ownerDocument));
   });
 }
 

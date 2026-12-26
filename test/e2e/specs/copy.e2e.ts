@@ -158,7 +158,9 @@ describe("Copy with citations", function () {
     await copy();
     const pasted = await pasteInto("chromium");
     // Word numbers what follows each newline in a list's code, even the last.
-    expect(pasted["text/html"]).toContain("<pre><code>if a:<br><br>  b</code></pre>");
+    expect(pasted["text/html"]).toContain("<pre><code>if a:<br><br>  b<br></code></pre>");
+    // Code that ends in a blank line keeps it.
+    expect(pasted["text/html"]).toContain("<pre><code>last<br><br></code></pre>");
     expect(pasted["text/html"]).toContain("<pre><code>top one\ntop two\n</code></pre>");
     expect(wordCitations(pasted["text/html"])).toEqual([["http://zotero.org/users/0/items/SHANNON4"]]);
     expect(pasted["text/plain"].replace(/\r\n/g, "\n")).toContain("First\nif a:\n\n  b\nThird");
