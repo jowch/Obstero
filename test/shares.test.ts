@@ -2,25 +2,47 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { deleteOldShares, newShareFolder } from "../src/shares.ts";
 
-function fakeAdapter(folders: string[]) {
-  return {
-    folders,
+const PARENT = ".obsidian/plugins/zite/export";
+const HOUR_MS = 60 * 60 * 1000;
+
+/** A vault whose adapter lists whatever folders it holds, wherever they are. */
+function fakeVault(folders: string[]) {
+  const adapter = {
     exists: async (path: string) => folders.some((f) => f === path || f.startsWith(`${path}/`)),
     mkdir: async (path: string) => void folders.push(path),
-    list: async () => ({ files: [], folders: [...folders] }),
+    list: async () => ({ files: [`${PARENT}/1000000000000`], folders: [...folders] }),
     rmdir: async (path: string) => void folders.splice(folders.indexOf(path), 1),
   };
+  return { folders, configDir: ".obsidian", adapter: adapter as never };
 }
 
-test("deletes shares over a day old, and nothing else", async () => {
-  const hour = 60 * 60 * 1000;
-  const recent = `export/${Date.now() - 23 * hour}`;
-  const adapter = fakeAdapter([`export/${Date.now() - 25 * hour}`, recent, "export/not-ours"]);
-  const added = await newShareFolder(adapter as never, "export");
-  await deleteOldShares(adapter as never, "export");
-  assert.deepEqual(adapter.folders, [recent, "export/not-ours", added]);
+test("deletes only shares over a day old", async () => {
+  const recent = `${PARENT}/${Date.now() - 23 * HOUR_MS}`;
+  const vault = fakeVault([`${PARENT}/${Date.now() - 25 * HOUR_MS}`, recent]);
+  const added = await newShareFolder(vault);
+  await deleteOldShares(vault);
+  assert.deepEqual(vault.folders, [recent, added]);
+});
+
+test("never deletes a folder it didn't make", async () => {
+  const old = String(Date.now() - 25 * HOUR_MS);
+  const kept = [
+    ...["2023", "0x1F", "1e3", "-5", "", "notes", `${old} copy`, `1${old}`].map((name) => `${PARENT}/${name}`),
+    `${PARENT}/${old}/inside`,
+    `export/${old}`,
+    `/export/${old}`,
+    old,
+  ];
+  const vault = fakeVault([...kept]);
+  await deleteOldShares(vault);
+  assert.deepEqual(vault.folders, kept);
+});
+
+test("uses the vault's own configuration folder", async () => {
+  assert.match(await newShareFolder({ ...fakeVault([]), configDir: ".config" }), /^\.config\/plugins\/zite\/export\/\d{13}$/);
 });
 
 test("has nothing to delete before the first share", async () => {
-  await deleteOldShares({ ...fakeAdapter([]), list: () => assert.fail("listed a missing folder") } as never, "export");
+  const adapter = { exists: async () => false, list: () => assert.fail("listed a missing folder") };
+  await deleteOldShares({ configDir: ".obsidian", adapter: adapter as never });
 });

@@ -264,14 +264,14 @@ export async function buildDocsClip(
 
 /**
  * Saves the note as a Word document beside it, never over an earlier one, which may have been edited
- * since. With a shareFolder, saves it there instead, for the share sheet to copy.
+ * since. When forShareSheet, saves it out of sight instead, for the share sheet to copy.
  */
 export async function exportToWord(
   app: App,
   file: TFile,
   cache: ItemCache,
   options: ExportOptions,
-  shareFolder?: string,
+  forShareSheet = false,
 ): Promise<ExportResult> {
   const note = await renderNote(app, file, cache, options.annotations);
   const { codes, labels, missing } = note.tokens;
@@ -287,8 +287,8 @@ export async function exportToWord(
 
   const { adapter } = app.vault;
   let path: string;
-  if (shareFolder) {
-    path = `${await newShareFolder(adapter, shareFolder)}/${file.basename}.docx`;
+  if (forShareSheet) {
+    path = `${await newShareFolder(app.vault)}/${file.basename}.docx`;
     await adapter.writeBinary(path, data);
   } else {
     const base = file.path.slice(0, -(file.extension.length + 1));

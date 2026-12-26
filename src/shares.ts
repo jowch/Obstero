@@ -1,4 +1,4 @@
-import type { DataAdapter } from "obsidian";
+import type { Vault } from "obsidian";
 
 /**
  * Files for the share sheet, which needs a real one in the vault to copy. Each goes in a folder of
@@ -7,17 +7,29 @@ import type { DataAdapter } from "obsidian";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** Makes a folder under parent for one file to share. */
-export async function newShareFolder(adapter: DataAdapter, parent: string): Promise<string> {
-  const folder = `${parent}/${Date.now()}`;
-  await adapter.mkdir(folder);
+type ShareVault = Pick<Vault, "configDir" | "adapter">;
+
+/**
+ * Where shares go. Built here, not passed in, because deleteOldShares deletes folders: it must
+ * never look anywhere but in Zite's own.
+ */
+const shareParent = (vault: ShareVault) => `${vault.configDir}/plugins/zite/export`;
+
+/** Makes a folder for one file to share. */
+export async function newShareFolder(vault: ShareVault): Promise<string> {
+  const folder = `${shareParent(vault)}/${Date.now()}`;
+  await vault.adapter.mkdir(folder);
   return folder;
 }
 
 /** Deletes what was shared over a day ago. */
-export async function deleteOldShares(adapter: DataAdapter, parent: string): Promise<void> {
+export async function deleteOldShares(vault: ShareVault): Promise<void> {
+  const { adapter } = vault;
+  const parent = shareParent(vault);
   if (!(await adapter.exists(parent))) return;
   for (const folder of (await adapter.list(parent)).folders) {
-    if (Number(folder.split("/").pop()) < Date.now() - DAY_MS) await adapter.rmdir(folder, true);
+    // Only names that newShareFolder gives: Date.now() has 13 digits until the year 2286.
+    const time = /^\d{13}$/.exec(folder.slice(parent.length + 1))?.[0];
+    if (folder.startsWith(`${parent}/`) && time && Number(time) < Date.now() - DAY_MS) await adapter.rmdir(folder, true);
   }
 }

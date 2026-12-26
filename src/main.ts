@@ -469,7 +469,7 @@ export default class ZitePlugin extends Plugin {
     this.registerEvent(this.app.vault.on("modify", () => this.checkReadingBibliography()));
     this.app.workspace.onLayoutReady(() => void this.checkZotero());
     // Computers do this too: they may sync the vault with a phone that made the exports.
-    deleteOldShares(this.app.vault.adapter, this.shareFolder()).catch((e) => console.warn("Zite: couldn't delete old shared exports", e));
+    deleteOldShares(this.app.vault).catch((e) => console.warn("Zite: couldn't delete old shared exports", e));
   }
 
   /**
@@ -605,7 +605,7 @@ export default class ZitePlugin extends Plugin {
     try {
       // On a phone or tablet a copy in the vault would pile up unseen: Obsidian's file list hides Word files.
       const share = Platform.isMobileApp ? shareMethod(this.app) : undefined;
-      const result = await exportToWord(this.app, file, this.cache, this.exportOptions(), share && this.shareFolder());
+      const result = await exportToWord(this.app, file, this.cache, this.exportOptions(), share !== undefined);
       notice.hide();
       let msg = share
         ? `Save or send ${file.basename}.docx from the share sheet. It isn't added to your notes. `
@@ -617,17 +617,12 @@ export default class ZitePlugin extends Plugin {
       msg += withoutPageNote(result.withoutPage);
       msg += mediaNote(result.leftOut, "in Word");
       new Notice(msg, 15000);
-      if (share) share(result.path);
+      if (share) await share(result.path);
       else (this.app as unknown as { showInFolder?: (path: string) => void }).showInFolder?.(result.path);
     } catch (e) {
       notice.hide();
       new Notice(`Export failed: ${e instanceof Error ? e.message : String(e)}`, 10000);
     }
-  }
-
-  /** Where exports go for the share sheet, in the plugin's own folder. */
-  private shareFolder(): string {
-    return `${this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}`}/export`;
   }
 
   private exportOptions(): ExportOptions {
@@ -786,8 +781,8 @@ export default class ZitePlugin extends Plugin {
 }
 
 /** Opens the share sheet for a file, as Obsidian's own Share menu item does. Not part of its public API. */
-function shareMethod(app: App): ((path: string) => void) | undefined {
-  const api = app as unknown as Record<string, ((path: string) => void) | undefined>;
+function shareMethod(app: App): ((path: string) => Promise<void>) | undefined {
+  const api = app as unknown as Record<string, ((path: string) => Promise<void>) | undefined>;
   // Before Obsidian 1.16 there was no shareOrOpenFile, and Share called openWithDefaultApp.
   return (api.shareOrOpenFile ?? api.openWithDefaultApp)?.bind(app);
 }
