@@ -9,6 +9,10 @@ async function exportTo(path: string): Promise<Record<string, string>> {
   await browser.waitUntil(async () => (await notices()).includes(`Saved ${path}.`), {
     timeoutMsg: `Zite never said it saved ${path}`,
   });
+  return readDocx(path);
+}
+
+async function readDocx(path: string): Promise<Record<string, string>> {
   const base64 = await browser.executeObsidian(
     async ({ app, obsidian }, path) => obsidian.arrayBufferToBase64(await app.vault.adapter.readBinary(path)),
     path,
@@ -89,6 +93,58 @@ describe("Export to Word", function () {
     const text = [...xml.matchAll(/<w:t [^>]*>(.*?)<\/w:t>/g)].map((m) => m[1]).join("|");
     // No file names, and none of the PDF viewer's toolbar.
     expect(text).toBe("One two three four end.|a |bold| link|After.");
+  });
+
+  it("opens the share sheet on a phone, and leaves no copy among the notes", async function () {
+    // Stands in for the mobile app: its share sheet is native, so this checks only that Zite asks for it.
+    const share = (method: string, ios = true) => browser.executeObsidian(({ app, obsidian }, method, ios) => {
+      const w = window as any;
+      w.shared = [];
+      Object.assign(obsidian.Platform, { isMobileApp: true, isIosApp: ios });
+      for (const name of ["shareOrOpenFile", "openWithDefaultApp"]) {
+        (app as any)[name] = name === method ? (path: string) => {
+          w.shared.push(path);
+          if (w.shareError) throw new Error(w.shareError);
+        } : undefined;
+      }
+    }, method, ios);
+    const folder = ".obsidian/plugins/zite/export";
+    const exportAndShare = async (name: string): Promise<string> => {
+      await browser.executeObsidianCommand("zite:export-word");
+      await browser.waitUntil(() => browser.execute(() => (window as any).shared.length > 0));
+const [path] = await browser.execute(() => (window as any).shared as string[]);
+      expect(path).toMatch(new RegExp(`^${folder}/\\d+/${name}$`));
+      expect(await notices()).toContain(`Save or send ${name} from the share sheet.`);
+      expect(await notices()).toContain("In Word on a computer, choose Zotero → Refresh");
+      expect(await browser.executeObsidian(({ app }) => app.vault.getFiles().filter((f) => f.extension === "docx").length)).toBe(0);
+      return path;
+    };
+    try {
+      await share("shareOrOpenFile");
+      const first = await exportAndShare("Exporting.docx");
+      expect(Object.keys(await readDocx(first))).toContain("word/document.xml");
+      // Obsidian 1.15's name for it.
+      await share("openWithDefaultApp");
+      const second = await exportAndShare("Exporting.docx");
+      expect(second).not.toBe(first);
+      // Obsidian reports a failure itself, but Zite mustn't call it a failed export if one gets through.
+      await share("shareOrOpenFile");
+      await browser.execute(() => void ((window as any).shareError = "no app"));
+      await exportAndShare("Exporting.docx");
+      expect(await notices()).toContain("Couldn't open the share sheet: no app");
+      expect(await notices()).not.toContain("Export failed");
+      // Without a method that shares a copy, the file goes beside the note as on a computer.
+      await share("openWithDefaultApp", false);
+      expect(Object.keys(await exportTo("Exporting.docx"))).toContain("word/document.xml");
+      expect(await browser.execute(() => (window as any).shared.length)).toBe(0);
+    } finally {
+      await browser.executeObsidian(({ app, obsidian }) => {
+        Object.assign(obsidian.Platform, { isMobileApp: false, isIosApp: false });
+        delete (window as any).shareError;
+        delete (app as any).shareOrOpenFile;
+        delete (app as any).openWithDefaultApp;
+      });
+    }
   });
 
   it("leaves out the bibliography when its setting is off", async function () {
