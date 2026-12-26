@@ -153,15 +153,6 @@ describe("Copy with citations", function () {
     await expectPaste("chromium", { slice: true });
   });
 
-  it("copies the transfer format for a new Google Doc", async function () {
-    await $(".workspace-leaf.mod-active .cm-content").click();
-    await browser.executeObsidianCommand("zite:copy-google-docs-new-doc");
-    await waitForCopied();
-    const pasted = await pasteInto("chromium");
-    expect(pasted["text/html"]).toContain("<p>ZOTERO_TRANSFER_DOCUMENT</p>");
-    expect(pasted["text/html"].match(/>ITEM CSL_CITATION /g)).toHaveLength(CITED.length);
-  });
-
   it("isn't replaced by the copy of something else selected in Obsidian", async function () {
     // Like a tag in a note's properties, whose own listener copies the tag.
     await browser.execute(() => {
@@ -202,26 +193,14 @@ describe("Copy with citations", function () {
 
   it("says which images and embeds stay behind", async function () {
     await addEmbeds();
-    const readHtml = async () => (await pasteInto("chromium"))["text/html"];
     await copy();
     expect(await notices()).toContain("Not included: 2 PDFs, 1 audio file, 1 video, 1 web page, 3 images. Add what you need after pasting.");
     expect(await notices()).toContain("Images from the web paste into Word, but not into Google Docs (1 in this note).");
-    const html = await readHtml();
+    const html = (await pasteInto("chromium"))["text/html"];
     // Only the image that other apps can open goes along, and none of the PDF viewer's toolbar.
     expect(html.match(/<img/g)).toHaveLength(1);
     expect(html).toContain('src="data:image/png');
     expect(html).not.toContain("of 0");
-
-    await browser.execute(() => document.querySelectorAll(".notice").forEach((el) => el.remove()));
-    // A fresh click: pasting above can outlast the last one.
-    await $(".workspace-leaf.mod-active .cm-content").click();
-    await browser.executeObsidianCommand("zite:copy-google-docs-new-doc");
-    await waitForCopied();
-    expect(await notices()).toContain("1 web page, 3 images. Add what you need after pasting.");
-    const transfer = await readHtml();
-    expect(transfer.match(/<img/g)).toHaveLength(1);
-    // Google Docs pastes a title as a first line, which hides the marker from Zotero.
-    expect(transfer).not.toContain("<title");
   });
 
   describe("the macOS step for Safari and Firefox", function () {

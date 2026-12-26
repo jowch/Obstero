@@ -13,11 +13,9 @@ import {
   documentPreferences,
   escapeHtml,
   wordField,
-  replaceTokens,
   stripFrontmatter,
   tokenizeCitations,
-  transferDocument,
-} from "./transfer.ts";
+} from "./fieldcodes.ts";
 
 /** Class on the export render container; Zite's reading-view post-processor leaves it alone. */
 export const EXPORT_CLASS = "zite-export";
@@ -109,18 +107,6 @@ export interface ExportOptions {
   zoteroVersion: () => string;
 }
 
-export interface TransferResult {
-  /** The Zotero transfer document */
-  html: string;
-  /** The note without frontmatter, for a plain-text clipboard fallback */
-  text: string;
-  citations: number;
-  missing: string[];
-  /** With page numbers on: citations of highlights that went out without their page */
-  withoutPage: number;
-  leftOut: LeftOut;
-}
-
 export interface ExportResult {
   path: string;
   citations: number;
@@ -131,7 +117,6 @@ export interface ExportResult {
 }
 
 interface RenderedNote {
-  text: string;
   container: HTMLElement;
   tokens: Tokenized;
   citations: number;
@@ -189,7 +174,6 @@ async function renderNote(
   const leftOut = removeMedia(container);
   simplify(container);
   return {
-    text,
     container,
     tokens,
     citations: index.groups.length,
@@ -197,25 +181,6 @@ async function renderNote(
     withoutPage,
     leftOut,
   };
-}
-
-/** Renders the note into Zotero's transfer format, for the clipboard copy into a new Doc. */
-export async function buildTransferDocument(
-  app: App,
-  file: TFile,
-  cache: ItemCache,
-  options: ExportOptions,
-): Promise<TransferResult> {
-  const note = await renderNote(app, file, cache, options.annotations);
-  const html = transferDocument({
-    bodyHtml: replaceTokens(note.container.innerHTML, note.tokens.fields),
-    hasCitations: note.hasItems,
-    includeBibliography: options.includeBibliography,
-    bibliographyHeading: options.bibliographyHeading,
-    styleId: options.styleId,
-    zoteroVersion: options.zoteroVersion(),
-  });
-  return { html, text: note.text, citations: note.citations, missing: note.tokens.missing, withoutPage: note.withoutPage, leftOut: note.leftOut };
 }
 
 export interface DocsClipResult {
@@ -283,7 +248,7 @@ export async function exportToWord(
   // No image goes into the document, not even one from the web.
   const image = (note.leftOut.image ?? 0) + note.container.querySelectorAll("img").length;
   const leftOut = image ? { ...note.leftOut, image } : note.leftOut;
-  const data = buildDocx(blocks, documentPreferences(options.styleId, options.zoteroVersion(), "Field"));
+  const data = buildDocx(blocks, documentPreferences(options.styleId, options.zoteroVersion()));
 
   const { adapter } = app.vault;
   let path: string;
