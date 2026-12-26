@@ -64,7 +64,8 @@ test("article link keeps every character of the DOI, encoded once", () => {
   assert.deepEqual(articleLink({ id: "x", DOI }), link);
   assert.deepEqual(articleLink({ id: "x", DOI: `https://doi.org/${encodeURIComponent(DOI)}` }), link);
   // Not valid percent-encoding: taken as it is.
-  assert.equal(articleLink({ id: "x", DOI: "https://doi.org/10.1/50%?a" })?.href, "https://doi.org/10.1/50%25%3Fa");
+  assert.equal(articleLink({ id: "x", DOI: "https://doi.org/10.1/50%" })?.href, "https://doi.org/10.1/50%25");
+  assert.equal(articleLink({ id: "x", DOI: "https://doi.org/10.1/abc?utm_source=x#top" })?.href, "https://doi.org/10.1/abc");
 });
 
 test("article link falls back to an http(s) URL, and is absent otherwise", () => {

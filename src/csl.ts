@@ -144,8 +144,8 @@ function decoded(text: string): string {
 export function articleLink(csl: CslItem): { href: string; title: string } | null {
   const raw = csl.DOI?.trim() ?? "";
   const bare = raw.replace(/^(?:doi:\s*|https?:\/\/(?:dx\.)?doi\.org\/)/i, "");
-  // A DOI saved as a web address may be percent-encoded already.
-  const doi = /^https?:/i.test(raw) ? decoded(bare) : bare;
+  // A DOI saved as a web address may be percent-encoded, and a "?" or "#" that isn't ends it.
+  const doi = /^https?:/i.test(raw) ? decoded(bare.replace(/[?#].*$/, "")) : bare;
   // Old DOIs can hold "#" and "?", which encodeURI leaves alone.
   if (doi) return { href: `https://doi.org/${encodeURI(doi).replace(/[?#]/g, encodeURIComponent)}`, title: `doi:${doi}` };
   const url = csl.URL?.trim();
