@@ -50,7 +50,7 @@ test("article link goes to the DOI resolver and keeps the full DOI as its title"
 });
 
 test("article link strips a doi: or resolver prefix that was stored in the DOI field", () => {
-  for (const DOI of ["doi:10.1/abc", " https://doi.org/10.1/abc ", "http://dx.doi.org/10.1/abc"]) {
+  for (const DOI of ["doi:10.1/abc", " https://doi.org/10.1/abc ", "http://dx.doi.org/10.1/abc", "https://www.doi.org/10.1/abc"]) {
     assert.deepEqual(articleLink({ id: "x", DOI }), { href: "https://doi.org/10.1/abc", title: "doi:10.1/abc" });
   }
 });
