@@ -1,4 +1,4 @@
-import { App, Component, MarkdownRenderer, Platform, TFile } from "obsidian";
+import { App, Component, MarkdownRenderer, TFile } from "obsidian";
 import { type AnnotationInfo, annotationRef, linkPage } from "./annotations.ts";
 import { type ItemRef, indexCitations } from "./citations.ts";
 import { ItemCache } from "./cache.ts";
@@ -42,8 +42,8 @@ function removeMedia(root: HTMLElement): LeftOut {
     if (els.length) leftOut[kind] = els.length;
   };
   for (const [kind, selector] of Object.entries(EMBEDS)) remove(kind as keyof LeftOut, Array.from(root.querySelectorAll(selector)));
-  // On Android the vault's own files have http addresses too.
-  const fromWeb = (src: string) => /^(https?|data):/i.test(src) && !src.startsWith(Platform.resourcePathPrefix);
+  // On Android the vault's own files have http addresses too: http://localhost/_capacitor_file_/…
+  const fromWeb = (src: string) => /^(https?|data):/i.test(src) && !src.includes("/_capacitor_file_/");
   remove("image", Array.from(root.querySelectorAll("img")).filter((img) => !fromWeb(img.src)));
   return leftOut;
 }
