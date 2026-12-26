@@ -158,10 +158,11 @@ export function transferDocument(o: DocumentOptions): string {
   const prefs = documentPreferences(o.styleId, o.zoteroVersion, "Http");
   // Zotero looks for the marker in the first paragraph, so no <title>: Google Docs pastes that as text above it.
   // The importer removes exactly the first four paragraphs: marker, blank, instructions, blank.
+  // The blanks need &nbsp;: Google Docs drops a pasted paragraph that holds only a space.
   return (
     `<!DOCTYPE html><html><head><meta charset="utf-8"></head><body>` +
-    `<p>ZOTERO_TRANSFER_DOCUMENT</p><p> </p>` +
-    `<p>Exported from Obsidian by Zite. In Google Docs, choose Zotero → Refresh to turn the citations into live Zotero citations.</p><p> </p>` +
+    `<p>ZOTERO_TRANSFER_DOCUMENT</p><p>&nbsp;</p>` +
+    `<p>Exported from Obsidian by Zite. In Google Docs, choose Zotero → Refresh to turn the citations into live Zotero citations.</p><p>&nbsp;</p>` +
     o.bodyHtml +
     (o.hasCitations && o.includeBibliography
       ? (o.bibliographyHeading ? `<h2>${escapeHtml(o.bibliographyHeading)}</h2>` : "") +

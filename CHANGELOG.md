@@ -24,7 +24,7 @@ Each pull request that changes what users see or do adds a line under **Unreleas
 
 ### Fixed
 
-- **Copy for a new Google Doc** no longer pastes the note's name as an extra first line, which kept Zotero from recognizing the document. ([#64])
+- **Copy for a new Google Doc** works again: Zotero → Refresh turns its citations live. Google Docs had started to paste the note's name as an extra first line and to drop the blank lines Zotero expects, so Refresh failed. ([#64])
 - **Copy with citations** and **Copy for a new Google Doc** say how many images, PDFs, audio files, videos and web pages they left out. Before, these went missing without a word, and an embedded PDF left the text "of 0" in the copy. ([#64])
 - **Copy with citations** and **Copy for a new Google Doc** copy an equation as its TeX, such as `$\frac{a}{b}$`, instead of its loose symbols (`ab`). A list item with no text, or one that starts with code, now counts in a numbered list. Tasks keep their checkboxes (☑ or ☐), footnotes no longer end in a stray arrow, and email links stay links in Google Docs. ([#60])
 - Opening a note with no network no longer flashes a red "Could not reach Zotero" error before the saved short references appear. While Zite is still reading its saved copy at startup, entries show as loading, for up to 10 seconds. ([#53])

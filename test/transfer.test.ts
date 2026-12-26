@@ -77,9 +77,9 @@ test("document has the four-paragraph header, bibliography and preferences", () 
   });
   const paras = [...html.matchAll(/<p>(.*?)<\/p>/g)].map((m) => m[1]);
   assert.equal(paras[0], "ZOTERO_TRANSFER_DOCUMENT");
-  assert.equal(paras[1], " ");
+  assert.equal(paras[1], "&nbsp;");
   assert.match(paras[2], /Zotero → Refresh/);
-  assert.equal(paras[3], " ");
+  assert.equal(paras[3], "&nbsp;");
   assert.equal(paras[4], "Body");
   assert.doesNotMatch(html, /<title/);
   assert.match(html, /<h2>Works cited<\/h2><p><a href="https:\/\/www\.zotero\.org\/google-docs\/\?">BIBL \{&quot;uncited&quot;:\[\],&quot;omitted&quot;:\[\],&quot;custom&quot;:\[\]\} CSL_BIBLIOGRAPHY<\/a><\/p>/);
