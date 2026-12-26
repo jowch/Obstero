@@ -21,6 +21,8 @@ const BUDGET_MS = {
   openReading: 8000,
   /** One keystroke in that note: the editor's synchronous update, median of 40 */
   keystroke: 50,
+  /** The same with callouts on screen, through the editor's measuring, when Zite checks them */
+  keystrokeCallouts: 50,
   /** One picker search over the whole library (3,000+ items), median of 60 */
   search: 15,
 };
@@ -65,9 +67,9 @@ describe("Performance", function () {
     expect(fakeZotero().count(formatted)).toBe(0);
   });
 
-  it("types without redrawing citations or asking Zotero", async function () {
-    fakeZotero().requests = [];
-    const result = await browser.executeObsidian(async ({ app, obsidian }, sel) => {
+  /** Types in the middle of the open note. With `measure`, the time includes the editor's measuring that follows. */
+  const type = (measure: boolean) =>
+    browser.executeObsidian(async ({ app, obsidian }, sel, measure) => {
       const view = app.workspace.getActiveViewOfType(obsidian.MarkdownView)!;
       const editor = view.editor;
       // Mid-note, in prose between citations, scrolled into view: live preview only draws what shows.
@@ -88,6 +90,7 @@ describe("Performance", function () {
       for (let i = 0; i < 40; i++) {
         const t = performance.now();
         editor.replaceRange("x", editor.getCursor());
+        if (measure) (editor as any).cm.measure();
         times.push(performance.now() - t);
         // Let the editor draw before the next keystroke, as a typist would.
         await new Promise((resolve) => requestAnimationFrame(resolve));
@@ -95,12 +98,29 @@ describe("Performance", function () {
       observer.disconnect();
       times.sort((a, b) => a - b);
       return { median: times[times.length >> 1], redrawn, drawn };
-    }, VIEW.live);
+    }, VIEW.live, measure);
+
+  it("types without redrawing citations or asking Zotero", async function () {
+    fakeZotero().requests = [];
+    const result = await type(false);
     record("Keystroke in long note, median (ms)", result.median, BUDGET_MS.keystroke);
     // Citations around the cursor are on screen, so a redraw would be seen.
     expect(result.drawn).toBeGreaterThan(10);
     expect(result.redrawn).toBe(0);
     expect(result.median).toBeLessThan(BUDGET_MS.keystroke);
+    expect(fakeZotero().requests).toHaveLength(0);
+  });
+
+  it("types near callouts without redrawing the citations in them", async function () {
+    await obsidianPage.write("Large with callouts.md", largeNote(PARAGRAPHS, DISTINCT, true));
+    await openNote("Large with callouts.md", "live");
+    fakeZotero().requests = [];
+    const result = await type(true);
+    record("Keystroke near callouts in long note, median (ms)", result.median, BUDGET_MS.keystrokeCallouts);
+    const inCallouts = await browser.execute((sel) => document.querySelectorAll(`${sel} .cm-callout .zite-cite`).length, VIEW.live);
+    expect(inCallouts).toBeGreaterThan(5);
+    expect(result.redrawn).toBe(0);
+    expect(result.median).toBeLessThan(BUDGET_MS.keystrokeCallouts);
     expect(fakeZotero().requests).toHaveLength(0);
   });
 
