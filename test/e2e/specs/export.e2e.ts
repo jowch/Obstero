@@ -6,9 +6,13 @@ import { addEmbeds, notices, resetAll } from "../helpers.ts";
 /** Runs the command and returns the files inside the Word document it saves at path. */
 async function exportTo(path: string): Promise<Record<string, string>> {
   await browser.executeObsidianCommand("zite:export-word");
-  await browser.waitUntil(async () => (await notices()).includes(`Saved ${path}`), {
+  await browser.waitUntil(async () => (await notices()).includes(`Saved ${path}.`), {
     timeoutMsg: `Zite never said it saved ${path}`,
   });
+  return readDocx(path);
+}
+
+async function readDocx(path: string): Promise<Record<string, string>> {
   const base64 = await browser.executeObsidian(
     async ({ app, obsidian }, path) => obsidian.arrayBufferToBase64(await app.vault.adapter.readBinary(path)),
     path,
@@ -91,7 +95,7 @@ describe("Export to Word", function () {
     expect(text).toBe("One two three four end.|a |bold| link|After.");
   });
 
-  it("opens the share sheet on a phone, where Obsidian's file list hides Word files", async function () {
+  it("opens the share sheet on a phone, and leaves no copy among the notes", async function () {
     // Stands in for the mobile app: its share sheet is native, so this checks only that Zite asks for it.
     const share = (method: string) => browser.executeObsidian(({ app, obsidian }, method) => {
       const w = window as any;
@@ -101,16 +105,32 @@ describe("Export to Word", function () {
         (app as any)[name] = name === method ? (path: string) => w.shared.push(path) : undefined;
       }
     }, method);
-    const shared = () => browser.execute(() => (window as any).shared as string[]);
+    const folder = ".obsidian/plugins/zite/export";
+    const exportAndShare = async (name: string) => {
+      await browser.executeObsidianCommand("zite:export-word");
+      await browser.waitUntil(() => browser.execute(() => (window as any).shared.length > 0));
+      expect(await browser.execute(() => (window as any).shared)).toEqual([`${folder}/${name}`]);
+      expect(await notices()).toContain(`Save or send ${name} from the share sheet.`);
+      expect(await notices()).toContain("In Word on a computer, choose Zotero → Refresh");
+      const { files, notes } = await browser.executeObsidian(async ({ app }, folder) => ({
+        files: (await app.vault.adapter.list(folder)).files,
+        notes: app.vault.getFiles().filter((f) => f.extension === "docx").length,
+      }), folder);
+      // Only the latest export.
+      expect(files).toEqual([`${folder}/${name}`]);
+      expect(notes).toBe(0);
+    };
     try {
       await share("shareOrOpenFile");
-      await exportTo("Exporting.docx");
-      expect(await shared()).toEqual(["Exporting.docx"]);
-      expect(await notices()).toContain("in your vault. Obsidian's file list hides Word files, so save or send it from the share sheet. In Word on a computer, choose Zotero → Refresh");
+      await exportAndShare("Exporting.docx");
+      expect(Object.keys(await readDocx(`${folder}/Exporting.docx`))).toContain("word/document.xml");
       // Obsidian 1.15's name for it.
       await share("openWithDefaultApp");
-      await exportTo("Exporting 1.docx");
-      expect(await shared()).toEqual(["Exporting 1.docx"]);
+      await obsidianPage.openFile("Copying.md");
+      await exportAndShare("Copying.docx");
+      // With neither, the file goes beside the note as on a computer.
+      await share("");
+      expect(Object.keys(await exportTo("Copying.docx"))).toContain("word/document.xml");
     } finally {
       await browser.executeObsidian(({ app, obsidian }) => {
         (obsidian.Platform as any).isMobileApp = false;

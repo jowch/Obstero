@@ -600,18 +600,23 @@ export default class ZitePlugin extends Plugin {
   private async exportWord(file: TFile): Promise<void> {
     const notice = new Notice("Exporting to Word…", 0);
     try {
-      const result = await exportToWord(this.app, file, this.cache, this.exportOptions());
+      // On a phone or tablet a copy in the vault would pile up unseen: Obsidian's file list hides Word files.
+      const share = Platform.isMobileApp ? shareMethod(this.app) : undefined;
+      const folder = `${this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}`}/export`;
+      const result = await exportToWord(this.app, file, this.cache, this.exportOptions(), share && folder);
       notice.hide();
+      let msg = share
+        ? `Save or send ${file.basename}.docx from the share sheet. Zite keeps no copy in your notes, so export again if you need another. `
+        : `Saved ${result.path}. `;
       // Zotero's Word plugin runs only on computers.
-      let msg = Platform.isMobileApp
-        ? `Saved ${result.path} in your vault. Obsidian's file list hides Word files, so save or send it from the share sheet. In Word on a computer, `
-        : `Saved ${result.path}. Open it in Word, then `;
+      msg += Platform.isMobileApp ? "In Word on a computer, " : "Open it in Word, then ";
       msg += `choose Zotero → Refresh to format the citations${this.settings.exportBibliography ? " and add the bibliography" : ""}.`;
       msg += leftOutNote(result.missing);
       msg += withoutPageNote(result.withoutPage);
       msg += mediaNote(result.leftOut, "in Word");
       new Notice(msg, 15000);
-      showExport(this.app, result.path);
+      if (share) share(result.path);
+      else (this.app as unknown as { showInFolder?: (path: string) => void }).showInFolder?.(result.path);
     } catch (e) {
       notice.hide();
       new Notice(`Export failed: ${e instanceof Error ? e.message : String(e)}`, 10000);
@@ -773,16 +778,11 @@ export default class ZitePlugin extends Plugin {
   }
 }
 
-/**
- * Shows an exported file in the system's file manager, or opens the share sheet on a phone or
- * tablet, where Obsidian's own file list hides it. None of these is part of Obsidian's public API.
- */
-function showExport(app: App, path: string): void {
-  type Show = ((path: string) => unknown) | undefined;
-  const { showInFolder, shareOrOpenFile, openWithDefaultApp } = app as unknown as Record<string, Show>;
+/** Opens the share sheet for a file, as Obsidian's own Share menu item does. Not part of its public API. */
+function shareMethod(app: App): ((path: string) => void) | undefined {
+  const api = app as unknown as Record<string, ((path: string) => void) | undefined>;
   // Before Obsidian 1.16 there was no shareOrOpenFile, and Share called openWithDefaultApp.
-  const show = Platform.isMobileApp ? (shareOrOpenFile ?? openWithDefaultApp) : showInFolder;
-  show?.call(app, path);
+  return (api.shareOrOpenFile ?? api.openWithDefaultApp)?.bind(app);
 }
 
 /** Names the citations that a copy or export left out, if any. */
