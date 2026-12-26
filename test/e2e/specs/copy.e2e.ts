@@ -213,6 +213,8 @@ describe("Copy with citations", function () {
     expect(html).not.toContain("of 0");
 
     await browser.execute(() => document.querySelectorAll(".notice").forEach((el) => el.remove()));
+    // A fresh click: pasting above can outlast the last one.
+    await $(".workspace-leaf.mod-active .cm-content").click();
     await browser.executeObsidianCommand("zite:copy-google-docs-new-doc");
     await waitForCopied();
     expect(await notices()).toContain("1 web page, 3 images. Add what you need after pasting.");
