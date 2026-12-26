@@ -138,3 +138,36 @@ export async function withPlugin<T>(fn: string, ...args: unknown[]): Promise<T> 
     args,
   ) as Promise<T>;
 }
+
+/** The text of the notices showing. */
+export const notices = () =>
+  browser.execute(() => [...document.querySelectorAll(".notice")].map((el) => el.textContent ?? "").join("\n"));
+
+/** Opens Embeds.md: images, PDFs, audio, video and a web page, among text that a copy or export keeps. */
+export async function addEmbeds(): Promise<void> {
+  await browser.executeObsidian(async ({ app, obsidian }) => {
+    const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    // Obsidian picks an embed by its extension, so the files needn't be real ones.
+    for (const name of ["dot.png", "paper.pdf", "talk.mp3", "clip.mp4"]) {
+      if (!app.vault.getFileByPath(name)) await app.vault.createBinary(name, obsidian.base64ToArrayBuffer(png));
+    }
+    const note = `One ![[dot.png]] two ![a dot](dot.png) three ![](data:image/png;base64,${png}) four [![](dot.png)](Draft.md) end.
+
+[a **bold** link](Draft.md)
+
+![[paper.pdf]]
+
+![](paper.pdf)
+
+![[talk.mp3]]
+
+![[clip.mp4]]
+
+<iframe src="http://localhost:1/"></iframe>
+
+After.
+`;
+    if (!app.vault.getFileByPath("Embeds.md")) await app.vault.create("Embeds.md", note);
+  });
+  await obsidianPage.openFile("Embeds.md");
+}
