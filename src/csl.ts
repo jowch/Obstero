@@ -129,13 +129,25 @@ export function shortReference(csl: CslItem): string {
   return [authors, title, source].filter(Boolean).map(sentence).join(" ") || "Untitled.";
 }
 
+function decoded(text: string): string {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+}
+
 /**
  * Where the bibliography's "Article" link goes: the DOI resolver when the item has a DOI, else its
  * URL if that is http(s), else nowhere. The title is the full DOI or URL, shown on hover.
  */
 export function articleLink(csl: CslItem): { href: string; title: string } | null {
-  const doi = csl.DOI?.trim().replace(/^(?:doi:\s*|https?:\/\/(?:dx\.)?doi\.org\/)/i, "");
-  if (doi) return { href: `https://doi.org/${encodeURI(doi)}`, title: `doi:${doi}` };
+  const raw = csl.DOI?.trim() ?? "";
+  const bare = raw.replace(/^(?:doi:\s*|https?:\/\/(?:www\.|dx\.)?doi\.org\/)/i, "");
+  // A DOI saved as a web address may be percent-encoded, and a "?" or "#" that isn't ends it.
+  const doi = /^https?:/i.test(raw) ? decoded(bare.replace(/[?#].*$/, "")) : bare;
+  // Old DOIs can hold "#" and "?", which encodeURI leaves alone.
+  if (doi) return { href: `https://doi.org/${encodeURI(doi).replace(/[?#]/g, encodeURIComponent)}`, title: `doi:${doi}` };
   const url = csl.URL?.trim();
   if (url && /^https?:\/\//i.test(url)) return { href: url, title: url };
   return null;

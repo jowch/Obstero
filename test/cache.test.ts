@@ -361,3 +361,28 @@ test("refreshFailed(true) redraws only failed items whose saved reference change
   cache.refreshFailed(true);
   assert.deepEqual(redrawn, [["user/AAAAAAAA"]]);
 });
+
+test("an item edited again while its recheck is out is asked for once more", async () => {
+  const src = new FakeSource();
+  const cache = new ItemCache(src, 30);
+  const a = ref("AAAAAAAA");
+  cache.request([a]);
+  mock.timers.tick(30);
+  src.calls[0].resolve(answer(["AAAAAAAA"], "s1"));
+  await flushMicrotasks();
+  cache.recheck([a], () => false);
+  mock.timers.tick(30);
+  cache.recheck([a], () => false);
+  mock.timers.tick(30);
+  assert.equal(src.calls.length, 2, "one request at a time");
+  // From before the second edit
+  src.calls[1].resolve(answer(["AAAAAAAA"], "s2"));
+  await flushMicrotasks();
+  mock.timers.tick(30);
+  assert.equal(src.calls.length, 3);
+  src.calls[2].resolve(answer(["AAAAAAAA"], "s3"));
+  await flushMicrotasks();
+  mock.timers.tick(30);
+  assert.equal(cache.get(a)?.bibHtml, "s3:AAAAAAAA");
+  assert.equal(src.calls.length, 3, "and not again after that");
+});

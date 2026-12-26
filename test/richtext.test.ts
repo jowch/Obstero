@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
 import { highlightRuns, parseRichText, plainRichText } from "../src/richtext.ts";
 import { linkText } from "../src/csl.ts";
 import { matchRanges, search, toEntry } from "../src/search.ts";
@@ -126,4 +127,11 @@ test("inserted link text never holds tags, but keeps literal angle brackets", ()
     linkText({ id: "x", author: [{ family: "Lee" }], "container-title": "<i>Nature</i>", issued: { "date-parts": [[2019]] } }),
     "Lee, Nature, 2019",
   );
+});
+
+test("no source file uses a regex lookbehind, which iOS before 16.4 can't read", () => {
+  const src = new URL("../src/", import.meta.url);
+  for (const file of readdirSync(src)) {
+    assert.doesNotMatch(readFileSync(new URL(file, src), "utf8"), /\(\?<[=!]/, file);
+  }
 });
