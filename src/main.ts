@@ -18,9 +18,8 @@ import type { EditorView } from "@codemirror/view";
 import { type CitationIndex, citationLinkAt, indexCitations, itemId, lastContentLine } from "./citations.ts";
 import { ItemCache } from "./cache.ts";
 import type { AnnotationInfo } from "./annotations.ts";
-import { copyItemKey } from "./copy.ts";
+import { copyItemKey, copyNote } from "./copy.ts";
 import { CITATION_FORMATS, type CitationFormat, isCitationFormat } from "./display.ts";
-import { CopyRefusedError, copyTypes, writeHtml } from "./clipboard.ts";
 import { SLICE_MIME } from "./docsclip.ts";
 import { type DocsClipResult, EXPORT_CLASS, type ExportOptions, type LeftOut, buildDocsClip, buildTransferDocument, exportToWord } from "./export.ts";
 import { ZoteroCache } from "./zoterocache.ts";
@@ -631,7 +630,6 @@ export default class ZitePlugin extends Plugin {
     const notice = new Notice("Copying for Google Docs…", 0);
     try {
       const result = await buildTransferDocument(this.app, file, this.cache, this.exportOptions());
-      await writeHtml(result.html, result.text);
       notice.hide();
       // Zotero converts the transfer format only when it opens the Doc: anywhere else it stays raw text.
       let msg =
@@ -640,7 +638,7 @@ export default class ZitePlugin extends Plugin {
       msg += leftOutNote(result.missing);
       msg += withoutPageNote(result.withoutPage);
       msg += mediaNote(result.leftOut, "after pasting");
-      new Notice(msg, 15000);
+      copyNote({ "text/plain": result.text, "text/html": result.html }, () => new Notice(msg, 15000));
     } catch (e) {
       notice.hide();
       new Notice(`Copy failed: ${e instanceof Error ? e.message : String(e)}`, 10000);
@@ -709,33 +707,7 @@ export default class ZitePlugin extends Plugin {
         15000,
       );
     };
-    try {
-      copyTypes(data);
-      await finish();
-    } catch (e) {
-      if (!(e instanceof CopyRefusedError)) {
-        new Notice(`Copy failed: ${e instanceof Error ? e.message : String(e)}`, 10000);
-        return;
-      }
-      // The browser only lets a page write the clipboard right after a keypress or click, and
-      // waiting on Zotero can outlast that. A click on this button is a fresh one.
-      const fragment = createFragment((f) => {
-        f.createDiv({ text: "Your note is ready to paste." });
-        const button = f.createEl("button", { text: "Copy", cls: "mod-cta" });
-        button.addEventListener("click", (event) => {
-          event.stopPropagation();
-          try {
-            copyTypes(data);
-          } catch (err) {
-            new Notice(`Copy failed: ${err instanceof Error ? err.message : String(err)}`, 10000);
-            return;
-          }
-          notice.hide();
-          void finish();
-        });
-      });
-      const notice = new Notice(fragment, 0);
-    }
+    copyNote(data, () => void finish());
   }
 
   async loadSettings(): Promise<void> {
