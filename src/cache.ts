@@ -21,6 +21,8 @@ export class ItemCache<T = ZoteroItem> {
   private missing = new Map<string, ItemRef>();
   /** Loaded and missing items to ask for again (see recheck); they stay as they are until the answer */
   private stale = new Set<string>();
+  /** Items edited while a request for them was out, whose answer may be from before the edit */
+  private editedWhilePending = new Set<string>();
   /** Items whose fetch failed, with the error, held until retryFailed() or clear() */
   private failed = new Map<
     string,
@@ -161,6 +163,7 @@ export class ItemCache<T = ZoteroItem> {
     for (const ref of refs) {
       const id = itemId(ref);
       this.stale.add(id);
+      if (this.pending.has(id)) this.editedWhilePending.add(id);
       // An earlier recheck that Zotero refused doesn't hold back this one: there's something new to get.
       this.failed.delete(id);
       this.retriedRefused.delete(id);
@@ -174,6 +177,7 @@ export class ItemCache<T = ZoteroItem> {
     this.items.clear();
     this.missing.clear();
     this.stale.clear();
+    this.editedWhilePending.clear();
     this.failed.clear();
     this.retriedRefused.clear();
     this.pending.clear();
@@ -232,12 +236,14 @@ export class ItemCache<T = ZoteroItem> {
 
   private store(refs: ItemRef[], got: Map<string, T>): void {
     const ids = new Set<string>();
+    const again: ItemRef[] = [];
     for (const ref of refs) {
       const id = itemId(ref);
       this.pending.delete(id);
       this.failed.delete(id);
       this.retriedRefused.delete(id);
-      this.stale.delete(id);
+      if (this.editedWhilePending.delete(id)) again.push(ref);
+      else this.stale.delete(id);
       const item = got.get(id);
       // Still missing: nothing to redraw.
       if (!item && this.missing.has(id)) continue;
@@ -250,6 +256,7 @@ export class ItemCache<T = ZoteroItem> {
         this.missing.set(id, ref);
       }
     }
+    if (again.length) this.request(again);
     if (ids.size) this.notify(ids);
   }
 
@@ -309,6 +316,7 @@ export class ItemCache<T = ZoteroItem> {
       const id = itemId(ref);
       ids.add(id);
       this.pending.delete(id);
+      this.editedWhilePending.delete(id);
       this.failed.set(id, { ref, error, unavailable, unreachable, saved: this.savedText(ref) });
     }
     this.notify(ids);

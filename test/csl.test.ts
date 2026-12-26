@@ -50,9 +50,22 @@ test("article link goes to the DOI resolver and keeps the full DOI as its title"
 });
 
 test("article link strips a doi: or resolver prefix that was stored in the DOI field", () => {
-  for (const DOI of ["doi:10.1/abc", " https://doi.org/10.1/abc ", "http://dx.doi.org/10.1/abc"]) {
+  for (const DOI of ["doi:10.1/abc", " https://doi.org/10.1/abc ", "http://dx.doi.org/10.1/abc", "https://www.doi.org/10.1/abc"]) {
     assert.deepEqual(articleLink({ id: "x", DOI }), { href: "https://doi.org/10.1/abc", title: "doi:10.1/abc" });
   }
+});
+
+test("article link keeps every character of the DOI, encoded once", () => {
+  const DOI = "10.1002/(SICI)1521-3773(19980420)37:7<988::AID-ANIE988>3.0.CO;2-#";
+  const link = {
+    href: "https://doi.org/10.1002/(SICI)1521-3773(19980420)37:7%3C988::AID-ANIE988%3E3.0.CO;2-%23",
+    title: `doi:${DOI}`,
+  };
+  assert.deepEqual(articleLink({ id: "x", DOI }), link);
+  assert.deepEqual(articleLink({ id: "x", DOI: `https://doi.org/${encodeURIComponent(DOI)}` }), link);
+  // Not valid percent-encoding: taken as it is.
+  assert.equal(articleLink({ id: "x", DOI: "https://doi.org/10.1/50%" })?.href, "https://doi.org/10.1/50%25");
+  assert.equal(articleLink({ id: "x", DOI: "https://doi.org/10.1/abc?utm_source=x#top" })?.href, "https://doi.org/10.1/abc");
 });
 
 test("article link falls back to an http(s) URL, and is absent otherwise", () => {

@@ -50,7 +50,8 @@ function tidy(raw: string): string {
   return raw
     .replace(new RegExp(`(<su[bp]\\b[^<>]*>)${LAYOUT}`, "gi"), "$1")
     .replace(new RegExp(`${LAYOUT}(</su[bp]>)`, "gi"), "$1")
-    .replace(new RegExp(`(?<=[^\\s>]|</(?:i|b|em|strong|span)>)${LAYOUT}(?=<sub\\b)`, "gi"), "")
+    // No lookbehind anywhere in Zite: iOS before 16.4 can't read one, and Obsidian runs on iOS 15.
+    .replace(new RegExp(`([^\\s>]|</(?:i|b|em|strong|span)>)${LAYOUT}(?=<sub\\b)`, "gi"), "$1")
     .replace(new RegExp(`(</su[bp]>)${LAYOUT}(?=[-–—,.;:!?)\\]])`, "gi"), "$1");
 }
 

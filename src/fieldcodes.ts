@@ -52,11 +52,6 @@ export function wordField(code: string, label: string): string {
   );
 }
 
-export function stripFrontmatter(text: string): string {
-  const m = /^---\r?\n[\s\S]*?\r?\n---[ \t]*(\r?\n|$)/.exec(text);
-  return m ? text.slice(m[0].length) : text;
-}
-
 export interface Tokenized {
   /** The note with each citation replaced by a plain-text token */
   markdown: string;
@@ -71,7 +66,9 @@ export interface Tokenized {
 export const TOKEN_RE = /ZITECITE(\d+)X/g;
 
 /**
- * Swaps citations for tokens that survive Markdown rendering; citations with no items are dropped.
+ * Swaps citations for tokens that survive Markdown rendering. A citation with no items gets one too,
+ * with no code, so that the Markdown around it still means the same: without it, "- [Lee](…): text"
+ * would be no list item. dropEmptyTokens takes it out of the rendered text.
  * getPage gives a link's page, from its annotation, when page numbers are on. Within a citation each
  * item is cited once, with its pages joined ("3, 7"), as the note shows it.
  */
@@ -105,12 +102,14 @@ export function tokenizeCitations(
     const locators = [...cited.values()].map((c) => c.pages.filter(Boolean).join(", ") || undefined);
     codes[i] = items.length ? citationCode(items, undefined, locators) : "";
     labels[i] = `(${[...new Set(group.links.filter((l) => getItem(l.item)).map((l) => l.text))].join("; ")})`;
-    const token = items.length ? `ZITECITE${i}X` : "";
-    // A citation with nothing left to cite also drops the space before it.
-    const from = items.length ? group.from : group.from - /[ \t]*$/.exec(md.slice(0, group.from))![0].length;
-    md = md.slice(0, from) + token + md.slice(group.to);
+    md = `${md.slice(0, group.from)}ZITECITE${i}X${md.slice(group.to)}`;
   }
   return { markdown: md, codes, labels, missing: [...new Set(missing)] };
+}
+
+/** Takes the tokens of citations with nothing to cite out of rendered text, each with the space before it. */
+export function dropEmptyTokens(text: string, codes: string[]): string {
+  return text.replace(/[ \t]*ZITECITE(\d+)X/g, (token, n) => (codes[Number(n)] ? token : ""));
 }
 
 export const BIBLIOGRAPHY_CODE = 'BIBL {"uncited":[],"omitted":[],"custom":[]} CSL_BIBLIOGRAPHY';
