@@ -474,7 +474,8 @@ export function processReadingSection(
 function inTableCell(state: EditorState): boolean {
   // Not part of the public API, but present: the CodeMirror view of the note's own editor.
   const note = (state.field(editorInfoField, false)?.editor as { cm?: EditorView } | undefined)?.cm;
-  return note !== undefined && note !== state.field(editorEditorField, false);
+  const own = state.field(editorEditorField, false);
+  return !!note && !!own && note !== own;
 }
 
 /**

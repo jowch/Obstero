@@ -175,6 +175,33 @@ describe("Rendering citations", function () {
     expect(await drawnInCell()).toBe(0);
   });
 
+  it("numbers citations in a canvas card being edited, each with an editor of its own", async function () {
+    await browser.executeObsidian(async ({ app }) => {
+      const text = await app.vault.adapter.read("Callouts.md");
+      const card = { x: 0, y: 0, width: 500, height: 400 };
+      const nodes = [{ id: "text", type: "text", text, ...card }, { id: "file", type: "file", file: "Callouts.md", ...card, x: 600 }];
+      const file = await app.vault.create("Cards.canvas", JSON.stringify({ nodes, edges: [] }));
+      await app.workspace.getLeaf("tab").openFile(file);
+    });
+    for (const id of ["text", "file"]) {
+      /** Edits the card once Obsidian has loaded it, which it does when the card is in view, and reads its numbers. */
+      const numbers = () =>
+        browser.executeObsidian(({ app }, id) => {
+          const canvas = (app.workspace.getLeavesOfType("canvas")[0].view as any).canvas;
+          const card = canvas.nodes.get(id);
+          if (!card.isEditing) {
+            canvas.zoomToBbox(card.getBBox());
+            canvas.selectOnly(card);
+            card.startEditing();
+          }
+          // The card is in a frame of its own, so look from its editor.
+          const drawn: HTMLElement | undefined = card.child?.editor?.cm?.contentDOM;
+          return drawn ? [...drawn.querySelectorAll(".zite-cite")].map((el) => el.textContent).join() : "";
+        }, id);
+      await browser.waitUntil(async () => (await numbers()) === "[1],[2],[3],[2]", { interval: 300, timeoutMsg: `the ${id} card never showed its numbers` });
+    }
+  });
+
   it("gives each citation the full reference as its tooltip", async function () {
     await openNote("Citations.md", "live");
     // Obsidian draws the tooltip from aria-label; whether its own hover code shows it is Obsidian's job.
