@@ -108,7 +108,7 @@ Links separated only by spaces form one citation, such as `[1, 2]`. Right-click 
 - Zotero needs to be open, unless you add a Zotero API key so Zite can read your synced library from zotero.org. Without either, citations still show their numbers, and hover cards and the bibliography show short references saved on this device until Zotero is back.
 - On a phone or tablet, Zite reads only from zotero.org. Image highlights show only on desktop. Tried on iPhone; not yet on Android, and Copy with citations hasn't been tried on mobile.
 - Obsidian's **Export to PDF** prints citations as their link text, with no numbers or bibliography. Copy with citations into a document instead.
-- So far tested only on macOS. See Known limitations for what should work elsewhere.
+- Used day to day only on macOS. CI also runs it on Linux and Windows. See Known limitations for what should work elsewhere.
 
 See [Known limitations](https://github.com/jowch/Zite/blob/main/docs/known-limitations.md) for more, mostly about highlights and pasting into Google Docs.
 
