@@ -68,10 +68,10 @@ describe("Performance", function () {
   });
 
   /**
-   * Types in the middle of the open note. With `callouts`, the time includes the editor's measuring that
-   * follows, and only citations drawn again in a callout that stayed count as redrawn: when a keystroke is
-   * slow, Obsidian's parser can stop short of the end of the screen, and Obsidian then shows the callouts
-   * past that point as text until the next keystroke, with or without Zite.
+   * Types in the middle of the open note, and counts what is drawn again. With `callouts`, the time includes
+   * the editor's measuring that follows, and callouts that Obsidian drops don't count: when a keystroke is
+   * slow, its parser can stop short of the end of the screen, and the callouts past that point turn into
+   * text until the next keystroke, with or without Zite.
    */
   const type = (callouts: boolean) =>
     browser.executeObsidian(async ({ app, obsidian }, sel, callouts) => {
@@ -86,14 +86,19 @@ describe("Performance", function () {
       const stayed = new WeakSet<Element>();
       const noteCallouts = () => document.querySelectorAll(`${sel} .cm-callout:has(.zite-cite)`).forEach((el) => stayed.add(el));
       noteCallouts();
+      const all = (nodes: NodeList, selector: string) =>
+        [...nodes].flatMap((n) => (n instanceof HTMLElement ? [...(n.matches(selector) ? [n] : []), ...n.querySelectorAll(selector)] : []));
       let redrawn = 0;
       const observer = new MutationObserver((records) => {
+        // A callout replaced at once was rebuilt. One that Obsidian dropped is text for a keystroke first.
+        const replaced = records.some((r) => all(r.removedNodes, ".cm-callout").some((el) => stayed.has(el)));
         for (const r of records) {
-          const callout = (r.target as HTMLElement).closest(".cm-callout");
-          if (callouts && !(callout && stayed.has(callout))) continue;
-          r.addedNodes.forEach((n) => {
-            if (n instanceof HTMLElement && (n.matches(".zite-cite, .zite-bibliography") || n.querySelector(".zite-cite, .zite-bibliography"))) redrawn++;
-          });
+          if (replaced) redrawn += all(r.addedNodes, ".cm-callout").length;
+          for (const el of all(r.addedNodes, ".zite-cite, .zite-bibliography")) {
+            const callout = el.closest(".cm-callout");
+            const dropped = callout ? !stayed.has(callout) : el.closest(".cm-line")?.textContent?.includes("[!note]");
+            if (!callouts || !dropped) redrawn++;
+          }
         }
       });
       observer.observe(document.querySelector(sel)!, { childList: true, subtree: true });
