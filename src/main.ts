@@ -22,7 +22,7 @@ import { copyItemKey } from "./copy.ts";
 import { CITATION_FORMATS, type CitationFormat, isCitationFormat } from "./display.ts";
 import { CopyRefusedError, copyTypes, writeHtml } from "./clipboard.ts";
 import { SLICE_MIME } from "./docsclip.ts";
-import { type DocsClipResult, EXPORT_CLASS, type ExportOptions, buildDocsClip, buildTransferDocument, exportToWord } from "./export.ts";
+import { type DocsClipResult, EXPORT_CLASS, type ExportOptions, type LeftOut, buildDocsClip, buildTransferDocument, exportToWord } from "./export.ts";
 import { ZoteroCache } from "./zoterocache.ts";
 import { shortReference } from "./csl.ts";
 import { idbStore } from "./idbstore.ts";
@@ -607,7 +607,7 @@ export default class ZitePlugin extends Plugin {
         `to format the citations${this.settings.exportBibliography ? " and add the bibliography" : ""}.`;
       msg += leftOutNote(result.missing);
       msg += withoutPageNote(result.withoutPage);
-      msg += imagesNote(result.images);
+      msg += mediaNote(result.leftOut, "in Word");
       new Notice(msg, 15000);
       const showInFolder = (this.app as unknown as { showInFolder?: (p: string) => void }).showInFolder;
       showInFolder?.call(this.app, result.path);
@@ -639,6 +639,7 @@ export default class ZitePlugin extends Plugin {
         `To use it in another Doc, copy the converted text from there; Zotero keeps the citations live.`;
       msg += leftOutNote(result.missing);
       msg += withoutPageNote(result.withoutPage);
+      msg += mediaNote(result.leftOut, "after pasting");
       new Notice(msg, 15000);
     } catch (e) {
       notice.hide();
@@ -667,6 +668,8 @@ export default class ZitePlugin extends Plugin {
       `then choose Zotero → Refresh to format and number the citations.`;
     msg += leftOutNote(result.missing);
     msg += withoutPageNote(result.withoutPage);
+    msg += mediaNote(result.leftOut, "after pasting");
+    if (result.webImages) msg += `\n\nImages from the web paste into Word, but not into Google Docs (${result.webImages} in this note).`;
     // Safari and Firefox can't read Docs' slice from Chromium's copy, so on macOS add the entries they read. The
     // clipboard is rewritten while that runs, so say "Copied" only once it's done.
     const addForOtherBrowsers = async (): Promise<boolean> => {
@@ -783,10 +786,11 @@ function withoutPageNote(n: number): string {
     : `\n\n${n} citations of highlights went out without their page (highlight not found in Zotero, or it has no page).`;
 }
 
-/** Says how many images an export to Word left out, if any. */
-function imagesNote(n: number): string {
-  if (!n) return "";
-  return n === 1 ? "\n\n1 image left out: insert it in Word." : `\n\n${n} images left out: insert them in Word.`;
+/** Says how many images and other embeds a copy or export left out, if any. */
+function mediaNote(leftOut: LeftOut, where: string): string {
+  const counts = Object.entries(leftOut).map(([kind, n]) => `${n} ${kind}${n === 1 ? "" : "s"}`);
+  if (!counts.length) return "";
+  return `\n\nNot included: ${counts.join(", ")}. Add what you need ${where}.`;
 }
 
 function isLastSection(info: { text: string; lineEnd: number }): boolean {
