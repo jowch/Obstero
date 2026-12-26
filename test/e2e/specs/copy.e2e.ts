@@ -320,7 +320,8 @@ describe("Copy buttons on bibliography entries", function () {
     if (process.platform !== "darwin") this.skip();
     expect(await copyTypesIn("webkit", { "text/plain": "Nature 171", "text/html": "<i>Nature</i> <b>171</b>" })).toMatchObject({
       "text/plain": "Nature 171",
-      "text/html": expect.stringContaining("<i>Nature</i> <b>171</b>"),
+      // WebKit adds inline styles to the tags when another page reads them.
+      "text/html": expect.stringMatching(/<i\b[^>]*>Nature<\/i>.*<b\b[^>]*>171<\/b>/s),
     });
   });
 
