@@ -86,6 +86,8 @@ export class ZoteroClient {
   private noteStyles = new Map<string, Promise<boolean | null>>();
   /** The style last used to format an item, which the app therefore has */
   private usedStyle: string | null = null;
+  /** The request now trying a style for the first time, which other fetches wait for */
+  private firstUse: Promise<Map<string, ZoteroItem>> | null = null;
 
   constructor(private options: ClientOptions) {
     const ping = { limit: "1" };
@@ -572,13 +574,24 @@ export class ZoteroClient {
     const out = new Map<string, ZoteroItem>();
     let rest = refs;
     // Zotero 10 formats a request's items all at once, and each downloads and installs a style Zotero
-    // doesn't have. Those installs break each other and the request fails, so one item goes first.
-    while (rest.length > 1 && this.usedStyle !== style && this.target() === "local") {
-      const first = await this.fetchFormatted(rest.slice(0, 1), style);
+    // doesn't have. Those installs break each other and the request fails, as do those of two requests
+    // at once, so one item goes first and everything else waits for it.
+    while (rest.length && this.usedStyle !== style && this.target() === "local") {
+      if (this.firstUse) {
+        // Its own caller reports a failure; this one then tries for itself.
+        await this.firstUse.catch(() => null);
+        continue;
+      }
+      this.firstUse = this.fetchFormatted(rest.slice(0, 1), style);
+      try {
+        const first = await this.firstUse;
+        // An item Zotero doesn't have needed no style: try the next.
+        if (first.size) this.usedStyle = style;
+        first.forEach((item, id) => out.set(id, item));
+      } finally {
+        this.firstUse = null;
+      }
       rest = rest.slice(1);
-      // An item Zotero doesn't have needed no style: try the next.
-      if (first.size) this.usedStyle = style;
-      first.forEach((item, id) => out.set(id, item));
     }
     if (rest.length) (await this.fetchFormatted(rest, style)).forEach((item, id) => out.set(id, item));
     return out;
