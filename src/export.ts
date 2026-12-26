@@ -43,7 +43,7 @@ function removeMedia(root: HTMLElement): LeftOut {
   };
   for (const [kind, selector] of Object.entries(EMBEDS)) remove(kind as keyof LeftOut, Array.from(root.querySelectorAll(selector)));
   // On Android the vault's own files have http addresses too, at localhost.
-  const fromWeb = (src: string) => /^(https?:(?!\/\/localhost\b)|data:)/i.test(src);
+  const fromWeb = (src: string) => /^(https?:(?!\/\/localhost[:/])|data:)/i.test(src);
   remove("image", Array.from(root.querySelectorAll("img")).filter((img) => !fromWeb(img.src)));
   return leftOut;
 }
