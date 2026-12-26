@@ -19,6 +19,10 @@ export interface LoggedRequest {
 
 export const PORT = 23119;
 
+const BUNDLED_STYLES = ["nature", "ieee", "apa"];
+/** How long downloading a style takes */
+const INSTALL_MS = 300;
+
 export class FakeZotero {
   private server: Server | null = null;
   private items: FixtureItem[] = buildLibrary();
@@ -34,6 +38,9 @@ export class FakeZotero {
   bibDelayMs = 0;
   /** If set, the HTTP status formatted requests are refused with, as for a style Zotero doesn't know */
   bibStatus = 0;
+  /** Styles this Zotero has; it downloads any other the first time it's asked for */
+  styles = new Set(BUNDLED_STYLES);
+  private installing = false;
 
   async start(port = PORT): Promise<void> {
     this.server = createServer((req, res) => void this.handle(req, res));
@@ -65,6 +72,7 @@ export class FakeZotero {
     this.delayMs = 0;
     this.bibDelayMs = 0;
     this.bibStatus = 0;
+    this.styles = new Set(BUNDLED_STYLES);
   }
 
   /** Edits an item's title as a Zotero 10 save would: the item and library versions move on. */
@@ -110,6 +118,7 @@ export class FakeZotero {
       return;
     }
     const answer = this.route(url.pathname, params, req.headers);
+    if (answer.delayMs) await new Promise((r) => setTimeout(r, answer.delayMs));
     entry.status = answer.status;
     res.writeHead(answer.status, {
       "Content-Type": "application/json",
@@ -126,7 +135,7 @@ export class FakeZotero {
     path: string,
     params: Record<string, string>,
     headers: IncomingMessage["headers"],
-  ): { status: number; body?: unknown; headers?: Record<string, string> } {
+  ): { status: number; body?: unknown; headers?: Record<string, string>; delayMs?: number } {
     if (path === "/api/users/0/groups") {
       return { status: 200, body: [{ id: Number(GROUP.id), version: 1, data: { id: Number(GROUP.id), name: GROUP.name } }] };
     }
@@ -170,10 +179,22 @@ export class FakeZotero {
     list = list.slice(start, start + limit);
     const include = new Set((params.include ?? "data").split(","));
     const style = params.style ?? "chicago-note-bibliography";
+    let delayMs = 0;
+    if (include.has("bib") && list.length && !this.styles.has(style)) {
+      // Zotero 10 installs a missing style once per item, all at the same time, and they collide.
+      if (list.length > 1 || this.installing) return { status: 500 };
+      this.installing = true;
+      setTimeout(() => {
+        this.installing = false;
+        this.styles.add(style);
+      }, INSTALL_MS);
+      delayMs = INSTALL_MS;
+    }
     return {
       status: 200,
       body: list.map((i) => this.toApi(i, include, style)),
       headers: { "Total-Results": String(total) },
+      delayMs,
     };
   }
 

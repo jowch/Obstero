@@ -31,6 +31,7 @@ Each pull request that changes what users see or do adds a line under **Unreleas
 - **References** no longer shows each entry's number twice in styles that write it into the reference itself, such as AIP and Nucleic Acids Research ("2. 1. Kim T…"). The **Reference** button no longer copies that number either. ([#71])
 - **Copy with citations** says how many images, PDFs, audio files, videos and web pages it left out. Before, these went missing without a word, and an embedded PDF left the text "of 0" in the copy. ([#64])
 - **Copy with citations** copies an equation as its TeX, such as `$\frac{a}{b}$`, instead of its loose symbols (`ab`). A list item with no text, or one that starts with code, now counts in a numbered list. Tasks keep their checkboxes (☑ or ☐), footnotes no longer end in a stray arrow, and email links stay links in Google Docs. ([#60])
+- Picking a citation style that Zotero doesn't have yet, such as Cell, no longer shows an error and short references in a note that cites several papers. Zotero 10 downloads the style the first time it's used, and Zite now asks for one paper before the rest so that the download can finish. ([#74])
 - Opening a note with no network no longer flashes a red "Could not reach Zotero" error before the saved short references appear. While Zite is still reading its saved copy at startup, entries show as loading, for up to 10 seconds. ([#53])
 - One citation from a group library your Zotero can't read no longer stops **Copy with citations** for the whole note. The rest is copied, and the notice names what was left out. In a long note, references that did load now show even when others fail. ([#57])
 - A paper or highlight that reaches Zotero after you open a note no longer stays "(not found in Zotero)", and edits made in Zotero, such as a corrected title, now reach your notes. Zite looks for changes when you return to Obsidian or open a note. Before, both needed **Reload citations from Zotero**. ([#57])
@@ -173,3 +174,4 @@ These matter only if you installed a development build.
 [#69]: https://github.com/jowch/Zite/pull/69
 [#71]: https://github.com/jowch/Zite/pull/71
 [#72]: https://github.com/jowch/Zite/pull/72
+[#74]: https://github.com/jowch/Zite/pull/74
