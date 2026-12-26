@@ -67,9 +67,14 @@ describe("Performance", function () {
     expect(fakeZotero().count(formatted)).toBe(0);
   });
 
-  /** Types in the middle of the open note. With `measure`, the time includes the editor's measuring that follows. */
-  const type = (measure: boolean) =>
-    browser.executeObsidian(async ({ app, obsidian }, sel, measure) => {
+  /**
+   * Types in the middle of the open note. With `callouts`, the time includes the editor's measuring that
+   * follows, and only citations drawn again in a callout that stayed count as redrawn: when a keystroke is
+   * slow, Obsidian's parser can stop short of the end of the screen, and Obsidian then shows the callouts
+   * past that point as text until the next keystroke, with or without Zite.
+   */
+  const type = (callouts: boolean) =>
+    browser.executeObsidian(async ({ app, obsidian }, sel, callouts) => {
       const view = app.workspace.getActiveViewOfType(obsidian.MarkdownView)!;
       const editor = view.editor;
       // Mid-note, in prose between citations, scrolled into view: live preview only draws what shows.
@@ -77,9 +82,15 @@ describe("Performance", function () {
       editor.scrollIntoView({ from: { line: 100, ch: 0 }, to: { line: 100, ch: 0 } }, true);
       await new Promise((resolve) => setTimeout(resolve, 200));
       const drawn = document.querySelectorAll(`${sel} .zite-cite`).length;
+      // Callouts whose citations were drawn by the end of an earlier keystroke.
+      const stayed = new WeakSet<Element>();
+      const noteCallouts = () => document.querySelectorAll(`${sel} .cm-callout:has(.zite-cite)`).forEach((el) => stayed.add(el));
+      noteCallouts();
       let redrawn = 0;
       const observer = new MutationObserver((records) => {
         for (const r of records) {
+          const callout = (r.target as HTMLElement).closest(".cm-callout");
+          if (callouts && !(callout && stayed.has(callout))) continue;
           r.addedNodes.forEach((n) => {
             if (n instanceof HTMLElement && (n.matches(".zite-cite, .zite-bibliography") || n.querySelector(".zite-cite, .zite-bibliography"))) redrawn++;
           });
@@ -90,15 +101,16 @@ describe("Performance", function () {
       for (let i = 0; i < 40; i++) {
         const t = performance.now();
         editor.replaceRange("x", editor.getCursor());
-        if (measure) (editor as any).cm.measure();
+        if (callouts) (editor as any).cm.measure();
         times.push(performance.now() - t);
         // Let the editor draw before the next keystroke, as a typist would.
         await new Promise((resolve) => requestAnimationFrame(resolve));
+        noteCallouts();
       }
       observer.disconnect();
       times.sort((a, b) => a - b);
       return { median: times[times.length >> 1], redrawn, drawn };
-    }, VIEW.live, measure);
+    }, VIEW.live, callouts);
 
   it("types without redrawing citations or asking Zotero", async function () {
     fakeZotero().requests = [];
