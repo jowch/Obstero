@@ -262,6 +262,32 @@ describe("Rendering citations", function () {
     expect((await entries())[1].text).toMatch(/^Shannon, C\. E\./);
   });
 
+  it("formats a note in a style Zotero has to download first", async function () {
+    await openNote("Citations.md", "live");
+    fakeZotero().requests = [];
+    await withPlugin("setStyle", "cell");
+    await browser.waitUntil(async () => fakeZotero().count((r) => r.params.style === "cell") > 0);
+    await waitForBibliography("live");
+    expect(fakeZotero().count((r) => r.status !== 200)).toBe(0);
+    expect(await $(".zite-bibliography-error").isExisting()).toBe(false);
+  });
+
+  it("lets one request download a style while others wait", async function () {
+    await openNote("Citations.md", "live");
+    fakeZotero().requests = [];
+    await withPlugin("setStyle", "elife");
+    // Two other notes opening at the same moment, one citing a single paper.
+    const sizes = await browser.executeObsidian(async ({ app }) => {
+      const { client } = (app as any).plugins.plugins.zite;
+      const refs = (...keys: string[]) => keys.map((key) => ({ key, groupId: null }));
+      const got = await Promise.all([client.fetch(refs("LOWRY051")), client.fetch(refs("LAEMMLI7", "SHANNON4"))]);
+      return got.map((items: Map<string, unknown>) => items.size);
+    });
+    expect(sizes).toEqual([1, 2]);
+    await waitForBibliography("live");
+    expect(fakeZotero().count((r) => r.status !== 200)).toBe(0);
+  });
+
   it("refetches in the new style and shows author-date citations", async function () {
     await openNote("Citations.md", "live");
     await withPlugin("setStyle", "apa");

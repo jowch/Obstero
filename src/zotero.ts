@@ -84,6 +84,10 @@ export class ZoteroClient {
   private webResponses = new WeakSet<RequestUrlResponse>();
   /** Whether each style is a note style, read from its CSL file, by style ID */
   private noteStyles = new Map<string, Promise<boolean | null>>();
+  /** Styles that have formatted an item, which the app therefore has */
+  private usedStyles = new Set<string>();
+  /** The request now trying a style for the first time, which other fetches wait for */
+  private firstUse: Promise<Map<string, ZoteroItem>> | null = null;
 
   constructor(private options: ClientOptions) {
     const ping = { limit: "1" };
@@ -124,6 +128,7 @@ export class ZoteroClient {
     this.keyAccess = null;
     this.lastKey = null;
     this.noteStyles.clear();
+    this.usedStyles.clear();
     this.webUserId = null;
     this.pacer.reset();
     this.router.reset();
@@ -565,10 +570,36 @@ export class ZoteroClient {
 
   /** Fetches items with CSL-JSON and a formatted entry: one library's, at most 50 (see ItemSource). */
   async fetch(refs: ItemRef[]): Promise<Map<string, ZoteroItem>> {
-    const out = new Map<string, ZoteroItem>();
-    if (!refs.length) return out;
-    const { groupId } = refs[0];
     const style = this.getStyle();
+    const out = new Map<string, ZoteroItem>();
+    let rest = refs;
+    // Zotero 10 formats a request's items all at once, and each downloads and installs a style Zotero
+    // doesn't have. Those installs break each other and the request fails, as do those of two requests
+    // at once, so one item goes first and everything else waits for it.
+    while (rest.length && !this.usedStyles.has(style) && this.target() === "local") {
+      if (this.firstUse) {
+        // Its own caller reports a failure; this one then tries for itself.
+        await this.firstUse.catch(() => null);
+        continue;
+      }
+      this.firstUse = this.fetchFormatted(rest.slice(0, 1), style);
+      try {
+        const first = await this.firstUse;
+        // An item Zotero doesn't have needed no style: try the next.
+        if (first.size) this.usedStyles.add(style);
+        first.forEach((item, id) => out.set(id, item));
+      } finally {
+        this.firstUse = null;
+      }
+      rest = rest.slice(1);
+    }
+    if (rest.length) (await this.fetchFormatted(rest, style)).forEach((item, id) => out.set(id, item));
+    return out;
+  }
+
+  private async fetchFormatted(refs: ItemRef[], style: string): Promise<Map<string, ZoteroItem>> {
+    const out = new Map<string, ZoteroItem>();
+    const { groupId } = refs[0];
     const res = await this.request(
       // items/top: the app's items endpoint also returns each key's attachments and notes, in no
       // set order, so they could crowd an item out of the limit. Cited items are never children.
