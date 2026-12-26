@@ -72,6 +72,18 @@ function namedNumber(c: StyleCitation): { before: string; after: string } | null
   return { before: m[1], after: m[2] };
 }
 
+/**
+ * One numeric style in eight, such as AIP and Nucleic Acids Research, starts the entry's text with
+ * its number ("1. Kim T") instead of setting it in a margin. Returns that number and the length of
+ * text it takes up, or null. Only for a style that cites by number: elsewhere a leading 1 belongs to
+ * the entry, as in "1 Corinthians". A space or bracket must end it, so "1,000 Genomes" stays whole.
+ */
+export function leadingNumber(entry: string, citation: StyleCitation): { number: string; length: number } | null {
+  if (citation.note || !(numericWrapper(citation) || namedNumber(citation))) return null;
+  const m = /^\s*([[(]?1(?:[.)\]]*(?=\s)|[)\]]))\s*(?:[-–]\s+)?/.exec(entry);
+  return m && { number: m[1], length: m[0].length };
+}
+
 /** "(Lee et al., 2019)" with "p. 12" becomes "(Lee et al., 2019, p. 12)". */
 function addPages(text: string, pages: string): string {
   if (!pages) return text;

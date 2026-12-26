@@ -2,7 +2,7 @@ import { type RequestUrlResponse, requestUrl } from "obsidian";
 import { type ItemRef, itemId } from "./citations.ts";
 import { TimeoutError, withTimeout } from "./timeout.ts";
 import { type CslItem, ZoteroError, type ZoteroItem } from "./csl.ts";
-import type { StyleCitation } from "./display.ts";
+import { type StyleCitation, leadingNumber } from "./display.ts";
 import { type AnnotationData, type AnnotationInfo, toAnnotations } from "./annotations.ts";
 import type { CacheServer, Kind, RawItem } from "./zoterocache.ts";
 import { LocalTimeout, Router, type Target, WebPacer } from "./router.ts";
@@ -326,8 +326,8 @@ export class ZoteroClient {
     }
     if (Array.isArray(csl)) csl = csl[0];
     if (!csl) return null;
-    const { html, number } = cleanBib(api.bib ?? "");
     const citation = cleanCitation(api.citation ?? "");
+    const { html, number } = cleanBib(api.bib ?? "", citation);
     return {
       ref: { groupId, key: api.key },
       libraryPath: `${api.library.type === "group" ? "groups" : "users"}/${api.library.id}`,
@@ -624,12 +624,31 @@ function header(res: RequestUrlResponse, name: string): string | undefined {
 }
 
 /** Splits the entry's text from the style's own number, which assumes a one-item bibliography. */
-function cleanBib(html: string): { html: string; number?: string } {
+function cleanBib(html: string, citation?: StyleCitation): { html: string; number?: string } {
   const doc = new DOMParser().parseFromString(html, "text/html");
-  const number = doc.querySelector(".csl-left-margin")?.textContent?.trim();
+  let number = doc.querySelector(".csl-left-margin")?.textContent?.trim();
   doc.querySelectorAll(".csl-left-margin, .Z3988").forEach((el) => el.remove());
   const entry = doc.querySelector(".csl-right-inline") ?? doc.querySelector(".csl-entry");
+  if (entry && citation && !number) {
+    const leading = leadingNumber(entry.textContent ?? "", citation);
+    if (leading) {
+      number = leading.number;
+      dropText(entry, leading.length);
+    }
+  }
   return { html: (entry?.innerHTML ?? "").trim(), number };
+}
+
+/** Removes the first characters of an element's text, and any formatting that leaves empty. */
+function dropText(el: Element, length: number): void {
+  while (length > 0 && el.firstChild) {
+    const node = el.firstChild;
+    const size = node.textContent?.length ?? 0;
+    if (size <= length) node.remove();
+    else if (node.nodeType === Node.TEXT_NODE) node.textContent = (node.textContent ?? "").slice(length);
+    else dropText(node as Element, length);
+    length -= size;
+  }
 }
 
 /** A one-item citation as plain text. Note styles wrap it in a list, which textContent drops. */

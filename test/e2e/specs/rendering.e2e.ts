@@ -253,6 +253,15 @@ describe("Rendering citations", function () {
     expect((await citations("live"))[0]).toBe("1");
   });
 
+  it("shows the number once when the style writes it in the entry's text", async function () {
+    await openNote("Citations.md", "live");
+    await withPlugin("setStyle", "american-institute-of-physics");
+    await withPlugin("setCitationFormat", "style");
+    const entries = async () => (await bibliographies("live"))[0]?.entries ?? [];
+    await browser.waitUntil(async () => (await entries()).map((e) => e.number).join() === "1,2,3,4", { timeoutMsg: "References never took the style's numbers" });
+    expect((await entries())[1].text).toMatch(/^Shannon, C\. E\./);
+  });
+
   it("refetches in the new style and shows author-date citations", async function () {
     await openNote("Citations.md", "live");
     await withPlugin("setStyle", "apa");

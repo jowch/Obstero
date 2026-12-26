@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { bibliographyMarker, displayCitation, joinStyleCitations, numericWrapper } from "../src/display.ts";
+import { bibliographyMarker, displayCitation, joinStyleCitations, leadingNumber, numericWrapper } from "../src/display.ts";
 
 const plain = (text: string) => ({ text, superscript: false });
 const sup = (text: string) => ({ text, superscript: true });
@@ -98,6 +98,26 @@ test("matching the citation style uses its list's number, not its citations'", (
   // Author styles stay unnumbered, even one that labels its entries.
   assert.equal(bibliographyMarker("style", [plain("(Lee, 2019)")]), null);
   assert.equal(bibliographyMarker("style", [{ ...plain("[Kim11]"), listNumber: "[Kim11]" }]), null);
+});
+
+test("a number at the start of the entry's text is the list's number", () => {
+  const split = (entry: string, citation: Parameters<typeof leadingNumber>[1] = sup("1")) => {
+    const found = leadingNumber(entry, citation);
+    return found && [found.number, entry.slice(found.length)];
+  };
+  // AIP, Nucleic Acids Research, Biochemistry, Taylor & Francis AIP and Revue de Médecine Vétérinaire.
+  assert.deepEqual(split("1 T. Kim, “Building”"), ["1", "T. Kim, “Building”"]);
+  assert.deepEqual(split("1. Kim,T. (2011)"), ["1.", "Kim,T. (2011)"]);
+  assert.deepEqual(split("(1) Kim, T."), ["(1)", "Kim, T."]);
+  assert.deepEqual(split("[1]T. Kim"), ["[1]", "T. Kim"]);
+  assert.deepEqual(split("1. - KIM T."), ["1.", "KIM T."]);
+  assert.deepEqual(split("1. 1,000 Genomes Project"), ["1.", "1,000 Genomes Project"]);
+  // Not the list's number.
+  assert.equal(split("1,000 Genomes Project"), null);
+  assert.equal(split("1.5 million genomes"), null);
+  assert.equal(split("1984"), null);
+  assert.equal(split("1 Corinthians", plain("(1 Corinthians, 2001)")), null);
+  assert.equal(split("1 Corinthians", { text: "1 Corinthians.", superscript: false, note: true }), null);
 });
 
 test("pages from highlights join each number, and author-date citations take them inside", () => {
