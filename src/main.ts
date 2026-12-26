@@ -18,11 +18,11 @@ import type { EditorView } from "@codemirror/view";
 import { type CitationIndex, citationLinkAt, indexCitations, itemId, lastContentLine } from "./citations.ts";
 import { ItemCache } from "./cache.ts";
 import type { AnnotationInfo } from "./annotations.ts";
-import { copyItemKey } from "./copy.ts";
+import { copyItemKey, copyNote } from "./copy.ts";
 import { CITATION_FORMATS, type CitationFormat, isCitationFormat } from "./display.ts";
-import { CopyRefusedError, copyTypes, writeHtml } from "./clipboard.ts";
 import { SLICE_MIME } from "./docsclip.ts";
 import { type DocsClipResult, EXPORT_CLASS, type ExportOptions, type LeftOut, buildDocsClip, buildTransferDocument, exportToWord } from "./export.ts";
+import { deleteOldShares } from "./shares.ts";
 import { ZoteroCache } from "./zoterocache.ts";
 import { shortReference } from "./csl.ts";
 import { idbStore } from "./idbstore.ts";
@@ -467,6 +467,8 @@ export default class ZitePlugin extends Plugin {
     this.registerEvent(this.app.workspace.on("layout-change", () => this.checkReadingBibliography()));
     this.registerEvent(this.app.vault.on("modify", () => this.checkReadingBibliography()));
     this.app.workspace.onLayoutReady(() => void this.checkZotero());
+    // Computers do this too: they may sync the vault with a phone that made the exports.
+    deleteOldShares(this.app.vault).catch((e) => console.warn("Zite: couldn't delete old shared exports", e));
   }
 
   /**
@@ -600,17 +602,27 @@ export default class ZitePlugin extends Plugin {
   private async exportWord(file: TFile): Promise<void> {
     const notice = new Notice("Exporting to Word…", 0);
     try {
-      const result = await exportToWord(this.app, file, this.cache, this.exportOptions());
+      // On a phone or tablet a copy in the vault would pile up unseen: Obsidian's file list hides Word files.
+      const share = Platform.isMobileApp ? shareMethod(this.app) : undefined;
+      const result = await exportToWord(this.app, file, this.cache, this.exportOptions(), share !== undefined);
       notice.hide();
-      let msg =
-        `Saved ${result.path}. Open it in Word, then choose Zotero → Refresh ` +
-        `to format the citations${this.settings.exportBibliography ? " and add the bibliography" : ""}.`;
+      let msg = share
+        ? `Save or send ${file.basename}.docx from the share sheet. It isn't added to your notes. `
+        : `Saved ${result.path}. `;
+      // Zotero's Word plugin runs only on computers.
+      msg += Platform.isMobileApp ? "In Word on a computer, " : "Open it in Word, then ";
+      msg += `choose Zotero → Refresh to format the citations${this.settings.exportBibliography ? " and add the bibliography" : ""}.`;
       msg += leftOutNote(result.missing);
       msg += withoutPageNote(result.withoutPage);
       msg += mediaNote(result.leftOut, "in Word");
       new Notice(msg, 15000);
-      const showInFolder = (this.app as unknown as { showInFolder?: (p: string) => void }).showInFolder;
-      showInFolder?.call(this.app, result.path);
+      if (share) {
+        try {
+          await share(result.path);
+        } catch (e) {
+          new Notice(`Couldn't open the share sheet: ${e instanceof Error ? e.message : String(e)}`, 10000);
+        }
+      } else (this.app as unknown as { showInFolder?: (path: string) => void }).showInFolder?.(result.path);
     } catch (e) {
       notice.hide();
       new Notice(`Export failed: ${e instanceof Error ? e.message : String(e)}`, 10000);
@@ -631,7 +643,6 @@ export default class ZitePlugin extends Plugin {
     const notice = new Notice("Copying for Google Docs…", 0);
     try {
       const result = await buildTransferDocument(this.app, file, this.cache, this.exportOptions());
-      await writeHtml(result.html, result.text);
       notice.hide();
       // Zotero converts the transfer format only when it opens the Doc: anywhere else it stays raw text.
       let msg =
@@ -640,7 +651,7 @@ export default class ZitePlugin extends Plugin {
       msg += leftOutNote(result.missing);
       msg += withoutPageNote(result.withoutPage);
       msg += mediaNote(result.leftOut, "after pasting");
-      new Notice(msg, 15000);
+      copyNote({ "text/plain": result.text, "text/html": result.html }, () => new Notice(msg, 15000));
     } catch (e) {
       notice.hide();
       new Notice(`Copy failed: ${e instanceof Error ? e.message : String(e)}`, 10000);
@@ -709,33 +720,7 @@ export default class ZitePlugin extends Plugin {
         15000,
       );
     };
-    try {
-      copyTypes(data);
-      await finish();
-    } catch (e) {
-      if (!(e instanceof CopyRefusedError)) {
-        new Notice(`Copy failed: ${e instanceof Error ? e.message : String(e)}`, 10000);
-        return;
-      }
-      // The browser only lets a page write the clipboard right after a keypress or click, and
-      // waiting on Zotero can outlast that. A click on this button is a fresh one.
-      const fragment = createFragment((f) => {
-        f.createDiv({ text: "Your note is ready to paste." });
-        const button = f.createEl("button", { text: "Copy", cls: "mod-cta" });
-        button.addEventListener("click", (event) => {
-          event.stopPropagation();
-          try {
-            copyTypes(data);
-          } catch (err) {
-            new Notice(`Copy failed: ${err instanceof Error ? err.message : String(err)}`, 10000);
-            return;
-          }
-          notice.hide();
-          void finish();
-        });
-      });
-      const notice = new Notice(fragment, 0);
-    }
+    copyNote(data, () => void finish());
   }
 
   async loadSettings(): Promise<void> {
@@ -770,6 +755,14 @@ export default class ZitePlugin extends Plugin {
     await this.saveData(this.settings);
     this.cache.refresh();
   }
+}
+
+/** Opens the share sheet for a file, as Obsidian's own Share menu item does. Not part of its public API. */
+function shareMethod(app: App): ((path: string) => unknown) | undefined {
+  const api = app as unknown as Record<string, ((path: string) => unknown) | undefined>;
+  // Before Obsidian 1.16 there was no shareOrOpenFile, and Share called openWithDefaultApp. On Android that
+  // may let another app edit the file itself, which Zite would later delete.
+  return (api.shareOrOpenFile ?? (Platform.isIosApp ? api.openWithDefaultApp : undefined))?.bind(app);
 }
 
 /** Names the citations that a copy or export left out, if any. */

@@ -5,7 +5,7 @@ import { SLICE_MIME } from "../../../src/docsclip.ts";
 import { FIREFOX_CUSTOM_TYPE, addMacPasteboardTypes } from "../../../src/macclip.ts";
 import { fakeZotero } from "../fake-zotero.ts";
 import { type Mode, VIEW, addEmbeds, notices, openNote, resetAll, waitForBibliography } from "../helpers.ts";
-import { type BROWSERS, pasteInto } from "../paste.ts";
+import { type BROWSERS, copyTypesIn, pasteInto } from "../paste.ts";
 
 /** The items each citation in Copying.md cites, as Zotero's field codes name them. */
 const CITED = [
@@ -153,6 +153,40 @@ describe("Copy with citations", function () {
     await expectPaste("chromium", { slice: true });
   });
 
+  it("copies the transfer format for a new Google Doc", async function () {
+    await $(".workspace-leaf.mod-active .cm-content").click();
+    await browser.executeObsidianCommand("zite:copy-google-docs-new-doc");
+    await waitForCopied();
+    const pasted = await pasteInto("chromium");
+    expect(pasted["text/html"]).toContain("<p>ZOTERO_TRANSFER_DOCUMENT</p>");
+    expect(pasted["text/html"].match(/>ITEM CSL_CITATION /g)).toHaveLength(CITED.length);
+  });
+
+  it("isn't replaced by the copy of something else selected in Obsidian", async function () {
+    // Like a tag in a note's properties, whose own listener copies the tag.
+    await browser.execute(() => {
+      const pill = document.body.createDiv({ cls: "test-pill", text: "tag", attr: { tabindex: "0", style: "user-select: text" } });
+      pill.addEventListener("copy", (e) => {
+        e.clipboardData!.setData("text/plain", "just the tag");
+        e.preventDefault();
+      });
+    });
+    try {
+      await $(".workspace-leaf.mod-active .cm-content").click();
+      await browser.execute(() => {
+        const pill = document.querySelector<HTMLElement>(".test-pill")!;
+        pill.focus();
+        // Chromium sends the copy event to where the selection is, not to the focus.
+        window.getSelection()!.selectAllChildren(pill);
+      });
+      await browser.executeObsidianCommand("zite:copy-google-docs");
+      await waitForCopied();
+      await expectPaste("chromium", { slice: true });
+    } finally {
+      await browser.execute(() => document.querySelector(".test-pill")!.remove());
+    }
+  });
+
   it("keeps a code block in a list to one item in Word", async function () {
     await obsidianPage.openFile("Code in lists.md");
     await copy();
@@ -179,6 +213,8 @@ describe("Copy with citations", function () {
     expect(html).not.toContain("of 0");
 
     await browser.execute(() => document.querySelectorAll(".notice").forEach((el) => el.remove()));
+    // A fresh click: pasting above can outlast the last one.
+    await $(".workspace-leaf.mod-active .cm-content").click();
     await browser.executeObsidianCommand("zite:copy-google-docs-new-doc");
     await waitForCopied();
     expect(await notices()).toContain("1 web page, 3 images. Add what you need after pasting.");
@@ -251,6 +287,45 @@ describe("Copy buttons on bibliography entries", function () {
       await waitForClipboard("WATSON53");
     });
   }
+
+  it("keeps the formatting where the clipboard API takes only images, as in Obsidian on iOS", async function () {
+    await openNote("Citations.md", "reading");
+    await browser.execute(() => {
+      const { clipboard } = navigator;
+      clipboard.write = () => Promise.reject(new Error("Unable to encode image"));
+    });
+    try {
+      await clickCopy("reading", "Reference");
+      await browser.waitUntil(async () => (await readClipboard()).startsWith("Watson, J. D."));
+      expect((await pasteInto("chromium"))["text/html"]).toContain("<i>Nature</i> <b>171</b>");
+    } finally {
+      await browser.execute(() => delete (navigator.clipboard as Partial<Clipboard>).write);
+    }
+  });
+
+  it("falls back to plain text, and says so, when the copy event is refused", async function () {
+    await openNote("Citations.md", "reading");
+    await browser.execute(() => {
+      document.execCommand = () => false;
+    });
+    try {
+      await clickCopy("reading", "Reference");
+      await browser.waitUntil(async () => (await readClipboard()).startsWith("Watson, J. D."));
+      await browser.waitUntil(async () => (await notices()).includes("Copied the reference as plain text"));
+    } finally {
+      await browser.execute(() => delete (document as Partial<Document>).execCommand);
+    }
+  });
+
+  it("copies from a click in Safari's engine, which Obsidian uses on iOS, with nothing selected", async function () {
+    // Playwright's WebKit is installed for macOS only. It's the desktop build, not iOS itself.
+    if (process.platform !== "darwin") this.skip();
+    expect(await copyTypesIn("webkit", { "text/plain": "Nature 171", "text/html": "<i>Nature</i> <b>171</b>" })).toMatchObject({
+      "text/plain": "Nature 171",
+      // WebKit adds inline styles to the tags when another page reads them.
+      "text/html": expect.stringMatching(/<i\b[^>]*>Nature<\/i>.*<b\b[^>]*>171<\/b>/s),
+    });
+  });
 
   it("copies from a pop-out window", async function () {
     await openNote("Citations.md", "reading");

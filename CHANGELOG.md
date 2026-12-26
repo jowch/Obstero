@@ -12,7 +12,7 @@ Each pull request that changes what users see or do adds a line under **Unreleas
 
 - On macOS, **Copy with citations** now pastes into Google Docs in Firefox with live Zotero citations, as it already did in Chrome and Safari. Firefox on Windows and Linux still gets only the text and formatting. ([#48])
 - Each entry in **References** has a **Reference** button that copies the formatted reference in your citation style, italics and bold included, without its number. It appears once Zotero has formatted the entry. ([#56])
-- **Export to Word (.docx)** command: saves the note as a Word document next to it, tables included, with live Zotero citations and a bibliography. Open it in Word and choose Zotero → Refresh to format them in your citation style. Exporting again never replaces an earlier file. Images, PDFs, audio, video and web pages are left out, and the message afterwards counts them. ([#60])
+- **Export to Word (.docx)** command: saves the note as a Word document next to it, tables included, with live Zotero citations and a bibliography. Open it in Word and choose Zotero → Refresh to format them in your citation style. On a phone or tablet, the share sheet opens instead, so you can save or send the file. Exporting again never replaces an earlier file. Images, PDFs, audio, video and web pages are left out, and the message afterwards counts them. ([#60], [#69])
 
 ### Changed
 
@@ -26,6 +26,7 @@ Each pull request that changes what users see or do adds a line under **Unreleas
 
 ### Fixed
 
+- On iPhone and iPad, **Copy for a new Google Doc** and the new **Reference** button should no longer fail with "Unable to encode image". On every device, if Zotero takes more than a few seconds to answer, **Copy for a new Google Doc** now shows a **Copy** button to click, as **Copy with citations** does. ([#68])
 - **Copy for a new Google Doc** works again: Zotero → Refresh turns its citations live. Google Docs pasted the note's name as an extra first line and dropped the blank lines Zotero expects, so Refresh failed. ([#64])
 - **Copy with citations** and **Copy for a new Google Doc** say how many images, PDFs, audio files, videos and web pages they left out. Before, these went missing without a word, and an embedded PDF left the text "of 0" in the copy. ([#64])
 - **Copy with citations** and **Copy for a new Google Doc** copy an equation as its TeX, such as `$\frac{a}{b}$`, instead of its loose symbols (`ab`). A list item with no text, or one that starts with code, now counts in a numbered list. Tasks keep their checkboxes (☑ or ☐), footnotes no longer end in a stray arrow, and email links stay links in Google Docs. ([#60])
@@ -168,3 +169,5 @@ These matter only if you installed a development build.
 [#56]: https://github.com/jowch/Zite/pull/56
 [#54]: https://github.com/jowch/Zite/pull/54
 [#60]: https://github.com/jowch/Zite/pull/60
+[#69]: https://github.com/jowch/Zite/pull/69
+[#68]: https://github.com/jowch/Zite/pull/68

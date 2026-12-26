@@ -5,6 +5,7 @@ import { ItemCache } from "./cache.ts";
 import { buildSlice } from "./docsclip.ts";
 import { noteBlocks } from "./docsblocks.ts";
 import { buildDocx } from "./docx.ts";
+import { newShareFolder } from "./shares.ts";
 import {
   BIBLIOGRAPHY_CODE,
   TOKEN_RE,
@@ -261,12 +262,16 @@ export async function buildDocsClip(
   };
 }
 
-/** Saves the note as a Word document beside it, never over an earlier one, which may have been edited since. */
+/**
+ * Saves the note as a Word document beside it, never over an earlier one, which may have been edited
+ * since. When forShareSheet, saves it out of sight instead, for the share sheet to copy.
+ */
 export async function exportToWord(
   app: App,
   file: TFile,
   cache: ItemCache,
   options: ExportOptions,
+  forShareSheet = false,
 ): Promise<ExportResult> {
   const note = await renderNote(app, file, cache, options.annotations);
   const { codes, labels, missing } = note.tokens;
@@ -280,9 +285,16 @@ export async function exportToWord(
   const leftOut = image ? { ...note.leftOut, image } : note.leftOut;
   const data = buildDocx(blocks, documentPreferences(options.styleId, options.zoteroVersion(), "Field"));
 
-  const base = file.path.slice(0, -(file.extension.length + 1));
-  let path = `${base}.docx`;
-  for (let n = 1; await app.vault.adapter.exists(path); n++) path = `${base} ${n}.docx`;
-  await app.vault.createBinary(path, data);
+  const { adapter } = app.vault;
+  let path: string;
+  if (forShareSheet) {
+    path = `${await newShareFolder(app.vault)}/${file.basename}.docx`;
+    await adapter.writeBinary(path, data);
+  } else {
+    const base = file.path.slice(0, -(file.extension.length + 1));
+    path = `${base}.docx`;
+    for (let n = 1; await adapter.exists(path); n++) path = `${base} ${n}.docx`;
+    await app.vault.createBinary(path, data);
+  }
   return { path, citations: note.citations, missing, withoutPage: note.withoutPage, leftOut };
 }
