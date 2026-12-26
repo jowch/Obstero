@@ -22,7 +22,7 @@ export async function newShareFolder(vault: ShareVault): Promise<string> {
   return folder;
 }
 
-/** Deletes what was shared over a day ago. */
+/** Deletes what was shared over a day ago. One that can't be deleted is left for the next start. */
 export async function deleteOldShares(vault: ShareVault): Promise<void> {
   const { adapter } = vault;
   const parent = shareParent(vault);
@@ -30,6 +30,7 @@ export async function deleteOldShares(vault: ShareVault): Promise<void> {
   for (const folder of (await adapter.list(parent)).folders) {
     // Only names that newShareFolder gives: Date.now() has 13 digits until the year 2286.
     const time = /^\d{13}$/.exec(folder.slice(parent.length + 1))?.[0];
-    if (folder.startsWith(`${parent}/`) && time && Number(time) < Date.now() - DAY_MS) await adapter.rmdir(folder, true);
+    if (!folder.startsWith(`${parent}/`) || !time || Number(time) >= Date.now() - DAY_MS) continue;
+    await adapter.rmdir(folder, true).catch((e) => console.warn(`Zite: couldn't delete ${folder}`, e));
   }
 }

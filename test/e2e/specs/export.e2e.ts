@@ -97,14 +97,17 @@ describe("Export to Word", function () {
 
   it("opens the share sheet on a phone, and leaves no copy among the notes", async function () {
     // Stands in for the mobile app: its share sheet is native, so this checks only that Zite asks for it.
-    const share = (method: string) => browser.executeObsidian(({ app, obsidian }, method) => {
+    const share = (method: string, ios = true) => browser.executeObsidian(({ app, obsidian }, method, ios) => {
       const w = window as any;
       w.shared = [];
-      (obsidian.Platform as any).isMobileApp = true;
+      Object.assign(obsidian.Platform, { isMobileApp: true, isIosApp: ios });
       for (const name of ["shareOrOpenFile", "openWithDefaultApp"]) {
-        (app as any)[name] = name === method ? (path: string) => w.shared.push(path) : undefined;
+        (app as any)[name] = name === method ? async (path: string) => {
+          w.shared.push(path);
+          if (w.shareError) throw new Error(w.shareError);
+        } : undefined;
       }
-    }, method);
+    }, method, ios);
     const folder = ".obsidian/plugins/zite/export";
     const exportAndShare = async (name: string): Promise<string> => {
       await browser.executeObsidianCommand("zite:export-word");
@@ -124,12 +127,20 @@ const [path] = await browser.execute(() => (window as any).shared as string[]);
       await share("openWithDefaultApp");
       const second = await exportAndShare("Exporting.docx");
       expect(second).not.toBe(first);
-      // With neither, the file goes beside the note as on a computer.
-      await share("");
+      // Obsidian reports a failure itself, but Zite mustn't call it a failed export if one gets through.
+      await share("shareOrOpenFile");
+      await browser.execute(() => void ((window as any).shareError = "no app"));
+      await exportAndShare("Exporting.docx");
+      expect(await notices()).toContain("Couldn't open the share sheet: no app");
+      expect(await notices()).not.toContain("Export failed");
+      // Without a method that shares a copy, the file goes beside the note as on a computer.
+      await share("openWithDefaultApp", false);
       expect(Object.keys(await exportTo("Exporting.docx"))).toContain("word/document.xml");
+      expect(await browser.execute(() => (window as any).shared.length)).toBe(0);
     } finally {
       await browser.executeObsidian(({ app, obsidian }) => {
-        (obsidian.Platform as any).isMobileApp = false;
+        Object.assign(obsidian.Platform, { isMobileApp: false, isIosApp: false });
+        delete (window as any).shareError;
         delete (app as any).shareOrOpenFile;
         delete (app as any).openWithDefaultApp;
       });

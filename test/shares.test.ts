@@ -42,6 +42,18 @@ test("uses the vault's own configuration folder", async () => {
   assert.match(await newShareFolder({ ...fakeVault([]), configDir: ".config" }), /^\.config\/plugins\/zite\/export\/\d{13}$/);
 });
 
+test("carries on past a share it can't delete", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  const day = 24 * HOUR_MS;
+  const [stuck, old] = [2, 3].map((n) => `${PARENT}/${Date.now() - n * day}`);
+  const vault = fakeVault([stuck, old]);
+  const adapter = vault.adapter as { rmdir: (path: string) => Promise<void> };
+  const { rmdir } = adapter;
+  adapter.rmdir = (path) => (path === stuck ? Promise.reject(new Error("locked")) : rmdir(path));
+  await deleteOldShares(vault);
+  assert.deepEqual(vault.folders, [stuck]);
+});
+
 test("has nothing to delete before the first share", async () => {
   const adapter = { exists: async () => false, list: () => assert.fail("listed a missing folder") };
   await deleteOldShares({ configDir: ".obsidian", adapter: adapter as never });

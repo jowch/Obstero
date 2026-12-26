@@ -1,6 +1,6 @@
 import { Menu, Notice } from "obsidian";
 import { type ItemRef, itemId } from "./citations.ts";
-import { writeHtml } from "./clipboard.ts";
+import { CopyRefusedError, copyTypes } from "./clipboard.ts";
 
 /**
  * Copies a Zotero item key. Zotero's citation dialog (Add/Edit Citation in Google Docs or Word)
@@ -15,14 +15,56 @@ export async function copyItemKey(ref: ItemRef): Promise<void> {
   }
 }
 
-/** Copies one formatted reference, keeping its italics and bold where the paste allows them. */
+/** Copies one formatted reference, with its italics and bold, or as plain text where that's refused. */
 export async function copyReference(html: string, text: string): Promise<void> {
   try {
-    await writeHtml(html, text);
+    copyTypes({ "text/plain": text, "text/html": html });
     new Notice("Copied the reference.");
+    return;
+  } catch (e) {
+    console.warn("Zite: couldn't copy the reference's formatting", e);
+  }
+  try {
+    await navigator.clipboard.writeText(text);
+    new Notice("Copied the reference as plain text, without italics or bold.");
   } catch (e) {
     new Notice(`Could not copy the reference: ${e instanceof Error ? e.message : String(e)}`, 10000);
   }
+}
+
+/**
+ * Copies a note, then calls copied. The browser only lets a page write the clipboard right after a
+ * keypress or click, and waiting on Zotero can outlast that, so a refused copy offers a button: a
+ * click on it is a fresh one.
+ */
+export function copyNote(data: Record<string, string>, copied: () => void): void {
+  const failed = (e: unknown) => new Notice(`Copy failed: ${e instanceof Error ? e.message : String(e)}`, 10000);
+  try {
+    copyTypes(data);
+  } catch (e) {
+    if (!(e instanceof CopyRefusedError)) {
+      failed(e);
+      return;
+    }
+    const fragment = createFragment((f) => {
+      f.createDiv({ text: "Your note is ready to paste." });
+      const button = f.createEl("button", { text: "Copy", cls: "mod-cta" });
+      button.addEventListener("click", (event) => {
+        event.stopPropagation();
+        try {
+          copyTypes(data);
+        } catch (err) {
+          failed(err);
+          return;
+        }
+        notice.hide();
+        copied();
+      });
+    });
+    const notice = new Notice(fragment, 0);
+    return;
+  }
+  copied();
 }
 
 /** Adds one "copy key" item per distinct item: a plain title for one item, the link text for several. */
