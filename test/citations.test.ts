@@ -122,7 +122,7 @@ for (const [name, note] of FENCES) {
   });
 }
 
-test("a lone or escaped backtick does not pair with one in another list item, heading or table row", () => {
+test("a lone or escaped backtick does not pair with one past a bullet, "1." or heading", () => {
   const keys = (text: string) => indexCitations(text).items.map((i) => i.key);
   const a = "[A](zotero://select/library/items/AAAAAAAA)";
   const b = "[B](zotero://select/library/items/BBBBBBBB)";
@@ -131,13 +131,13 @@ test("a lone or escaped backtick does not pair with one in another list item, he
     `- 5\` end ${a}\n  1. 3\` end ${b}`,
     `> - 5\` end ${a}\n> - 3\` end ${b}`,
     `5\` end ${a}\n## 3\` end ${b}`,
-    `| 5\` | ${a} |\n| 3\` | ${b} |`,
     `an escaped \\\` ${a} then \`code\` ${b}`,
   ]) {
     assert.deepEqual(keys(text), ["AAAAAAAA", "BBBBBBBB"], text);
   }
-  // Still code: a line break within one paragraph or quote, and a backslash before the closing mark.
-  for (const text of [`\`x\n${a}\` ${b}`, `> \`x\n> ${a}\` ${b}`, `\`${a} \\\` ${b}`]) assert.deepEqual(keys(text), ["BBBBBBBB"], text);
+  // Still code: a line break within one paragraph or quote, also before "|" or a year, and a
+  // backslash before the closing mark.
+  for (const text of [`\`x\n| y ${a}\` ${b}`, `\`x in\n1986. ${a}\` ${b}`, `\`x\n${a}\` ${b}`, `> \`x\n> ${a}\` ${b}`, `\`${a} \\\` ${b}`]) assert.deepEqual(keys(text), ["BBBBBBBB"], text);
 });
 
 test("frontmatter with nothing in it ends at its own mark, not at a later rule", () => {

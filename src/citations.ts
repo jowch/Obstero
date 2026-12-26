@@ -194,10 +194,10 @@ export function excludedRanges(text: string): [number, number][] {
   let rest = "";
   for (const [from, to] of ranges) rest += text.slice(rest.length, from) + "\n".repeat(to - from);
   rest += text.slice(rest.length);
-  // Inline code cannot cross a blank line or run into another list item, heading or table row, so a
-  // lone backtick ("5` end") stays literal, as does an escaped one.
+  // Inline code cannot cross a blank line or what always ends a paragraph (a bullet, "1." or a
+  // heading), so a lone backtick ("5` end") stays literal, as does an escaped one.
   const other =
-    /\\[\\`]|(`+)(?!`)(?:(?!\n[ \t>]*(?:\n|\||(?:#{1,6}|[-+*]|\d{1,9}[.)])[ \t]))[\s\S])*?[^`]\1(?!`)|%%[\s\S]*?(?:%%|$)|<!--[\s\S]*?(?:-->|$)/g;
+    /\\[\\`]|(`+)(?!`)(?:(?!\n[ \t>]*(?:\n|(?:#{1,6}|[-+*]|1[.)])[ \t]+\S))[\s\S])*?[^`]\1(?!`)|%%[\s\S]*?(?:%%|$)|<!--[\s\S]*?(?:-->|$)/g;
   for (const m of rest.matchAll(other)) if (!m[0].startsWith("\\")) ranges.push([m.index, m.index + m[0].length]);
   return ranges;
 }
