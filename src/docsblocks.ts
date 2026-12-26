@@ -1,4 +1,4 @@
-import { TOKEN_RE } from "./transfer.ts";
+import { TOKEN_RE } from "./fieldcodes.ts";
 import type { ClipBlock, ClipCell, ClipCitation, ClipInline, ClipList, ClipRun } from "./docsclip.ts";
 
 /** The parts of a DOM node the walker reads, so tests can pass plain objects. */

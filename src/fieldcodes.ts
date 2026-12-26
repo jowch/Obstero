@@ -1,11 +1,9 @@
 /**
- * Zotero's transfer-document format, which the Zotero Google Docs integration turns into live
- * citations on Zotero → Refresh. Pure functions, so they can be tested without Obsidian.
+ * Zotero's field codes, which its Google Docs and Word integrations turn into live citations on
+ * Zotero → Refresh. Pure functions, so they can be tested without Obsidian.
  */
 import { type CitationIndex, type CitationLink, type ItemRef, itemId } from "./citations.ts";
 import { type ZoteroItem } from "./csl.ts";
-
-const DOCS_URL = "https://www.zotero.org/google-docs/?";
 
 export function escapeHtml(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -38,10 +36,6 @@ export function citationCode(items: ZoteroItem[], citationId = randomId(), locat
   return `ITEM CSL_CITATION ${JSON.stringify(json)}`;
 }
 
-export function citationField(items: ZoteroItem[], citationId = randomId()): string {
-  return `<a href="${DOCS_URL}">${escapeHtml(citationCode(items, citationId))}</a>`;
-}
-
 /**
  * A citation as a Word field, in the HTML Word itself writes to the clipboard. Word turns it into
  * an ADDIN field on paste, and Zotero → Refresh in Word treats any field whose code starts with
@@ -66,8 +60,6 @@ export function stripFrontmatter(text: string): string {
 export interface Tokenized {
   /** The note with each citation replaced by a plain-text token */
   markdown: string;
-  /** Citation field HTML for each token */
-  fields: string[];
   /** Zotero field code for each token */
   codes: string[];
   /** Display text for each token: the citation's link texts, in parentheses */
@@ -90,7 +82,6 @@ export function tokenizeCitations(
   getPage: (link: CitationLink) => string | undefined = () => undefined,
 ): Tokenized {
   const missing: string[] = [];
-  const fields: string[] = [];
   const codes: string[] = [];
   const labels: string[] = [];
   let md = text;
@@ -112,63 +103,25 @@ export function tokenizeCitations(
     const items = [...cited.values()].map((c) => c.item);
     // Zotero's styles print "pp." for a locator with a comma.
     const locators = [...cited.values()].map((c) => c.pages.filter(Boolean).join(", ") || undefined);
-    const code = items.length ? citationCode(items, undefined, locators) : "";
-    codes[i] = code;
-    fields[i] = code ? `<a href="${DOCS_URL}">${escapeHtml(code)}</a>` : "";
+    codes[i] = items.length ? citationCode(items, undefined, locators) : "";
     labels[i] = `(${[...new Set(group.links.filter((l) => getItem(l.item)).map((l) => l.text))].join("; ")})`;
     const token = items.length ? `ZITECITE${i}X` : "";
     // A citation with nothing left to cite also drops the space before it.
     const from = items.length ? group.from : group.from - /[ \t]*$/.exec(md.slice(0, group.from))![0].length;
     md = md.slice(0, from) + token + md.slice(group.to);
   }
-  return { markdown: md, fields, codes, labels, missing: [...new Set(missing)] };
-}
-
-export function replaceTokens(html: string, fields: string[]): string {
-  return html.replace(TOKEN_RE, (_, n) => fields[Number(n)] ?? "");
+  return { markdown: md, codes, labels, missing: [...new Set(missing)] };
 }
 
 export const BIBLIOGRAPHY_CODE = 'BIBL {"uncited":[],"omitted":[],"custom":[]} CSL_BIBLIOGRAPHY';
 
-/**
- * Zotero's document data, which names the citation style. fieldType is how the word processor
- * stores citations: "Http" for the links of the transfer format, "Field" for Word's fields.
- */
-export function documentPreferences(styleId: string, zoteroVersion: string, fieldType: "Http" | "Field"): string {
+/** Zotero's data for a Word document, which names the citation style and says citations are Word fields. */
+export function documentPreferences(styleId: string, zoteroVersion: string): string {
   const style = styleId.startsWith("http") ? styleId : `http://www.zotero.org/styles/${styleId}`;
   return (
     `<data data-version="3" zotero-version="${escapeHtml(zoteroVersion || "7.0")}">` +
     `<session id="${randomId()}"/>` +
     `<style id="${escapeHtml(style)}" hasBibliography="1" bibliographyStyleHasBeenSet="0"/>` +
-    `<prefs><pref name="fieldType" value="${fieldType}"/></prefs></data>`
-  );
-}
-
-export interface DocumentOptions {
-  bodyHtml: string;
-  hasCitations: boolean;
-  /** Whether to add the heading and bibliography field; with neither, Zotero inserts no bibliography */
-  includeBibliography: boolean;
-  bibliographyHeading: string;
-  styleId: string;
-  zoteroVersion: string;
-}
-
-export function transferDocument(o: DocumentOptions): string {
-  const prefs = documentPreferences(o.styleId, o.zoteroVersion, "Http");
-  // Zotero looks for the marker in the first paragraph, so no <title>: Google Docs pastes that as text above it.
-  // The importer removes exactly the first four paragraphs: marker, blank, instructions, blank.
-  // The blanks need &nbsp;: Google Docs drops a pasted paragraph that holds only a space.
-  return (
-    `<!DOCTYPE html><html><head><meta charset="utf-8"></head><body>` +
-    `<p>ZOTERO_TRANSFER_DOCUMENT</p><p>&nbsp;</p>` +
-    `<p>Exported from Obsidian by Zite. In Google Docs, choose Zotero → Refresh to turn the citations into live Zotero citations.</p><p>&nbsp;</p>` +
-    o.bodyHtml +
-    (o.hasCitations && o.includeBibliography
-      ? (o.bibliographyHeading ? `<h2>${escapeHtml(o.bibliographyHeading)}</h2>` : "") +
-        `<p><a href="${DOCS_URL}">${escapeHtml(BIBLIOGRAPHY_CODE)}</a></p>`
-      : "") +
-    `<p><a href="${DOCS_URL}">DOCUMENT_PREFERENCES ${escapeHtml(prefs)}</a></p>` +
-    `</body></html>`
+    `<prefs><pref name="fieldType" value="Field"/></prefs></data>`
   );
 }
