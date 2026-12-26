@@ -250,9 +250,12 @@ function formatBib(csl: Record<string, unknown>, style: string): string {
     );
   }
   const names = authors.map((a) => `${escape(a.family)}, ${escape(a.given)}`).join(" &amp; ");
+  if (style === "american-institute-of-physics") {
+    return `<div class="csl-bib-body" style="line-height: 2; ">\n  <div class="csl-entry"><sup>1</sup> ${names}, <i>${escape(String(csl["container-title"]))}</i> (${year(csl)}).</div>\n</div>`;
+  }
   return (
     `<div class="csl-bib-body" style="line-height: 1.35; ">\n` +
-    `  <div class="csl-entry">\n    <div class="csl-left-margin">1.</div>` +
+    `  <div class="csl-entry">\n    <div class="csl-left-margin">${style === "american-chemical-society" ? "(1)" : "1."}</div>` +
     `<div class="csl-right-inline">${names} ${escape(String(csl.title))}. ` +
     `<i>${escape(String(csl["container-title"]))}</i> <b>${escape(String(csl.volume ?? ""))}</b>, ${pages} (${year(csl)}).</div>\n` +
     `  </div>\n</div>`

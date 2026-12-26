@@ -1,10 +1,11 @@
 import { type RequestUrlResponse, requestUrl } from "obsidian";
 import { type ItemRef, itemId } from "./citations.ts";
 import { TimeoutError, withTimeout } from "./timeout.ts";
-import { type CslItem, ZoteroError, type ZoteroItem } from "./csl.ts";
-import type { StyleCitation } from "./display.ts";
+import { type CslItem, type CslName, ZoteroError, type ZoteroItem } from "./csl.ts";
+import { type StyleCitation, leadingNumber } from "./display.ts";
 import { type AnnotationData, type AnnotationInfo, toAnnotations } from "./annotations.ts";
 import type { CacheServer, Kind, RawItem } from "./zoterocache.ts";
+import { plainRichText } from "./richtext.ts";
 import { LocalTimeout, Router, type Target, WebPacer } from "./router.ts";
 import {
   type KeyAccess,
@@ -326,12 +327,14 @@ export class ZoteroClient {
     }
     if (Array.isArray(csl)) csl = csl[0];
     if (!csl) return null;
+    const citation = cleanCitation(api.citation ?? "");
+    const { html, number } = cleanBib(api.bib ?? "", csl, citation);
     return {
       ref: { groupId, key: api.key },
       libraryPath: `${api.library.type === "group" ? "groups" : "users"}/${api.library.id}`,
       csl,
-      bibHtml: api.bib ? cleanBib(api.bib) : "",
-      citation: api.citation ? cleanCitation(api.citation) : undefined,
+      bibHtml: html,
+      citation: citation && { ...citation, listNumber: number },
       itemType: api.data.itemType,
     };
   }
@@ -621,12 +624,40 @@ function header(res: RequestUrlResponse, name: string): string | undefined {
   return undefined;
 }
 
-/** Keeps the entry text and drops the style's own number, which assumes a one-item bibliography. */
-function cleanBib(html: string): string {
+/** Splits the entry's text from the style's own number, which assumes a one-item bibliography. */
+function cleanBib(html: string, csl: CslItem, citation?: StyleCitation): { html: string; number?: string } {
   const doc = new DOMParser().parseFromString(html, "text/html");
+  let number = doc.querySelector(".csl-left-margin")?.textContent?.trim();
   doc.querySelectorAll(".csl-left-margin, .Z3988").forEach((el) => el.remove());
   const entry = doc.querySelector(".csl-right-inline") ?? doc.querySelector(".csl-entry");
-  return (entry?.innerHTML ?? "").trim();
+  if (entry && citation && !number) {
+    const leading = leadingNumber(entry.textContent ?? "", citation, ownTexts(csl));
+    if (leading) {
+      number = leading.number;
+      dropText(entry, leading.length);
+    }
+  }
+  return { html: (entry?.innerHTML ?? "").trim(), number };
+}
+
+/** Every name and text field of an item, as plain text: whatever a formatted entry may open with. */
+function ownTexts(csl: CslItem): string[] {
+  return Object.values(csl).flatMap((field) => {
+    if (Array.isArray(field)) return (field as CslName[]).map((name) => name.literal ?? name.family ?? "");
+    return typeof field === "string" ? [plainRichText(field)] : [];
+  });
+}
+
+/** Removes the first characters of an element's text, and any formatting that leaves empty. */
+function dropText(el: Element, length: number): void {
+  while (length > 0 && el.firstChild) {
+    const node = el.firstChild;
+    const size = node.textContent?.length ?? 0;
+    if (size <= length) node.remove();
+    else if (node.nodeType === Node.TEXT_NODE) node.textContent = (node.textContent ?? "").slice(length);
+    else dropText(node as Element, length);
+    length -= size;
+  }
 }
 
 /** A one-item citation as plain text. Note styles wrap it in a list, which textContent drops. */
