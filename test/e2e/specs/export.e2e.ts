@@ -6,7 +6,7 @@ import { addEmbeds, notices, resetAll } from "../helpers.ts";
 /** Runs the command and returns the files inside the Word document it saves at path. */
 async function exportTo(path: string): Promise<Record<string, string>> {
   await browser.executeObsidianCommand("zite:export-word");
-  await browser.waitUntil(async () => (await notices()).includes(`Saved ${path}.`), {
+  await browser.waitUntil(async () => (await notices()).includes(`Saved ${path}`), {
     timeoutMsg: `Zite never said it saved ${path}`,
   });
   const base64 = await browser.executeObsidian(
@@ -89,6 +89,35 @@ describe("Export to Word", function () {
     const text = [...xml.matchAll(/<w:t [^>]*>(.*?)<\/w:t>/g)].map((m) => m[1]).join("|");
     // No file names, and none of the PDF viewer's toolbar.
     expect(text).toBe("One two three four end.|a |bold| link|After.");
+  });
+
+  it("opens the share sheet on a phone, where Obsidian's file list hides Word files", async function () {
+    // Stands in for the mobile app: its share sheet is native, so this checks only that Zite asks for it.
+    const share = (method: string) => browser.executeObsidian(({ app, obsidian }, method) => {
+      const w = window as any;
+      w.shared = [];
+      (obsidian.Platform as any).isMobileApp = true;
+      for (const name of ["shareOrOpenFile", "openWithDefaultApp"]) {
+        (app as any)[name] = name === method ? (path: string) => w.shared.push(path) : undefined;
+      }
+    }, method);
+    const shared = () => browser.execute(() => (window as any).shared as string[]);
+    try {
+      await share("shareOrOpenFile");
+      await exportTo("Exporting.docx");
+      expect(await shared()).toEqual(["Exporting.docx"]);
+      expect(await notices()).toContain("in your vault. Obsidian's file list hides Word files, so save or send it from the share sheet. In Word on a computer, choose Zotero → Refresh");
+      // Obsidian 1.15's name for it.
+      await share("openWithDefaultApp");
+      await exportTo("Exporting 1.docx");
+      expect(await shared()).toEqual(["Exporting 1.docx"]);
+    } finally {
+      await browser.executeObsidian(({ app, obsidian }) => {
+        (obsidian.Platform as any).isMobileApp = false;
+        delete (app as any).shareOrOpenFile;
+        delete (app as any).openWithDefaultApp;
+      });
+    }
   });
 
   it("leaves out the bibliography when its setting is off", async function () {

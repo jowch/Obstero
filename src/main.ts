@@ -602,15 +602,16 @@ export default class ZitePlugin extends Plugin {
     try {
       const result = await exportToWord(this.app, file, this.cache, this.exportOptions());
       notice.hide();
-      let msg =
-        `Saved ${result.path}. Open it in Word, then choose Zotero → Refresh ` +
-        `to format the citations${this.settings.exportBibliography ? " and add the bibliography" : ""}.`;
+      // Zotero's Word plugin runs only on computers.
+      let msg = Platform.isMobileApp
+        ? `Saved ${result.path} in your vault. Obsidian's file list hides Word files, so save or send it from the share sheet. In Word on a computer, `
+        : `Saved ${result.path}. Open it in Word, then `;
+      msg += `choose Zotero → Refresh to format the citations${this.settings.exportBibliography ? " and add the bibliography" : ""}.`;
       msg += leftOutNote(result.missing);
       msg += withoutPageNote(result.withoutPage);
       msg += mediaNote(result.leftOut, "in Word");
       new Notice(msg, 15000);
-      const showInFolder = (this.app as unknown as { showInFolder?: (p: string) => void }).showInFolder;
-      showInFolder?.call(this.app, result.path);
+      showExport(this.app, result.path);
     } catch (e) {
       notice.hide();
       new Notice(`Export failed: ${e instanceof Error ? e.message : String(e)}`, 10000);
@@ -770,6 +771,18 @@ export default class ZitePlugin extends Plugin {
     await this.saveData(this.settings);
     this.cache.refresh();
   }
+}
+
+/**
+ * Shows an exported file in the system's file manager, or opens the share sheet on a phone or
+ * tablet, where Obsidian's own file list hides it. None of these is part of Obsidian's public API.
+ */
+function showExport(app: App, path: string): void {
+  type Show = ((path: string) => unknown) | undefined;
+  const { showInFolder, shareOrOpenFile, openWithDefaultApp } = app as unknown as Record<string, Show>;
+  // Before Obsidian 1.16 there was no shareOrOpenFile, and Share called openWithDefaultApp.
+  const show = Platform.isMobileApp ? (shareOrOpenFile ?? openWithDefaultApp) : showInFolder;
+  show?.call(app, path);
 }
 
 /** Names the citations that a copy or export left out, if any. */

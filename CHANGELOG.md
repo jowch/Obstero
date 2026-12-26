@@ -10,7 +10,7 @@ Each pull request that changes what users see or do adds a line under **Unreleas
 
 - On macOS, **Copy with citations** now pastes into Google Docs in Firefox with live Zotero citations, as it already did in Chrome and Safari. Firefox on Windows and Linux still gets only the text and formatting. ([#48])
 - Each entry in **References** has a **Reference** button that copies the formatted reference in your citation style, italics and bold included, without its number. It appears once Zotero has formatted the entry. ([#56])
-- **Export to Word (.docx)** command: saves the note as a Word document next to it, tables included, with live Zotero citations and a bibliography. Open it in Word and choose Zotero → Refresh to format them in your citation style. Exporting again never replaces an earlier file. Images, PDFs, audio, video and web pages are left out, and the message afterwards counts them. ([#60])
+- **Export to Word (.docx)** command: saves the note as a Word document next to it, tables included, with live Zotero citations and a bibliography. Open it in Word and choose Zotero → Refresh to format them in your citation style. On a phone or tablet, the share sheet opens so you can save or send the file. Exporting again never replaces an earlier file. Images, PDFs, audio, video and web pages are left out, and the message afterwards counts them. ([#60])
 
 ### Changed
 
