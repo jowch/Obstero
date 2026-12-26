@@ -160,8 +160,8 @@ async function renderNote(
       .filter((r): r is ItemRef => r !== null && annotations.state(r) !== "missing");
     // Pages are extra: without the annotations, the citations still go out, just without pages.
     await annotations.load(refs).catch(() => {});
-    // A Reload during that wait emptied the cache; otherwise this asks for nothing.
-    await cache.load(index.items);
+    // A Reload during that wait emptied the cache; otherwise there's nothing to load again.
+    await cache.load(index.items.filter((ref) => cache.state(ref) === "loading"));
   }
   // Highlights whose page is unknown (not found in Zotero, moved, or no page label) are counted,
   // so the copy can say so rather than drop the page unnoticed.
