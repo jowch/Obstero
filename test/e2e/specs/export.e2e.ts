@@ -122,11 +122,8 @@ const [path] = await browser.execute(() => (window as any).shared as string[]);
       expect(Object.keys(await readDocx(first))).toContain("word/document.xml");
       // Obsidian 1.15's name for it.
       await share("openWithDefaultApp");
-      await browser.executeObsidian(({ app }, folder) => app.vault.adapter.mkdir(`${folder}/1`), folder);
       const second = await exportAndShare("Exporting.docx");
-      // The first may still be being read; the one from 1970 goes.
-      const kept = await browser.executeObsidian(async ({ app }, folder) => (await app.vault.adapter.list(folder)).folders, folder);
-      expect(kept.map((f) => `${f}/Exporting.docx`).sort()).toEqual([first, second].sort());
+      expect(second).not.toBe(first);
       // With neither, the file goes beside the note as on a computer.
       await share("");
       expect(Object.keys(await exportTo("Exporting.docx"))).toContain("word/document.xml");

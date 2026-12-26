@@ -23,6 +23,7 @@ import { CITATION_FORMATS, type CitationFormat, isCitationFormat } from "./displ
 import { CopyRefusedError, copyTypes, writeHtml } from "./clipboard.ts";
 import { SLICE_MIME } from "./docsclip.ts";
 import { type DocsClipResult, EXPORT_CLASS, type ExportOptions, type LeftOut, buildDocsClip, buildTransferDocument, exportToWord } from "./export.ts";
+import { deleteOldShares } from "./shares.ts";
 import { ZoteroCache } from "./zoterocache.ts";
 import { shortReference } from "./csl.ts";
 import { idbStore } from "./idbstore.ts";
@@ -467,6 +468,8 @@ export default class ZitePlugin extends Plugin {
     this.registerEvent(this.app.workspace.on("layout-change", () => this.checkReadingBibliography()));
     this.registerEvent(this.app.vault.on("modify", () => this.checkReadingBibliography()));
     this.app.workspace.onLayoutReady(() => void this.checkZotero());
+    // Computers do this too: they may sync the vault with a phone that made the exports.
+    deleteOldShares(this.app.vault.adapter, this.shareFolder()).catch((e) => console.warn("Zite: couldn't delete old shared exports", e));
   }
 
   /**
@@ -602,11 +605,10 @@ export default class ZitePlugin extends Plugin {
     try {
       // On a phone or tablet a copy in the vault would pile up unseen: Obsidian's file list hides Word files.
       const share = Platform.isMobileApp ? shareMethod(this.app) : undefined;
-      const folder = `${this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}`}/export`;
-      const result = await exportToWord(this.app, file, this.cache, this.exportOptions(), share && folder);
+      const result = await exportToWord(this.app, file, this.cache, this.exportOptions(), share && this.shareFolder());
       notice.hide();
       let msg = share
-        ? `Save or send ${file.basename}.docx from the share sheet. Zite keeps no copy in your notes, so export again if you need another. `
+        ? `Save or send ${file.basename}.docx from the share sheet. It isn't added to your notes. `
         : `Saved ${result.path}. `;
       // Zotero's Word plugin runs only on computers.
       msg += Platform.isMobileApp ? "In Word on a computer, " : "Open it in Word, then ";
@@ -621,6 +623,11 @@ export default class ZitePlugin extends Plugin {
       notice.hide();
       new Notice(`Export failed: ${e instanceof Error ? e.message : String(e)}`, 10000);
     }
+  }
+
+  /** Where exports go for the share sheet, in the plugin's own folder. */
+  private shareFolder(): string {
+    return `${this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}`}/export`;
   }
 
   private exportOptions(): ExportOptions {
