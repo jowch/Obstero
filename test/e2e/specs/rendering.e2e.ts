@@ -165,10 +165,41 @@ describe("Rendering citations", function () {
     }, VIEW.live);
     await browser.action("pointer").move(at).down().up().perform();
     await $(`${VIEW.live} .cm-table-widget .cm-content`).waitForExist();
+    // The cell's own small editor holds one citation, but isn't a note with its own numbers and list.
+    const drawnInCell = () => browser.execute((sel) => document.querySelectorAll(`${sel} .cm-table-widget [class^="zite-"]`).length, VIEW.live);
+    expect(await drawnInCell()).toBe(0);
     await browser.keys(["x"]);
     const text = () => browser.executeObsidian(({ app, obsidian }) => app.workspace.getActiveViewOfType(obsidian.MarkdownView)!.editor.getValue());
     await browser.waitUntil(async () => (await text()).includes("| xAttention"), { timeoutMsg: "the cell was never edited" });
     expect(await text()).toContain("| xAttention [Vaswani, NeurIPS, 2017](zotero://select/groups/4711/items/VASWANI7) | 2017 |");
+    expect(await drawnInCell()).toBe(0);
+  });
+
+  it("numbers citations in a canvas card being edited, each with an editor of its own", async function () {
+    await browser.executeObsidian(async ({ app }) => {
+      const text = await app.vault.adapter.read("Callouts.md");
+      const card = { x: 0, y: 0, width: 500, height: 400 };
+      const nodes = [{ id: "text", type: "text", text, ...card }, { id: "file", type: "file", file: "Callouts.md", ...card, x: 600 }];
+      const file = await app.vault.create("Cards.canvas", JSON.stringify({ nodes, edges: [] }));
+      await app.workspace.getLeaf("tab").openFile(file);
+    });
+    for (const id of ["text", "file"]) {
+      /** Edits the card once Obsidian has loaded it, which it does when the card is in view, and reads its numbers. */
+      const numbers = () =>
+        browser.executeObsidian(({ app }, id) => {
+          const canvas = (app.workspace.getLeavesOfType("canvas")[0].view as any).canvas;
+          const card = canvas.nodes.get(id);
+          if (!card.isEditing) {
+            canvas.zoomToBbox(card.getBBox());
+            canvas.selectOnly(card);
+            card.startEditing();
+          }
+          // The card is in a frame of its own, so look from its editor.
+          const drawn: HTMLElement | undefined = card.child?.editor?.cm?.contentDOM;
+          return drawn ? [...drawn.querySelectorAll(".zite-cite")].map((el) => el.textContent).join() : "";
+        }, id);
+      await browser.waitUntil(async () => (await numbers()) === "[1],[2],[3],[2]", { interval: 300, timeoutMsg: `the ${id} card never showed its numbers` });
+    }
   });
 
   it("gives each citation the full reference as its tooltip", async function () {
