@@ -30,10 +30,12 @@ export interface ClipRun {
   strike?: boolean;
   /** Inline code, set in Courier New */
   mono?: boolean;
-  /** http(s) URL */
+  /** http(s) or mailto URL */
   link?: string;
   /** Raised or lowered */
   vertical?: "superscript" | "subscript";
+  /** Obsidian's name for the highlight's color, or "" for the usual one. For Word only: Docs' slice shows plain text */
+  highlight?: string;
 }
 
 export type ClipInline = string | ClipRun | ClipCitation;
@@ -45,7 +47,7 @@ export interface ClipList {
   ordered: boolean;
   /** 0 for a top-level item */
   nest: number;
-  /** First number of a numbered list, when not 1 */
+  /** First number of a numbered list, when not 1. A nested list with one has a group of its own */
   start?: number;
   /** Bullets (false) or numbers (true) for each level of this item's Docs list, shared by
    *  the items of that list; worked out from the items when absent */
@@ -53,6 +55,15 @@ export interface ClipList {
   /** The top-level list this item is in, when it differs from group (a nested list of the
    *  other kind); items of one top-level list sit close together */
   top?: number;
+}
+
+/** Where a paragraph sits in a table. */
+export interface ClipCell {
+  /** Shared by every cell of one table */
+  table: { rows: number; cols: number };
+  row: number;
+  col: number;
+  header: boolean;
 }
 
 export interface ClipBlock {
@@ -66,13 +77,23 @@ export interface ClipBlock {
   indent?: number;
   /** A line of a code block */
   codeLine?: boolean;
+  /** Its table cell, for Word; Docs' slice has each cell as a paragraph of its own */
+  cell?: ClipCell;
 }
 
 /** A paragraph: a block, or just its runs. */
 export type ClipParagraph = ClipBlock | ClipInline[];
 
-const isCitation = (run: ClipInline): run is ClipCitation =>
+export const isCitation = (run: ClipInline): run is ClipCitation =>
   typeof run !== "string" && typeof (run as ClipCitation).code === "string";
+
+/** Whether two paragraphs belong together, with no space between: items of one list, lines of one quote or code block. */
+export function keepsTogether(block: ClipBlock, next: ClipBlock | undefined): boolean {
+  if (!next) return false;
+  if (block.list && next.list) return (next.list.top ?? next.list.group) === (block.list.top ?? block.list.group);
+  if (block.codeLine && next.codeLine) return true;
+  return !!block.quote && !!next.quote && !block.list && !next.list && !next.heading;
+}
 
 function random(chars: string, n: number, rnd: () => number): string {
   let s = "";
@@ -174,8 +195,8 @@ const BULLETS = ["●", "○", "■"];
 /** Docs' glyph types for 1., a., i. */
 const NUMBERS = [10, 13, 15];
 
-/** A list entity with Docs' default nine levels, as captured; `kinds[n]` says if level n is numbered. */
-function listEntity(kinds: (boolean | undefined)[], start = 1): unknown {
+/** A list entity with Docs' default nine levels, as captured; `kinds[n]` says if level n is numbered, and level `from` starts at `start`. */
+function listEntity(kinds: (boolean | undefined)[], from: number, start: number): unknown {
   const levels: Record<string, unknown> = {};
   // Numbers run 1., a., i. down consecutive numbered levels and restart at 1. under a bullet.
   let depth = 0;
@@ -187,7 +208,7 @@ function listEntity(kinds: (boolean | undefined)[], start = 1): unknown {
       b_ifl: INDENT * (n + 1) - INDENT / 2,
       b_il: INDENT * (n + 1),
       b_gt: ordered ? NUMBERS[(depth - 1) % 3] : 9,
-      b_sn: n === 0 ? start : 1,
+      b_sn: n === Math.min(from, 8) ? start : 1,
       b_ts: GLYPH_STYLE,
       b_gf: ordered ? `%${n}.` : `%${n}`,
       b_gs: ordered ? "" : BULLETS[n % 3],
@@ -255,11 +276,7 @@ export function buildSlice(paragraphs: ClipParagraph[], options: SliceOptions = 
   const paragraphStyle = (block: ClipBlock, next: ClipBlock | undefined): unknown => {
     // Space after each paragraph, as between paragraphs in the note, but not between the
     // items of one list or the lines of one quote.
-    const together =
-      next &&
-      ((block.list && next.list && (next.list.top ?? next.list.group) === (block.list.top ?? block.list.group)) ||
-        (block.codeLine && next.codeLine) ||
-        (block.quote && next.quote && !block.list && !next.list && !next.heading));
+    const together = keepsTogether(block, next);
     const style: Record<string, unknown> = { ...PARAGRAPH_STYLE, ps_sa: together ? 0 : PARAGRAPH_SPACE };
     const h = block.heading && HEADINGS[block.heading] ? block.heading : 0;
     if (h) {
@@ -285,7 +302,7 @@ export function buildSlice(paragraphs: ClipParagraph[], options: SliceOptions = 
     if (!id) {
       id = newEntity();
       lists.set(block.list.group, id);
-      entities[id] = listEntity(block.list.kinds ?? kinds.get(block.list.group) ?? [], block.list.start);
+      entities[id] = listEntity(block.list.kinds ?? kinds.get(block.list.group) ?? [], block.list.nest, block.list.start || 1);
       entityTypes[id] = "list";
     }
     return { ...LIST_STYLE, ls_id: id, ls_nest: Math.min(block.list.nest, 8) };

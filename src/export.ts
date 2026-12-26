@@ -1,12 +1,15 @@
-import { App, Component, MarkdownRenderer, TFile, normalizePath } from "obsidian";
+import { App, Component, MarkdownRenderer, TFile } from "obsidian";
 import { type AnnotationInfo, annotationRef, linkPage } from "./annotations.ts";
 import { type ItemRef, indexCitations } from "./citations.ts";
 import { ItemCache } from "./cache.ts";
 import { buildSlice } from "./docsclip.ts";
 import { noteBlocks } from "./docsblocks.ts";
+import { buildDocx } from "./docx.ts";
 import {
+  BIBLIOGRAPHY_CODE,
   TOKEN_RE,
   type Tokenized,
+  documentPreferences,
   escapeHtml,
   wordField,
   replaceTokens,
@@ -18,18 +21,32 @@ import {
 /** Class on the export render container; Zite's reading-view post-processor leaves it alone. */
 export const EXPORT_CLASS = "zite-export";
 
-/** Leaves plain HTML that Google Docs imports cleanly. */
+/** Leaves plain HTML that Google Docs and Word import cleanly. */
 function simplify(root: HTMLElement): void {
   root
-    .querySelectorAll("button, .copy-code-button, .frontmatter, .metadata-container, .collapse-indicator, .list-collapse-indicator")
+    .querySelectorAll("button, .copy-code-button, .frontmatter, .metadata-container, .collapse-indicator, .list-collapse-indicator, .footnote-backref")
     .forEach((el) => el.remove());
+  root.querySelectorAll<HTMLInputElement>("input[type=checkbox]").forEach((box) => box.replaceWith(root.ownerDocument.createTextNode(box.checked ? "☑ " : "☐ ")));
+  // Obsidian draws equations as positioned glyphs, which lose fractions and powers as text. Keep their TeX.
+  root.querySelectorAll(".math").forEach((el) => {
+    const tex = el.querySelector("mjx-math")?.getAttribute("data-latex");
+    const mark = el.classList.contains("math-block") ? "$$" : "$";
+    if (!tex) return;
+    // Its lines stay apart: joined, a TeX comment would swallow what comes after it.
+    const lines = `${mark}${tex}`.split("\n");
+    // An inline equation can't end in a comment, which would hide its closing $.
+    if (mark === "$$" && lines[lines.length - 1].includes("%")) lines.push(mark);
+    else lines[lines.length - 1] += mark;
+    el.replaceChildren(...lines.flatMap((line, i) => (i ? [root.ownerDocument.createElement("br"), line] : [line])));
+  });
   root.querySelectorAll("a.internal-link").forEach((a) => a.replaceWith(root.ownerDocument.createTextNode(a.textContent ?? "")));
   root.querySelectorAll("*").forEach((el) => {
     for (const attr of Array.from(el.attributes)) {
       const keep =
         (el.tagName === "A" && attr.name === "href") ||
         (el.tagName === "IMG" && attr.name === "src") ||
-        (el.tagName === "OL" && attr.name === "start");
+        (el.tagName === "OL" && attr.name === "start") ||
+        (el.tagName === "MARK" && attr.name === "data-highlight");
       if (!keep) {
         el.removeAttribute(attr.name);
       }
@@ -63,6 +80,8 @@ export interface ExportResult {
   missing: string[];
   /** With page numbers on: citations of highlights that went out without their page */
   withoutPage: number;
+  /** Images in the note, which the document leaves out */
+  images: number;
 }
 
 interface RenderedNote {
@@ -70,8 +89,10 @@ interface RenderedNote {
   container: HTMLElement;
   tokens: Tokenized;
   citations: number;
+  /** Whether any citation goes out, so there is something for a bibliography to list */
   hasItems: boolean;
   withoutPage: number;
+  images: number;
 }
 
 /**
@@ -119,11 +140,21 @@ async function renderNote(
   } finally {
     component.unload();
   }
+  // Counted first: simplify turns a link to a note into its text, which drops an image inside it.
+  const images = container.querySelectorAll("img").length;
   simplify(container);
-  return { text, container, tokens, citations: index.groups.length, hasItems: index.items.length > 0, withoutPage };
+  return {
+    text,
+    container,
+    tokens,
+    citations: index.groups.length,
+    hasItems: tokens.codes.some(Boolean),
+    withoutPage,
+    images,
+  };
 }
 
-/** Renders the note into Zotero's transfer format, for the file export and the clipboard copy. */
+/** Renders the note into Zotero's transfer format, for the clipboard copy into a new Doc. */
 export async function buildTransferDocument(
   app: App,
   file: TFile,
@@ -181,18 +212,25 @@ export async function buildDocsClip(
   };
 }
 
-export async function exportToGoogleDocs(
+/** Saves the note as a Word document beside it, never over an earlier one, which may have been edited since. */
+export async function exportToWord(
   app: App,
   file: TFile,
   cache: ItemCache,
   options: ExportOptions,
 ): Promise<ExportResult> {
-  const { html, citations, missing, withoutPage } = await buildTransferDocument(app, file, cache, options);
-  const dir = file.parent && file.parent.path !== "/" ? `${file.parent.path}/` : "";
-  const path = normalizePath(`${dir}${file.basename} (Google Docs).html`);
-  const existing = app.vault.getAbstractFileByPath(path);
-  if (existing instanceof TFile) await app.vault.process(existing, () => html);
-  else await app.vault.create(path, html);
+  const note = await renderNote(app, file, cache, options.annotations);
+  const { codes, labels, missing } = note.tokens;
+  const blocks = noteBlocks(note.container, codes.map((code, i) => (code ? { code, label: labels[i] } : undefined)));
+  if (note.hasItems && options.includeBibliography) {
+    if (options.bibliographyHeading) blocks.push({ heading: 2, runs: [options.bibliographyHeading] });
+    blocks.push({ runs: [{ code: BIBLIOGRAPHY_CODE, label: "Choose Zotero → Refresh to add the bibliography." }] });
+  }
+  const data = buildDocx(blocks, documentPreferences(options.styleId, options.zoteroVersion(), "Field"));
 
-  return { path, citations, missing, withoutPage };
+  const base = file.path.slice(0, -(file.extension.length + 1));
+  let path = `${base}.docx`;
+  for (let n = 1; await app.vault.adapter.exists(path); n++) path = `${base} ${n}.docx`;
+  await app.vault.createBinary(path, data);
+  return { path, citations: note.citations, missing, withoutPage: note.withoutPage, images: note.images };
 }

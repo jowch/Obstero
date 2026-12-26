@@ -240,6 +240,13 @@ test("a numbered list keeps its start number", () => {
   assert.deepEqual([levels.nl_0.b_sn, levels.nl_1.b_sn], [2, 1]);
 });
 
+test("a nested numbered list keeps its start number", () => {
+  const { json } = buildSlice([{ runs: ["b"], list: { group: 0, ordered: true, nest: 1, start: 3 } }]);
+  const { resolved, slice } = resolvedOf(json);
+  const levels = resolved.dsl_entitymap[slice("list").stsl_styles[1].ls_id].le_nb;
+  assert.deepEqual([levels.nl_0.b_sn, levels.nl_1.b_sn], [1, 3]);
+});
+
 test("a list's own level kinds, when given, set its glyphs", () => {
   const kinds = [false, true, true];
   const { json } = buildSlice([

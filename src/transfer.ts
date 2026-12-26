@@ -128,6 +128,22 @@ export function replaceTokens(html: string, fields: string[]): string {
   return html.replace(TOKEN_RE, (_, n) => fields[Number(n)] ?? "");
 }
 
+export const BIBLIOGRAPHY_CODE = 'BIBL {"uncited":[],"omitted":[],"custom":[]} CSL_BIBLIOGRAPHY';
+
+/**
+ * Zotero's document data, which names the citation style. fieldType is how the word processor
+ * stores citations: "Http" for the links of the transfer format, "Field" for Word's fields.
+ */
+export function documentPreferences(styleId: string, zoteroVersion: string, fieldType: "Http" | "Field"): string {
+  const style = styleId.startsWith("http") ? styleId : `http://www.zotero.org/styles/${styleId}`;
+  return (
+    `<data data-version="3" zotero-version="${escapeHtml(zoteroVersion || "7.0")}">` +
+    `<session id="${randomId()}"/>` +
+    `<style id="${escapeHtml(style)}" hasBibliography="1" bibliographyStyleHasBeenSet="0"/>` +
+    `<prefs><pref name="fieldType" value="${fieldType}"/></prefs></data>`
+  );
+}
+
 export interface DocumentOptions {
   title: string;
   bodyHtml: string;
@@ -140,12 +156,7 @@ export interface DocumentOptions {
 }
 
 export function transferDocument(o: DocumentOptions): string {
-  const style = o.styleId.startsWith("http") ? o.styleId : `http://www.zotero.org/styles/${o.styleId}`;
-  const prefs =
-    `<data data-version="3" zotero-version="${escapeHtml(o.zoteroVersion || "7.0")}">` +
-    `<session id="${randomId()}"/>` +
-    `<style id="${escapeHtml(style)}" hasBibliography="1" bibliographyStyleHasBeenSet="0"/>` +
-    `<prefs><pref name="fieldType" value="Http"/></prefs></data>`;
+  const prefs = documentPreferences(o.styleId, o.zoteroVersion, "Http");
   // The importer removes exactly the first four paragraphs: marker, blank, instructions, blank.
   return (
     `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${escapeHtml(o.title)}</title></head><body>` +
@@ -154,7 +165,7 @@ export function transferDocument(o: DocumentOptions): string {
     o.bodyHtml +
     (o.hasCitations && o.includeBibliography
       ? (o.bibliographyHeading ? `<h2>${escapeHtml(o.bibliographyHeading)}</h2>` : "") +
-        `<p><a href="${DOCS_URL}">BIBL ${escapeHtml('{"uncited":[],"omitted":[],"custom":[]}')} CSL_BIBLIOGRAPHY</a></p>`
+        `<p><a href="${DOCS_URL}">${escapeHtml(BIBLIOGRAPHY_CODE)}</a></p>`
       : "") +
     `<p><a href="${DOCS_URL}">DOCUMENT_PREFERENCES ${escapeHtml(prefs)}</a></p>` +
     `</body></html>`
