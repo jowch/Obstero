@@ -5,6 +5,7 @@ import { type CslItem, ZoteroError, type ZoteroItem } from "./csl.ts";
 import { type StyleCitation, leadingNumber } from "./display.ts";
 import { type AnnotationData, type AnnotationInfo, toAnnotations } from "./annotations.ts";
 import type { CacheServer, Kind, RawItem } from "./zoterocache.ts";
+import { plainRichText } from "./richtext.ts";
 import { LocalTimeout, Router, type Target, WebPacer } from "./router.ts";
 import {
   type KeyAccess,
@@ -631,7 +632,7 @@ function cleanBib(html: string, csl: CslItem, citation?: StyleCitation): { html:
   const entry = doc.querySelector(".csl-right-inline") ?? doc.querySelector(".csl-entry");
   if (entry && citation && !number) {
     const names = [...(csl.author ?? []), ...(csl.editor ?? [])].map((n) => n.literal ?? n.family ?? "");
-    const leading = leadingNumber(entry.textContent ?? "", citation, [...names, csl.title ?? ""]);
+    const leading = leadingNumber(entry.textContent ?? "", citation, [...names, plainRichText(csl.title ?? "")]);
     if (leading) {
       number = leading.number;
       dropText(entry, leading.length);
