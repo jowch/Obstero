@@ -1,7 +1,7 @@
 import { type RequestUrlResponse, requestUrl } from "obsidian";
 import { type ItemRef, itemId } from "./citations.ts";
 import { TimeoutError, withTimeout } from "./timeout.ts";
-import { type CslItem, ZoteroError, type ZoteroItem } from "./csl.ts";
+import { type CslItem, type CslName, ZoteroError, type ZoteroItem } from "./csl.ts";
 import { type StyleCitation, leadingNumber } from "./display.ts";
 import { type AnnotationData, type AnnotationInfo, toAnnotations } from "./annotations.ts";
 import type { CacheServer, Kind, RawItem } from "./zoterocache.ts";
@@ -631,14 +631,21 @@ function cleanBib(html: string, csl: CslItem, citation?: StyleCitation): { html:
   doc.querySelectorAll(".csl-left-margin, .Z3988").forEach((el) => el.remove());
   const entry = doc.querySelector(".csl-right-inline") ?? doc.querySelector(".csl-entry");
   if (entry && citation && !number) {
-    const names = [...(csl.author ?? []), ...(csl.editor ?? [])].map((n) => n.literal ?? n.family ?? "");
-    const leading = leadingNumber(entry.textContent ?? "", citation, [...names, plainRichText(csl.title ?? "")]);
+    const leading = leadingNumber(entry.textContent ?? "", citation, ownTexts(csl));
     if (leading) {
       number = leading.number;
       dropText(entry, leading.length);
     }
   }
   return { html: (entry?.innerHTML ?? "").trim(), number };
+}
+
+/** Every name and text field of an item, as plain text: whatever a formatted entry may open with. */
+function ownTexts(csl: CslItem): string[] {
+  return Object.values(csl).flatMap((field) => {
+    if (Array.isArray(field)) return (field as CslName[]).map((name) => name.literal ?? name.family ?? "");
+    return typeof field === "string" ? [plainRichText(field)] : [];
+  });
 }
 
 /** Removes the first characters of an element's text, and any formatting that leaves empty. */

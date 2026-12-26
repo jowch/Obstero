@@ -77,8 +77,8 @@ function namedNumber(c: StyleCitation): { before: string; after: string } | null
  * its number ("1. Kim T") instead of setting it in a margin. Returns that number and the length of
  * text it takes up, or null. Only for a style that cites by number: elsewhere a leading 1 belongs to
  * the entry, as in "1 Corinthians". A space or bracket must end it, so "1,000 Genomes" stays whole.
- * own holds the names and title the entry may start with. A few numeric styles write no number at
- * all, so an entry that opens with one of these ("1 Million Women Study") keeps its 1.
+ * own holds the paper's own names, title and other text. A few numeric styles write no number at
+ * all, so an entry that opens with any of these ("1 Million Women Study") keeps its 1.
  */
 export function leadingNumber(
   entry: string,
