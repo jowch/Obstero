@@ -262,6 +262,16 @@ describe("Rendering citations", function () {
     expect((await entries())[1].text).toMatch(/^Shannon, C\. E\./);
   });
 
+  it("formats a note in a style Zotero has to download first", async function () {
+    await openNote("Citations.md", "live");
+    fakeZotero().requests = [];
+    await withPlugin("setStyle", "cell");
+    await browser.waitUntil(async () => fakeZotero().count((r) => r.params.style === "cell") > 0);
+    await waitForBibliography("live");
+    expect(fakeZotero().count((r) => r.status !== 200)).toBe(0);
+    expect(await $(".zite-bibliography-error").isExisting()).toBe(false);
+  });
+
   it("refetches in the new style and shows author-date citations", async function () {
     await openNote("Citations.md", "live");
     await withPlugin("setStyle", "apa");

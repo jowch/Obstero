@@ -19,6 +19,8 @@ export interface LoggedRequest {
 
 export const PORT = 23119;
 
+const BUNDLED_STYLES = ["nature", "ieee", "apa"];
+
 export class FakeZotero {
   private server: Server | null = null;
   private items: FixtureItem[] = buildLibrary();
@@ -34,6 +36,8 @@ export class FakeZotero {
   bibDelayMs = 0;
   /** If set, the HTTP status formatted requests are refused with, as for a style Zotero doesn't know */
   bibStatus = 0;
+  /** Styles this Zotero has; it downloads any other the first time it's asked for */
+  styles = new Set(BUNDLED_STYLES);
 
   async start(port = PORT): Promise<void> {
     this.server = createServer((req, res) => void this.handle(req, res));
@@ -65,6 +69,7 @@ export class FakeZotero {
     this.delayMs = 0;
     this.bibDelayMs = 0;
     this.bibStatus = 0;
+    this.styles = new Set(BUNDLED_STYLES);
   }
 
   /** Edits an item's title as a Zotero 10 save would: the item and library versions move on. */
@@ -170,6 +175,11 @@ export class FakeZotero {
     list = list.slice(start, start + limit);
     const include = new Set((params.include ?? "data").split(","));
     const style = params.style ?? "chicago-note-bibliography";
+    if (include.has("bib") && list.length && !this.styles.has(style)) {
+      // Zotero 10 installs a missing style once per item, all at the same time, and they collide.
+      if (list.length > 1) return { status: 500 };
+      this.styles.add(style);
+    }
     return {
       status: 200,
       body: list.map((i) => this.toApi(i, include, style)),
