@@ -89,7 +89,8 @@ export function leadingNumber(
   const m = /^\s*([[(]?1(?:[.)\]]*(?=\s)|[)\]]))\s*(?:[-–]\s+)?/.exec(entry);
   // The style may change case and punctuation or shorten a title, so compare a few letters and digits.
   const opening = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "").slice(0, 5);
-  if (!m || own.some((text) => text && opening(text) === opening(entry))) return null;
+  const opensWith = (text: string) => opening(text).length > 1 && opening(entry).startsWith(opening(text));
+  if (!m || own.some(opensWith)) return null;
   return { number: m[1], length: m[0].length };
 }
 
