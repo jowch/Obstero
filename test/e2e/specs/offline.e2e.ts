@@ -54,14 +54,14 @@ describe("Zotero closed", function () {
     // Nothing formatted means no Article link yet.
     expect((await bibliographies("live"))[0].entries[0].links).toEqual(["Zotero"]);
     // The citation's tooltip, away from the notice, says the reference is a saved one.
-    expect((await citationLabels("live"))[0]).toBe(`[1] ${watson} (saved on this device)`);
+    expect((await citationLabels("live"))[0]).toBe(`1. ${watson} (saved on this device)`);
     // Reading view shows the same.
     await setMode("reading");
     await browser.waitUntil(async () => (await bibliographies("reading"))[0]?.entries[0]?.text === watson, {
       timeoutMsg: "reading view never showed the saved short reference",
     });
     expect(await savedNote("reading")).toBe(NOTICE);
-    expect((await citationLabels("reading"))[0]).toBe(`[1] ${watson} (saved on this device)`);
+    expect((await citationLabels("reading"))[0]).toBe(`1. ${watson} (saved on this device)`);
     await setMode("live");
 
     fakeZotero().online = true;
