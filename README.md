@@ -74,7 +74,7 @@ If you sync your library with zotero.org, Zite can read it through Zotero's web 
 | **Cite (insert citation)** | Search your libraries and insert a citation at the cursor. Press Tab in the picker to search highlights instead. |
 | **Cite highlight (insert citation of a Zotero annotation)** | Search your PDF highlights, notes and image annotations, and cite one. |
 | **Copy with citations** | Copy the note for Google Docs or Word, with live Zotero citations. Then choose Zotero → Refresh in the document. The copy has no bibliography; add one with Zotero → Add/Edit Bibliography if the document doesn't have one. |
-| **Export to Word (.docx)** | Save the note as a Word document next to it, with live Zotero citations and a bibliography. Open it in Word on a computer, then choose Zotero → Refresh. On a phone or tablet, the share sheet opens instead, so you can save or send the file. An earlier export is kept, not replaced. Images, PDFs, audio, video and web pages are left out. |
+| **Export to Word (.docx)** | Save the note as a Word document next to it, with live Zotero citations and a bibliography. Open it in Word on a computer, then choose Zotero → Refresh. On iPhone and iPad, and on Android with Obsidian 1.16 or later, the share sheet opens instead, so you can save or send the file. An earlier export is kept, not replaced. Images, PDFs, audio, video and web pages are left out. |
 | **Copy Zotero item key** | Copy the key of the citation at the cursor, to paste into Zotero → Add/Edit Citation in a document that already uses Zotero. |
 | **Reload citations from Zotero** | Clear the search copy and every reference, and fetch them again. Edits made in Zotero normally arrive on their own; use this if something looks out of date. |
 
@@ -108,7 +108,7 @@ Links separated only by spaces form one citation, such as `[1, 2]`. Right-click 
 - Zotero needs to be open, unless you add a Zotero API key so Zite can read your synced library from zotero.org. Without either, citations still show their numbers, and hover cards and the bibliography show short references saved on this device until Zotero is back.
 - On a phone or tablet, Zite reads only from zotero.org. Image highlights show only on desktop. Tried on iPhone; not yet on Android, and Copy with citations hasn't been tried on mobile.
 - Obsidian's **Export to PDF** prints citations as their link text, with no numbers or bibliography. Copy with citations into a document instead.
-- So far tested only on macOS. See Known limitations for what should work elsewhere.
+- Used day to day only on macOS. CI also runs it on Linux and Windows. See Known limitations for what should work elsewhere.
 
 See [Known limitations](https://github.com/jowch/Zite/blob/main/docs/known-limitations.md) for more, mostly about highlights and pasting into Google Docs.
 

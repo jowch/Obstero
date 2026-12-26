@@ -6,16 +6,18 @@ Each pull request that changes what users see or do adds a line under **Unreleas
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-26
+
 ### Added
 
 - On macOS, **Copy with citations** now pastes into Google Docs in Firefox with live Zotero citations, as it already did in Chrome and Safari. Firefox on Windows and Linux still gets only the text and formatting. ([#48])
 - Each entry in **References** has a **Reference** button that copies the formatted reference in your citation style, italics and bold included, without its number. It appears once Zotero has formatted the entry. ([#56])
-- **Export to Word (.docx)** command: saves the note as a Word document next to it, tables included, with live Zotero citations and a bibliography. Open it in Word and choose Zotero → Refresh to format them in your citation style. On a phone or tablet, the share sheet opens instead, so you can save or send the file. Exporting again never replaces an earlier file. Images, PDFs, audio, video and web pages are left out, and the message afterwards counts them. ([#60], [#69])
+- **Export to Word (.docx)** command: saves the note as a Word document next to it, tables included, with live Zotero citations and a bibliography. Open it in Word and choose Zotero → Refresh to format them in your citation style. On iPhone and iPad, and on Android with Obsidian 1.16 or later, the share sheet opens instead, so you can save or send the file. Exporting again never replaces an earlier file. Images, PDFs, audio, video and web pages are left out, and the message afterwards counts them. ([#60], [#69])
 
 ### Changed
 
 - **References** numbers its entries `1.`, `2.` whatever the **Citation display**, instead of repeating the brackets or parentheses. **Match citation style** uses the number format of the style's own reference list, such as `[1]` in IEEE and `(1)` in ACS; before, it guessed from the in-text citation, which was wrong for styles such as Vancouver. ([#71])
-- The **Copy key** button in **References** is now called **Item key** and has a copy icon, like the **Reference** button, and still copies the Zotero item key. Both look like the **Article** and **Zotero** links beside them. ([#56])
+- The **Copy key** button in **References** is now called **Item key** and has a copy icon, like the **Reference** button, and still copies the Zotero item key. Both look like the **Article** and **Zotero** links beside them. ([#56], [#58])
 - The **Citation display** option that follows your citation style is now called **Match citation style**. It used to show `(Lee et al., 2019)` as its example whatever the style, even for numbered ones such as Nature. ([#59])
 - When Zotero can't be reached (offline on your phone, say), **References** shows a short reference for each paper from the copy of your library kept on this device, such as "Watson, Crick. Molecular Structure of Nucleic Acids. Nature (1953).", instead of "could not load from Zotero". One quiet line under the heading says Zotero isn't answering and these are saved references, in place of a red error (an error you need to fix, such as a refused API key, stays red, even when the Zotero app is closed; [#51]), a citation's tooltip says so too, and the entries switch to your citation style once Zotero answers. The same short references stand in for a moment while entries load. Papers the copy doesn't hold still show their link text. ([#49])
 
@@ -118,7 +120,8 @@ These matter only if you installed a development build.
 - A hover card left open when the plugin is disabled or updated now closes. ([#21])
 - Titles with Zotero's rich-text formatting, such as *Balanus amphitrite* or α₂, show in the picker in italics, subscript, superscript, bold or small caps instead of as raw `<i>` and `<sub>` tags with gaps around them. Typing matches the visible words only, so `sub` no longer finds every title with a subscript, and inserted link text never contains tags. ([#19])
 
-[Unreleased]: https://github.com/jowch/Zite/compare/0.2.0...HEAD
+[Unreleased]: https://github.com/jowch/Zite/compare/0.3.0...HEAD
+[0.3.0]: https://github.com/jowch/Zite/compare/0.2.0...0.3.0
 [0.2.0]: https://github.com/jowch/Zite/compare/0.1.1...0.2.0
 [0.1.1]: https://github.com/jowch/Zite/compare/0.1.0...0.1.1
 [0.1.0]: https://github.com/jowch/Zite/releases/tag/0.1.0
@@ -169,6 +172,7 @@ These matter only if you installed a development build.
 [#64]: https://github.com/jowch/Zite/pull/64
 [#65]: https://github.com/jowch/Zite/pull/65
 [#67]: https://github.com/jowch/Zite/pull/67
+[#58]: https://github.com/jowch/Zite/pull/58
 [#57]: https://github.com/jowch/Zite/pull/57
 [#56]: https://github.com/jowch/Zite/pull/56
 [#54]: https://github.com/jowch/Zite/pull/54
