@@ -84,8 +84,8 @@ export class ZoteroClient {
   private webResponses = new WeakSet<RequestUrlResponse>();
   /** Whether each style is a note style, read from its CSL file, by style ID */
   private noteStyles = new Map<string, Promise<boolean | null>>();
-  /** The style last used to format an item, which the app therefore has */
-  private usedStyle: string | null = null;
+  /** Styles that have formatted an item, which the app therefore has */
+  private usedStyles = new Set<string>();
   /** The request now trying a style for the first time, which other fetches wait for */
   private firstUse: Promise<Map<string, ZoteroItem>> | null = null;
 
@@ -128,7 +128,7 @@ export class ZoteroClient {
     this.keyAccess = null;
     this.lastKey = null;
     this.noteStyles.clear();
-    this.usedStyle = null;
+    this.usedStyles.clear();
     this.webUserId = null;
     this.pacer.reset();
     this.router.reset();
@@ -576,7 +576,7 @@ export class ZoteroClient {
     // Zotero 10 formats a request's items all at once, and each downloads and installs a style Zotero
     // doesn't have. Those installs break each other and the request fails, as do those of two requests
     // at once, so one item goes first and everything else waits for it.
-    while (rest.length && this.usedStyle !== style && this.target() === "local") {
+    while (rest.length && !this.usedStyles.has(style) && this.target() === "local") {
       if (this.firstUse) {
         // Its own caller reports a failure; this one then tries for itself.
         await this.firstUse.catch(() => null);
@@ -586,7 +586,7 @@ export class ZoteroClient {
       try {
         const first = await this.firstUse;
         // An item Zotero doesn't have needed no style: try the next.
-        if (first.size) this.usedStyle = style;
+        if (first.size) this.usedStyles.add(style);
         first.forEach((item, id) => out.set(id, item));
       } finally {
         this.firstUse = null;
