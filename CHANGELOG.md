@@ -20,7 +20,7 @@ Each pull request that changes what users see or do adds a line under **Unreleas
 
 ### Removed
 
-- **Copy for a new Google Doc (Zotero transfer format)**. Use **Copy with citations**, which pastes into any Google Doc, new or existing. It doesn't add a bibliography; add one in the Doc with Zotero → Add/Edit Bibliography. ([#NN])
+- **Copy for a new Google Doc (Zotero transfer format)**. Use **Copy with citations**, which pastes into any Google Doc, new or existing. It doesn't add a bibliography; add one in the Doc with Zotero → Add/Edit Bibliography. ([#72])
 - **Export to Google Docs (file for a new Doc)**. To get a note into Google Docs, use **Copy with citations**. ([#60])
 
 ### Fixed
@@ -165,3 +165,4 @@ These matter only if you installed a development build.
 [#54]: https://github.com/jowch/Zite/pull/54
 [#60]: https://github.com/jowch/Zite/pull/60
 [#69]: https://github.com/jowch/Zite/pull/69
+[#72]: https://github.com/jowch/Zite/pull/72
