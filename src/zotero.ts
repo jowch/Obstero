@@ -126,6 +126,7 @@ export class ZoteroClient {
     this.keyAccess = null;
     this.lastKey = null;
     this.noteStyles.clear();
+    this.usedStyle = null;
     this.webUserId = null;
     this.pacer.reset();
     this.router.reset();
