@@ -326,12 +326,14 @@ export class ZoteroClient {
     }
     if (Array.isArray(csl)) csl = csl[0];
     if (!csl) return null;
+    const { html, number } = cleanBib(api.bib ?? "");
+    const citation = cleanCitation(api.citation ?? "");
     return {
       ref: { groupId, key: api.key },
       libraryPath: `${api.library.type === "group" ? "groups" : "users"}/${api.library.id}`,
       csl,
-      bibHtml: api.bib ? cleanBib(api.bib) : "",
-      citation: api.citation ? cleanCitation(api.citation) : undefined,
+      bibHtml: html,
+      citation: citation && { ...citation, listNumber: number },
       itemType: api.data.itemType,
     };
   }
@@ -621,12 +623,13 @@ function header(res: RequestUrlResponse, name: string): string | undefined {
   return undefined;
 }
 
-/** Keeps the entry text and drops the style's own number, which assumes a one-item bibliography. */
-function cleanBib(html: string): string {
+/** Splits the entry's text from the style's own number, which assumes a one-item bibliography. */
+function cleanBib(html: string): { html: string; number?: string } {
   const doc = new DOMParser().parseFromString(html, "text/html");
+  const number = doc.querySelector(".csl-left-margin")?.textContent?.trim();
   doc.querySelectorAll(".csl-left-margin, .Z3988").forEach((el) => el.remove());
   const entry = doc.querySelector(".csl-right-inline") ?? doc.querySelector(".csl-entry");
-  return (entry?.innerHTML ?? "").trim();
+  return { html: (entry?.innerHTML ?? "").trim(), number };
 }
 
 /** A one-item citation as plain text. Note styles wrap it in a list, which textContent drops. */

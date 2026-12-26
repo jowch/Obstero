@@ -70,20 +70,34 @@ test("numeric styles that name the author number each item", () => {
     text: "Lee [1]; Kim [2]",
     superscript: false,
   });
-  assert.equal(bibliographyMarker("style", [plain("Lee [1]")])?.(2), "[2]");
+  assert.equal(bibliographyMarker("style", [{ ...plain("Lee [1]"), listNumber: "[1]" }])?.(2), "[2]");
   assert.equal(bibliographyMarker("style", [plain("(Lee, 2011)")]), null);
 });
 
-test("bibliography markers follow the display, and author styles are unnumbered", () => {
-  assert.equal(bibliographyMarker("brackets", [])?.(2), "[2]");
-  assert.equal(bibliographyMarker("parentheses", [])?.(2), "(2)");
+test("bibliography entries read 1. whatever the citations look like", () => {
+  assert.equal(bibliographyMarker("brackets", [])?.(2), "2.");
+  assert.equal(bibliographyMarker("parentheses", [])?.(2), "2.");
   assert.equal(bibliographyMarker("superscript", [])?.(2), "2.");
-  assert.equal(bibliographyMarker("style", [])?.(2), "[2]");
-  assert.equal(bibliographyMarker("style", [sup("1")])?.(2), "2.");
-  assert.equal(bibliographyMarker("style", [plain("[1]")])?.(2), "[2]");
-  assert.equal(bibliographyMarker("style", [plain("(1)")])?.(2), "(2)");
+  // The style's own list number is only for "Match citation style".
+  assert.equal(bibliographyMarker("brackets", [{ ...plain("[1]"), listNumber: "[1]" }])?.(2), "2.");
+});
+
+test("matching the citation style uses its list's number, not its citations'", () => {
+  const listed = (citation: ReturnType<typeof plain>, listNumber?: string) =>
+    bibliographyMarker("style", [{ ...citation, listNumber }])?.(12);
+  // As zotero.org formats them: IEEE, Vancouver, PLOS, ACS and The Lancet.
+  assert.equal(listed(plain("[1]"), "[1]"), "[12]");
+  assert.equal(listed(plain("(1)"), "1."), "12.");
+  assert.equal(listed(plain("[1]"), "1."), "12.");
+  assert.equal(listed(sup("1"), "(1)"), "(12)");
+  assert.equal(listed(sup("1"), "1"), "12");
+  // The style sets no number, or Zotero hasn't answered yet.
+  assert.equal(listed(plain("[1]")), "12.");
+  assert.equal(bibliographyMarker("style", [])?.(12), "12.");
   assert.equal(bibliographyMarker("style", [{ text: "Lee, Title, 1.", superscript: false, note: true }])?.(2), "2.");
+  // Author styles stay unnumbered, even one that labels its entries.
   assert.equal(bibliographyMarker("style", [plain("(Lee, 2019)")]), null);
+  assert.equal(bibliographyMarker("style", [{ ...plain("[Kim11]"), listNumber: "[Kim11]" }]), null);
 });
 
 test("pages from highlights join each number, and author-date citations take them inside", () => {

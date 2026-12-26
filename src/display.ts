@@ -26,6 +26,8 @@ export interface StyleCitation {
   superscript: boolean;
   /** A note style, such as Chicago notes: the text is a whole footnote */
   note?: boolean;
+  /** The number the style's reference list gives the item, such as "1." or "[1]", if it has one */
+  listNumber?: string;
 }
 
 /** What a citation shows: its text, and whether to set it in superscript. */
@@ -41,15 +43,23 @@ interface NumericWrapper {
 }
 
 /**
+ * What surrounds the number in "[1]", "(1)" or "1.", or null for text that isn't just a number.
+ * Any number, though Zotero formats each item alone and so returns 1 (server_localAPI.js, toResponseJSON).
+ */
+function aroundNumber(text: string): { prefix: string; suffix: string } | null {
+  const m = /^([^\p{L}\p{N}]*)\p{N}+([^\p{L}\p{N}]*)$/u.exec(text.trim());
+  return m && { prefix: m[1], suffix: m[2] };
+}
+
+/**
  * Zotero formats each item's citation on its own, so a numeric style numbers every item 1, as in
  * "[1]", "(1)" or a superscript 1. Returns what surrounds that 1, or null for any other style.
  * Note styles count as numeric: inline, a footnote reads as a superscript number.
  */
 export function numericWrapper(c: StyleCitation): NumericWrapper | null {
   if (c.note) return { prefix: "", suffix: "", superscript: true };
-  // Any number, though Zotero formats each item alone and so returns 1 (server_localAPI.js, toResponseJSON).
-  const m = /^([^\p{L}\p{N}]*)\p{N}+([^\p{L}\p{N}]*)$/u.exec(c.text.trim());
-  return m ? { prefix: m[1], suffix: m[2], superscript: c.superscript } : null;
+  const around = aroundNumber(c.text);
+  return around && { ...around, superscript: c.superscript };
 }
 
 /**
@@ -164,22 +174,17 @@ export function displayCitation(
 
 /**
  * How the bibliography marks entry n, or null when it should not number entries: with the
- * citation-style format and a style that cites by author or note rather than by number.
+ * citation-style format and a style that cites by author. Entries read "1." whatever the citations
+ * look like, except that the citation-style format uses the number the style's own list has, which
+ * can differ from its citations: ACS cites with a superscript 1 and lists "(1)".
  * styled holds the citations Zotero has returned so far for the note's items.
  */
 export function bibliographyMarker(
   format: CitationFormat,
   styled: StyleCitation[],
 ): ((n: number) => string) | null {
-  if (format === "style") {
-    if (!styled.length) return (n) => `[${n}]`;
-    const numeric = numericWrapper(styled[0]);
-    if (!numeric) return namedNumber(styled[0]) ? (n) => `[${n}]` : null;
-    // A superscript reads badly as a list marker; Nature-like styles list entries as "1."
-    if (numeric.superscript || (!numeric.prefix && !numeric.suffix)) return (n) => `${n}.`;
-    return (n) => `${numeric.prefix}${n}${numeric.suffix}`;
-  }
-  if (format === "parentheses") return (n) => `(${n})`;
-  if (format === "superscript") return (n) => `${n}.`;
-  return (n) => `[${n}]`;
+  const sample = format === "style" ? styled[0] : undefined;
+  if (sample && !numericWrapper(sample) && !namedNumber(sample)) return null;
+  const { prefix, suffix } = aroundNumber(sample?.listNumber ?? "") ?? { prefix: "", suffix: "." };
+  return (n) => `${prefix}${n}${suffix}`;
 }
