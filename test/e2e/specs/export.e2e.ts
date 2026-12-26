@@ -112,13 +112,7 @@ describe("Export to Word", function () {
       expect(await browser.execute(() => (window as any).shared)).toEqual([`${folder}/${name}`]);
       expect(await notices()).toContain(`Save or send ${name} from the share sheet.`);
       expect(await notices()).toContain("In Word on a computer, choose Zotero → Refresh");
-      const { files, notes } = await browser.executeObsidian(async ({ app }, folder) => ({
-        files: (await app.vault.adapter.list(folder)).files,
-        notes: app.vault.getFiles().filter((f) => f.extension === "docx").length,
-      }), folder);
-      // Only the latest export.
-      expect(files).toEqual([`${folder}/${name}`]);
-      expect(notes).toBe(0);
+      expect(await browser.executeObsidian(({ app }) => app.vault.getFiles().filter((f) => f.extension === "docx").length)).toBe(0);
     };
     try {
       await share("shareOrOpenFile");
@@ -128,6 +122,14 @@ describe("Export to Word", function () {
       await share("openWithDefaultApp");
       await obsidianPage.openFile("Copying.md");
       await exportAndShare("Copying.docx");
+      // The next start deletes what was shared.
+      expect(await browser.executeObsidian(async ({ app }, folder) => {
+        const { plugins } = app as any;
+        await plugins.disablePlugin("zite");
+        await plugins.enablePlugin("zite");
+        for (let i = 0; i < 50 && (await app.vault.adapter.exists(folder)); i++) await sleep(100);
+        return app.vault.adapter.exists(folder);
+      }, folder)).toBe(false);
       // With neither, the file goes beside the note as on a computer.
       await share("");
       expect(Object.keys(await exportTo("Copying.docx"))).toContain("word/document.xml");

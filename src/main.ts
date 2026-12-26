@@ -467,6 +467,7 @@ export default class ZitePlugin extends Plugin {
     this.registerEvent(this.app.workspace.on("layout-change", () => this.checkReadingBibliography()));
     this.registerEvent(this.app.vault.on("modify", () => this.checkReadingBibliography()));
     this.app.workspace.onLayoutReady(() => void this.checkZotero());
+    if (Platform.isMobileApp) this.clearShared().catch((e) => console.warn("Zite: couldn't delete shared files", e));
   }
 
   /**
@@ -602,8 +603,7 @@ export default class ZitePlugin extends Plugin {
     try {
       // On a phone or tablet a copy in the vault would pile up unseen: Obsidian's file list hides Word files.
       const share = Platform.isMobileApp ? shareMethod(this.app) : undefined;
-      const folder = `${this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}`}/export`;
-      const result = await exportToWord(this.app, file, this.cache, this.exportOptions(), share && folder);
+      const result = await exportToWord(this.app, file, this.cache, this.exportOptions(), share && this.shareFolder());
       notice.hide();
       let msg = share
         ? `Save or send ${file.basename}.docx from the share sheet. Zite keeps no copy in your notes, so export again if you need another. `
@@ -621,6 +621,17 @@ export default class ZitePlugin extends Plugin {
       notice.hide();
       new Notice(`Export failed: ${e instanceof Error ? e.message : String(e)}`, 10000);
     }
+  }
+
+  /** Where files for the share sheet go, in the plugin's own folder. */
+  private shareFolder(): string {
+    return `${this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}`}/export`;
+  }
+
+  /** Deletes files shared before. Done at startup, because another app may still be reading one after a share. */
+  private async clearShared(): Promise<void> {
+    const { adapter } = this.app.vault;
+    if (await adapter.exists(this.shareFolder())) await adapter.rmdir(this.shareFolder(), true);
   }
 
   private exportOptions(): ExportOptions {
