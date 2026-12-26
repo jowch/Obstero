@@ -21,6 +21,37 @@ import {
 /** Class on the export render container; Zite's reading-view post-processor leaves it alone. */
 export const EXPORT_CLASS = "zite-export";
 
+/** How many images and other embeds stay behind, by what a message calls one */
+export type LeftOut = Partial<Record<keyof typeof EMBEDS | "image", number>>;
+
+const EMBEDS = {
+  PDF: ".pdf-embed",
+  "audio file": "audio",
+  video: "video",
+  "web page": "iframe, .webview-frame",
+};
+
+/**
+ * Takes out what no other app can show: embeds, whose toolbars would go out as text, and images
+ * that only this Obsidian can open. Images from the web stay.
+ */
+function removeMedia(root: HTMLElement): LeftOut {
+  const leftOut: LeftOut = {};
+  const remove = (kind: keyof LeftOut, els: Element[]) => {
+    els.forEach((el) => el.remove());
+    if (els.length) leftOut[kind] = els.length;
+  };
+  for (const [kind, selector] of Object.entries(EMBEDS)) remove(kind as keyof LeftOut, Array.from(root.querySelectorAll(selector)));
+  remove("image", Array.from(root.querySelectorAll("img")).filter((img) => !/^(https?|data):/i.test(img.src)));
+  return leftOut;
+}
+
+/** What stays behind where no image goes along, not even one from the web. */
+function withAllImages({ container, leftOut }: RenderedNote): LeftOut {
+  const kept = container.querySelectorAll("img").length;
+  return kept ? { ...leftOut, image: (leftOut.image ?? 0) + kept } : leftOut;
+}
+
 /** Leaves plain HTML that Google Docs and Word import cleanly. */
 function simplify(root: HTMLElement): void {
   root
@@ -39,7 +70,7 @@ function simplify(root: HTMLElement): void {
     else lines[lines.length - 1] += mark;
     el.replaceChildren(...lines.flatMap((line, i) => (i ? [root.ownerDocument.createElement("br"), line] : [line])));
   });
-  root.querySelectorAll("a.internal-link").forEach((a) => a.replaceWith(root.ownerDocument.createTextNode(a.textContent ?? "")));
+  root.querySelectorAll("a.internal-link").forEach((a) => a.replaceWith(...Array.from(a.childNodes)));
   root.querySelectorAll("*").forEach((el) => {
     for (const attr of Array.from(el.attributes)) {
       const keep =
@@ -72,6 +103,7 @@ export interface TransferResult {
   missing: string[];
   /** With page numbers on: citations of highlights that went out without their page */
   withoutPage: number;
+  leftOut: LeftOut;
 }
 
 export interface ExportResult {
@@ -80,8 +112,7 @@ export interface ExportResult {
   missing: string[];
   /** With page numbers on: citations of highlights that went out without their page */
   withoutPage: number;
-  /** Images in the note, which the document leaves out */
-  images: number;
+  leftOut: LeftOut;
 }
 
 interface RenderedNote {
@@ -92,7 +123,7 @@ interface RenderedNote {
   /** Whether any citation goes out, so there is something for a bibliography to list */
   hasItems: boolean;
   withoutPage: number;
-  images: number;
+  leftOut: LeftOut;
 }
 
 /**
@@ -140,8 +171,7 @@ async function renderNote(
   } finally {
     component.unload();
   }
-  // Counted first: simplify turns a link to a note into its text, which drops an image inside it.
-  const images = container.querySelectorAll("img").length;
+  const leftOut = removeMedia(container);
   simplify(container);
   return {
     text,
@@ -150,7 +180,7 @@ async function renderNote(
     citations: index.groups.length,
     hasItems: tokens.codes.some(Boolean),
     withoutPage,
-    images,
+    leftOut,
   };
 }
 
@@ -171,7 +201,7 @@ export async function buildTransferDocument(
     styleId: options.styleId,
     zoteroVersion: options.zoteroVersion(),
   });
-  return { html, text: note.text, citations: note.citations, missing: note.tokens.missing, withoutPage: note.withoutPage };
+  return { html, text: note.text, citations: note.citations, missing: note.tokens.missing, withoutPage: note.withoutPage, leftOut: note.leftOut };
 }
 
 export interface DocsClipResult {
@@ -185,6 +215,7 @@ export interface DocsClipResult {
   missing: string[];
   /** With page numbers on: citations of highlights that went out without their page */
   withoutPage: number;
+  leftOut: LeftOut;
 }
 
 /** Builds Docs' own clipboard format, so the note pastes anywhere with citations the Zotero Connector relinks. */
@@ -209,6 +240,7 @@ export async function buildDocsClip(
     citations: note.citations,
     missing: note.tokens.missing,
     withoutPage: note.withoutPage,
+    leftOut: withAllImages(note),
   };
 }
 
@@ -232,5 +264,5 @@ export async function exportToWord(
   let path = `${base}.docx`;
   for (let n = 1; await app.vault.adapter.exists(path); n++) path = `${base} ${n}.docx`;
   await app.vault.createBinary(path, data);
-  return { path, citations: note.citations, missing, withoutPage: note.withoutPage, images: note.images };
+  return { path, citations: note.citations, missing, withoutPage: note.withoutPage, leftOut: withAllImages(note) };
 }

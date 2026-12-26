@@ -1,9 +1,7 @@
 import { browser } from "@wdio/globals";
 import { obsidianPage } from "wdio-obsidian-service";
 import { unzipText } from "../../unzip.ts";
-import { resetAll } from "../helpers.ts";
-
-const notices = () => browser.execute(() => [...document.querySelectorAll(".notice")].map((el) => el.textContent ?? "").join("\n"));
+import { addEmbeds, notices, resetAll } from "../helpers.ts";
 
 /** Runs the command and returns the files inside the Word document it saves at path. */
 async function exportTo(path: string): Promise<Record<string, string>> {
@@ -36,7 +34,7 @@ describe("Export to Word", function () {
 
   it("saves the note with Zotero's fields, its formatting and a bibliography", async function () {
     const files = await exportTo("Exporting.docx");
-    expect(await notices()).not.toContain("left out");
+    expect(await notices()).not.toContain("Not included");
     const xml = files["word/document.xml"];
     const cited = codes(xml)
       .filter((code) => code.startsWith("ADDIN ZOTERO_ITEM CSL_CITATION "))
@@ -84,16 +82,13 @@ describe("Export to Word", function () {
     expect(xml).not.toContain("References");
   });
 
-  it("says how many images it left out", async function () {
-    await browser.executeObsidian(async ({ app, obsidian }) => {
-      const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
-      await app.vault.createBinary("dot.png", obsidian.base64ToArrayBuffer(png));
-      await app.vault.create("Figures.md", `One ![[dot.png]] two ![a dot](dot.png) three ![](data:image/png;base64,${png}) four [![](dot.png)](Draft.md) end.`);
-    });
-    await obsidianPage.openFile("Figures.md");
-    const xml = (await exportTo("Figures.docx"))["word/document.xml"];
-    expect(await notices()).toContain("4 images left out: insert them in Word.");
-    expect(xml).not.toContain("dot");
+  it("says which images and embeds it left out", async function () {
+    await addEmbeds();
+    const xml = (await exportTo("Embeds.docx"))["word/document.xml"];
+    expect(await notices()).toContain("Not included: 2 PDFs, 1 audio file, 1 video, 1 web page, 4 images. Add what you need in Word.");
+    const text = [...xml.matchAll(/<w:t [^>]*>(.*?)<\/w:t>/g)].map((m) => m[1]).join("|");
+    // No file names, and none of the PDF viewer's toolbar.
+    expect(text).toBe("One two three four end.|a |bold| link|After.");
   });
 
   it("leaves out the bibliography when its setting is off", async function () {
